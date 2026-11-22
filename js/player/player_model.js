@@ -39,7 +39,7 @@ function _buildNameIndex(root) {
     return idx;
 }
 
-function _cloneHdTemplate(tpl) {
+function _cloneHdTemplate(tpl, skinId) {
     if (!tpl) return null;
 
     const src = tpl.userData || {};
@@ -77,17 +77,25 @@ function _cloneHdTemplate(tpl) {
     dst.lensMeshB     = nameIdx.get('scopeLensBack')  || null;
     dst.bladeTip      = nameIdx.get('bladeTip')       || null;
     dst.attackPoint   = nameIdx.get('attackPoint')    || null;
+    dst.gripAnchor    = nameIdx.get('gripAnchor')     || null;
     dst.magazineGroup = nameIdx.get('magazineGroup')  || null;
+    dst.weaponSkinId = src.weaponSkinId || skinId || 'default';
 
     return clone;
 }
 
-function _getWorldTemplate(type) {
-    if (_hdWorldTemplates.has(type)) return _hdWorldTemplates.get(type);
+function _getWorldTemplate(type, skinId = 'default') {
+    const cacheKey = `${type}:${skinId}`;
+    if (_hdWorldTemplates.has(cacheKey)) return _hdWorldTemplates.get(cacheKey);
 
     let tpl = null;
     try {
-        if (type === 'rifle' && window.__HD_RIFLE && window.__HD_RIFLE.buildWorld) {
+        const skinBuilder = typeof window.WEAPON_SKIN_GetBuilder === 'function'
+            ? window.WEAPON_SKIN_GetBuilder(type, skinId, false)
+            : null;
+        if (skinBuilder) {
+            tpl = skinBuilder();
+        } else if (type === 'rifle' && window.__HD_RIFLE && window.__HD_RIFLE.buildWorld) {
             tpl = window.__HD_RIFLE.buildWorld();
         } else if (type === 'sniper' && window.__HD_SNIPER && window.__HD_SNIPER.buildWorld) {
             tpl = window.__HD_SNIPER.buildWorld();
@@ -107,16 +115,22 @@ function _getWorldTemplate(type) {
     } catch (e) {
         console.warn('[player_model] HD 世界模型模板构建失败:', type, e);
     }
-    if (tpl) _hdWorldTemplates.set(type, tpl);
+    if (tpl) _hdWorldTemplates.set(cacheKey, tpl);
     return tpl;
 }
 
-function _getViewTemplate(type) {
-    if (_hdViewTemplates.has(type)) return _hdViewTemplates.get(type);
+function _getViewTemplate(type, skinId = 'default') {
+    const cacheKey = `${type}:${skinId}`;
+    if (_hdViewTemplates.has(cacheKey)) return _hdViewTemplates.get(cacheKey);
 
     let tpl = null;
     try {
-        if (type === 'rifle' && window.__HD_RIFLE && window.__HD_RIFLE.buildViewmodel) {
+        const skinBuilder = typeof window.WEAPON_SKIN_GetBuilder === 'function'
+            ? window.WEAPON_SKIN_GetBuilder(type, skinId, true)
+            : null;
+        if (skinBuilder) {
+            tpl = skinBuilder();
+        } else if (type === 'rifle' && window.__HD_RIFLE && window.__HD_RIFLE.buildViewmodel) {
             tpl = window.__HD_RIFLE.buildViewmodel();
         } else if (type === 'sniper' && window.__HD_SNIPER && window.__HD_SNIPER.buildViewmodel) {
             tpl = window.__HD_SNIPER.buildViewmodel();
@@ -136,15 +150,20 @@ function _getViewTemplate(type) {
     } catch (e) {
         console.warn('[player_model] HD 视图模型模板构建失败:', type, e);
     }
-    if (tpl) _hdViewTemplates.set(type, tpl);
+    if (tpl) _hdViewTemplates.set(cacheKey, tpl);
     return tpl;
 }
 
 function preloadHdWeaponTemplates() {
     ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'].forEach(t => {
-        _getWorldTemplate(t);
-        _getViewTemplate(t);
+        const skinId = typeof window.WEAPON_SKIN_GetSelected === 'function'
+            ? window.WEAPON_SKIN_GetSelected(t)
+            : 'default';
+        _getWorldTemplate(t, skinId);
+        _getViewTemplate(t, skinId);
     });
+    _getWorldTemplate('knife', 'katana');
+    _getViewTemplate('knife', 'katana');
 }
 window.preloadHdWeaponTemplates = preloadHdWeaponTemplates;
 
@@ -152,12 +171,16 @@ window.preloadHdWeaponTemplates = preloadHdWeaponTemplates;
 // makeWeaponModel
 // ============================================================
 function makeWeaponModel(type, mat, options = {}) {
+    const skinId = options.skinId
+        || (typeof window.WEAPON_SKIN_GetSelected === 'function'
+            ? window.WEAPON_SKIN_GetSelected(type)
+            : 'default');
     if (options.useHd !== false
         && (type === 'rifle' || type === 'sniper' || type === 'shotgun'
         || type === 'odin' || type === 'knife' || type === 'smoke'
         || type === 'flash' || type === 'medkit')) {
-        const tpl = _getWorldTemplate(type);
-        if (tpl) return _cloneHdTemplate(tpl);
+        const tpl = _getWorldTemplate(type, skinId);
+        if (tpl) return _cloneHdTemplate(tpl, skinId);
     }
 
     const g = new THREE.Group();
@@ -261,12 +284,16 @@ function makeWeaponModel(type, mat, options = {}) {
 // ============================================================
 // makeViewmodel
 // ============================================================
-function makeViewmodel(type, mat) {
+function makeViewmodel(type, mat, options = {}) {
+    const skinId = options.skinId
+        || (typeof window.WEAPON_SKIN_GetSelected === 'function'
+            ? window.WEAPON_SKIN_GetSelected(type)
+            : 'default');
     if (type === 'rifle' || type === 'sniper' || type === 'shotgun'
         || type === 'odin' || type === 'knife' || type === 'smoke'
         || type === 'flash' || type === 'medkit') {
-        const tpl = _getViewTemplate(type);
-        if (tpl) return _cloneHdTemplate(tpl);
+        const tpl = _getViewTemplate(type, skinId);
+        if (tpl) return _cloneHdTemplate(tpl, skinId);
     }
 
     const g = new THREE.Group();

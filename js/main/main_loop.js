@@ -92,6 +92,7 @@ function interpolateRemotePlayer(p, dt) {
 
     const k    = 1 - Math.exp(-24 * dt);
     const kYaw = 1 - Math.exp(-28 * dt);
+    const kPitch = 1 - Math.exp(-28 * dt);
 
     // 远端位置只做很短的前瞻，用来抵消插值本身带来的视觉滞后。
     // 上限 0.28m，避免停步/撞墙时产生明显过冲。
@@ -121,6 +122,9 @@ function interpolateRemotePlayer(p, dt) {
     while (dyaw >  Math.PI) dyaw -= Math.PI * 2;
     while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     p.yaw += dyaw * kYaw;
+    if (p._netTargetPitch !== undefined) {
+        p.pitch += (p._netTargetPitch - p.pitch) * kPitch;
+    }
 
     // ============================================================
     // ★ 蹲起平滑
@@ -244,6 +248,9 @@ function loop() {
     const isSpectator = NET.isSpectator();
     const securityActive = typeof window.SECURITY_IsActive === 'function'
         && window.SECURITY_IsActive();
+    const lanSpectateId = isLan && p1.deadUntil === Infinity
+        ? window.LAN?.spectateNetId || null
+        : null;
 
     if (running) {
         if (isLan) {
@@ -276,13 +283,15 @@ function loop() {
                 LAN_foreachRemote(remote => {
                     interpolateRemotePlayer(remote, dt);
                     updateFootsteps(remote, dt, now, true);
-                    if (typeof updateThirdPersonWeapon === 'function') {
+                    if (remote.netId !== lanSpectateId
+                        && typeof updateThirdPersonWeapon === 'function') {
                         updateThirdPersonWeapon(remote, dt, now);
                     }
                 });
             }
 
             if (typeof LAN_mainTick === 'function') LAN_mainTick(dt, now);
+            if (typeof LAN_VISION_tick === 'function') LAN_VISION_tick(now);
             if (typeof LAN_SURVIVAL_tick === 'function') LAN_SURVIVAL_tick(dt, now);
         } else if (isHost) {
             if (!securityActive) {
@@ -367,7 +376,9 @@ function loop() {
                 _lanRemotePhysicsFrame = (_lanRemotePhysicsFrame + 1) % 2;
                 if (_lanRemotePhysicsFrame === 0) {
                     LAN_foreachRemote(remote => {
-                        window.PHYSICS.syncPlayerToBody(remote, dt * 2);
+                        if (remote.netId !== lanSpectateId) {
+                            window.PHYSICS.syncPlayerToBody(remote, dt * 2);
+                        }
                     });
                 }
             }

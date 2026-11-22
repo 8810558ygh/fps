@@ -200,6 +200,15 @@ function updateFootsteps(p, dt, now, isRemote) {
                     stunDuration: 1000,
                     vulnDuration: 3000,
                 };
+            } else if (p.id === 1
+                && typeof gameMode !== 'undefined' && gameMode === 'lan'
+                && typeof window.LANNET !== 'undefined'
+                && window.LANNET?.send) {
+                window.LANNET.send({
+                    type: 'vulnerabilityStart',
+                    stunMs: 1000,
+                    vulnMs: 3000,
+                });
             }
 
             if (p.id === 1) {

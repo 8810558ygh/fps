@@ -165,6 +165,11 @@ function serializePlayer(p, out) {
     out.armor = p.armor;
     out.score = p.score;
     out.weapon = p.isMelee ? 'knife' : (p.isSmoke ? 'smoke' : (p.isFlash ? 'flash' : p.weapon.key));
+    out.skins = p.skinIds && typeof p.skinIds === 'object'
+        ? p.skinIds
+        : (p === p1 && typeof window.WEAPON_SKIN_GetAll === 'function'
+            ? window.WEAPON_SKIN_GetAll()
+            : {});
     out.ammo = p.ammo;
     out.reserve = p.reserve;
     out.fov = p.cam.fov;

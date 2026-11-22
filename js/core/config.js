@@ -39,6 +39,7 @@ const MELEE = {
     dmgLight: 50, dmgHeavy: 75,
     backMultiplier: 2.0,
     lightFireMs: 400, heavyFireMs: 900,
+    lightImpactMs: 180, heavyImpactMs: 430,
     lightRecovery: 250, heavyRecovery: 550,
     equipMs: 500,
     speedMul: 1.0, scope: false, adsSpeedMul: 1.0,

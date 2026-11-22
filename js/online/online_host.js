@@ -178,6 +178,9 @@ function _broadcastProjectiles() {
 function handleClientInput(fromId, data) {
     if (!NET.isHost) return;
     if (typeof p2 === 'undefined' || !p2) return;
+    if (data.skins && typeof data.skins === 'object') {
+        p2.skinIds = data.skins;
+    }
 
     // 新客户端每个输入包都会带 clientShots（即使为空）。
     // 旧客户端不带该字段，继续走原来的房主射线结算，保证版本兼容。

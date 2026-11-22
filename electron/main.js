@@ -54,6 +54,16 @@ function defaultPlayerId() {
   return `玩家${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
+function sanitizeSkins(value) {
+  const result = {};
+  if (!value || typeof value !== 'object') return result;
+  for (const type of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
+    const id = String(value[type] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    if (id) result[type] = id;
+  }
+  return result;
+}
+
 function executableDataDirectory() {
   if (process.env.PORTABLE_EXECUTABLE_DIR) {
     return path.resolve(process.env.PORTABLE_EXECUTABLE_DIR, '双雄对决资料');
@@ -109,6 +119,7 @@ function initializePlayerData() {
       schemaVersion: PROFILE_SCHEMA_VERSION,
       playerKey: String(loadedProfile.playerKey || crypto.randomUUID()),
       playerId: normalizePlayerId(loadedProfile.playerId),
+      skins: sanitizeSkins(loadedProfile.skins),
       createdAt: loadedProfile.createdAt || now,
       updatedAt: loadedProfile.updatedAt || now,
     };
@@ -118,6 +129,7 @@ function initializePlayerData() {
       schemaVersion: PROFILE_SCHEMA_VERSION,
       playerKey: crypto.randomUUID(),
       playerId: defaultPlayerId(),
+      skins: { knife: 'default' },
       createdAt: now,
       updatedAt: now,
     };
@@ -136,7 +148,7 @@ function initializePlayerData() {
   fs.writeFileSync(readmePath, [
     '《双雄对决》玩家资料文件夹',
     '',
-    'profile.json：玩家 ID 等个人资料。',
+    'profile.json：玩家 ID、武器皮肤等个人资料。',
     'matches.json：最近的局域网比赛战绩，最多保留 500 场。',
     '',
     '这个文件夹位于游戏 EXE 同目录，方便移动和备份。',
@@ -157,6 +169,7 @@ function playerProfilePayload(isNew = false) {
     directory: playerDataDirectory,
     isNew,
     electron: true,
+    skins: sanitizeSkins(profileRecord.skins),
   };
 }
 
@@ -165,6 +178,19 @@ function updatePlayerId(value) {
   if (!id) return { ok: false, message: '玩家 ID 不能为空' };
   if (id.length > 20) return { ok: false, message: '玩家 ID 不能超过 20 个字符' };
   profileRecord.playerId = id;
+  profileRecord.updatedAt = new Date().toISOString();
+  writeJsonAtomic(path.join(playerDataDirectory, 'profile.json'), profileRecord);
+  return { ok: true, profile: playerProfilePayload(false) };
+}
+
+function updatePlayerSkin(typeValue, skinValue) {
+  const type = String(typeValue || '').replace(/[^a-z]/g, '').slice(0, 24);
+  const skinId = String(skinValue || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  if (!type || !skinId) return { ok: false, message: '皮肤数据无效' };
+  profileRecord.skins = sanitizeSkins({
+    ...(profileRecord.skins || {}),
+    [type]: skinId,
+  });
   profileRecord.updatedAt = new Date().toISOString();
   writeJsonAtomic(path.join(playerDataDirectory, 'profile.json'), profileRecord);
   return { ok: true, profile: playerProfilePayload(false) };
@@ -434,6 +460,7 @@ ipcMain.handle('lan:resolve-room', (_event, code) => resolveRoom(code));
 ipcMain.handle('lan:local-info', () => localEndpoint());
 ipcMain.handle('profile:get', () => playerProfilePayload(profileWasCreated));
 ipcMain.handle('profile:set-id', (_event, playerId) => updatePlayerId(playerId));
+ipcMain.handle('profile:set-skin', (_event, type, skinId) => updatePlayerSkin(type, skinId));
 ipcMain.handle('profile:matches', (_event, limit = 20) => {
   const count = Math.max(1, Math.min(100, Number(limit) || 20));
   return {

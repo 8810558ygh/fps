@@ -132,10 +132,11 @@
     //     drawImage 是 GPU 加速的，比现场建渐变便宜很多。
     // ============================================================
     const HALO_SPRITE_R = 16;
-    let _enemyHaloSprite = null;
+    const _enemyHaloSprites = new Map();
 
-    function _ensureEnemyHaloSprite() {
-        if (_enemyHaloSprite) return _enemyHaloSprite;
+    function _ensureEnemyHaloSprite(rgb) {
+        const key = rgb || '255,80,64';
+        if (_enemyHaloSprites.has(key)) return _enemyHaloSprites.get(key);
 
         const size = HALO_SPRITE_R * 2;
         const c = document.createElement('canvas');
@@ -146,13 +147,13 @@
             HALO_SPRITE_R, HALO_SPRITE_R, 0,
             HALO_SPRITE_R, HALO_SPRITE_R, HALO_SPRITE_R
         );
-        g.addColorStop(0, 'rgba(255, 80, 64, 0.6)');
-        g.addColorStop(1, 'rgba(255, 80, 64, 0)');
+        g.addColorStop(0, `rgba(${key},0.6)`);
+        g.addColorStop(1, `rgba(${key},0)`);
 
         cx.fillStyle = g;
         cx.fillRect(0, 0, size, size);
 
-        _enemyHaloSprite = c;
+        _enemyHaloSprites.set(key, c);
         return c;
     }
 
@@ -199,15 +200,63 @@
         return (typeof p2 !== 'undefined' && p2 && p2.baseVisible) ? [p2] : [];
     }
 
+    function getMinimapTeammates() {
+        if (typeof gameMode !== 'undefined'
+            && gameMode === 'lan'
+            && typeof LAN !== 'undefined'
+            && LAN.models) {
+            const teammates = [];
+            for (const [id, player] of LAN.models) {
+                const state = LAN.playerStates.get(id);
+                if (!player
+                    || !state
+                    || state.team !== p1.team
+                    || !state.alive
+                    || state.downed
+                    || state.connected === false
+                    || !player.baseVisible) {
+                    continue;
+                }
+                teammates.push(player);
+            }
+            return teammates;
+        }
+        return [];
+    }
+
+    function getSharedVisionIds() {
+        const localVision = typeof window.LAN_VISION !== 'undefined'
+            && Array.isArray(window.LAN_VISION.currentTargets)
+            ? window.LAN_VISION.currentTargets
+            : [];
+        if (typeof gameMode !== 'undefined'
+            && gameMode === 'lan'
+            && typeof LAN !== 'undefined'
+            && LAN.teamVision
+            && LAN.teamVision[p1.team]) {
+            return new Set([...LAN.teamVision[p1.team], ...localVision]);
+        }
+        return localVision.length > 0 ? new Set(localVision) : null;
+    }
+
+    function _teamColors() {
+        const blue = p1.team !== 'red';
+        return {
+            teammate: blue ? '#6db3ff' : '#ff5040',
+            teammateRgb: blue ? '109,179,255' : '255,80,64',
+            enemy: blue ? '#ff5040' : '#6db3ff',
+            enemyRgb: blue ? '255,80,64' : '109,179,255',
+        };
+    }
+
     // 敌人是否在我方视野内（水平视锥 + 3D 射线无遮挡）—— 带 100ms 缓存
     function enemyVisible(target) {
         const now = performance.now();
+        if (typeof running !== 'undefined' && !running) return false;
+        const shared = getSharedVisionIds();
+        if (shared && target?.netId && shared.has(target.netId)) return true;
         const cached = _enemyVisibleCache.get(target);
         if (cached && now - cached.at < 100) return cached.visible;
-        if (typeof running !== 'undefined' && !running) {
-            _enemyVisibleCache.set(target, { at: now, visible: false });
-            return false;
-        }
 
         const visible = _enemyVisibleUncached(target);
         _enemyVisibleCache.set(target, { at: now, visible });
@@ -267,17 +316,28 @@
 
         if (typeof p1 === 'undefined' || !p1) return;
 
-        // ---- 玩家三角 + 视野扇形 ----
-        // ★ 修改：坐标换算用 half
-        const px = (p1.pos.x + half) * scale;
-        const py = (p1.pos.z + half) * scale;
+        // ---- 玩家三角或当前摄像头标记 + 视野扇形 ----
+        const colors = _teamColors();
+        const cameraMarker = typeof window.SECURITY_GetMinimapCameraInfo === 'function'
+            ? window.SECURITY_GetMinimapCameraInfo()
+            : null;
+        const marker = cameraMarker || {
+            x: p1.pos.x,
+            z: p1.pos.z,
+            yaw: p1.yaw,
+            fov: p1.cam.fov,
+        };
+        const px = (marker.x + half) * scale;
+        const py = (marker.z + half) * scale;
+        const markerColor = cameraMarker ? '#58ff91' : colors.teammate;
+        const markerRgb = cameraMarker ? '88,255,145' : colors.teammateRgb;
 
         ctx.save();
         ctx.translate(px, py);
-        ctx.rotate(-p1.yaw);
+        ctx.rotate(-marker.yaw);
 
         // 视野扇形
-        const vFov = p1.cam.fov * Math.PI / 180;
+        const vFov = marker.fov * Math.PI / 180;
         const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (p1.cam.aspect || 1.6));
         const radius = s * 0.3;
         ctx.beginPath();
@@ -286,31 +346,69 @@
         ctx.closePath();
 
         // ★ 径向渐变按需创建、之后复用
-        if (!_viewFovGrad || _viewFovGradRadius !== radius) {
+        if (!_viewFovGrad || _viewFovGradRadius !== radius
+            || _viewFovGrad._teamColor !== markerRgb) {
             _viewFovGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-            _viewFovGrad.addColorStop(0, 'rgba(107, 179, 255, 0.35)');
-            _viewFovGrad.addColorStop(1, 'rgba(107, 179, 255, 0)');
+            _viewFovGrad.addColorStop(0, `rgba(${markerRgb},0.35)`);
+            _viewFovGrad.addColorStop(1, `rgba(${markerRgb},0)`);
             _viewFovGradRadius = radius;
+            _viewFovGrad._teamColor = markerRgb;
         }
         ctx.fillStyle = _viewFovGrad;
         ctx.fill();
 
-        // 玩家三角
-        ctx.beginPath();
-        ctx.moveTo(0, -9);
-        ctx.lineTo(6, 7);
-        ctx.lineTo(0, 4);
-        ctx.lineTo(-6, 7);
-        ctx.closePath();
-        ctx.fillStyle = '#6db3ff';
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
+        if (cameraMarker) {
+            ctx.beginPath();
+            ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+            ctx.fillStyle = markerColor;
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.3;
+            ctx.stroke();
+        } else {
+            ctx.beginPath();
+            ctx.moveTo(0, -9);
+            ctx.lineTo(6, 7);
+            ctx.lineTo(0, 4);
+            ctx.lineTo(-6, 7);
+            ctx.closePath();
+            ctx.fillStyle = markerColor;
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.3;
+            ctx.stroke();
+        }
 
         ctx.restore();
 
-        // ---- 敌人红点（仅当各自可见时） ----
+        // ---- 摄像头操作者本人仍以普通队友点显示 ----
+        if (cameraMarker) {
+            const ox = (p1.pos.x + half) * scale;
+            const oy = (p1.pos.z + half) * scale;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 4.4, 0, Math.PI * 2);
+            ctx.fillStyle = colors.teammate;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+        }
+
+        // ---- 队友始终显示 ----
+        const teammates = getMinimapTeammates();
+        for (const teammate of teammates) {
+            const tx = (teammate.pos.x + half) * scale;
+            const ty = (teammate.pos.z + half) * scale;
+            ctx.beginPath();
+            ctx.arc(tx, ty, 4.4, 0, Math.PI * 2);
+            ctx.fillStyle = colors.teammate;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+        }
+
+        // ---- 敌人：本人或任一队友/摄像头看到后显示 ----
         const enemies = getMinimapEnemies();
         for (const enemy of enemies) {
             if (!enemyVisible(enemy)) continue;
@@ -323,14 +421,14 @@
             const pulse = 1 + Math.sin(t) * 0.35;
 
             // ★ P0-1：光晕用预渲染 sprite + drawImage，替代每帧 createRadialGradient
-            const sprite = _ensureEnemyHaloSprite();
+            const sprite = _ensureEnemyHaloSprite(colors.enemyRgb);
             const drawR = 12 * pulse;
             ctx.drawImage(sprite, ex - drawR, ey - drawR, drawR * 2, drawR * 2);
 
-            // 红点本体
+            // 敌方颜色按本地队伍转换
             ctx.beginPath();
             ctx.arc(ex, ey, 5, 0, Math.PI * 2);
-            ctx.fillStyle = '#ff5040';
+            ctx.fillStyle = colors.enemy;
             ctx.fill();
             ctx.strokeStyle = '#fff';
             ctx.lineWidth = 1.3;
@@ -348,14 +446,42 @@
             .filter(enemy => enemyVisible(enemy))
             .map(enemy => enemy.netId);
     };
+    window.MINIMAP_collectLocalVisibleEnemies = function () {
+        return getMinimapEnemies()
+            .filter(enemy => _enemyVisibleUncached(enemy))
+            .map(enemy => enemy.netId);
+    };
     window.MINIMAP_collectEnemies = function () {
         return getMinimapEnemies().map(enemy => enemy.netId);
+    };
+    window.MINIMAP_collectTeammates = function () {
+        return getMinimapTeammates().map(teammate => teammate.netId);
+    };
+    window.MINIMAP_getTeamColors = function () {
+        return _teamColors();
+    };
+    window.MINIMAP_getSharedVisionIds = function () {
+        return Array.from(getSharedVisionIds() || []);
+    };
+    window.MINIMAP_getOperatorMarker = function () {
+        if (typeof window.SECURITY_GetMinimapCameraInfo !== 'function'
+            || !window.SECURITY_GetMinimapCameraInfo()) {
+            return null;
+        }
+        return {
+            x: p1.pos.x,
+            z: p1.pos.z,
+            color: _teamColors().teammate,
+        };
     };
     window.MINIMAP_isEnemyVisible = function (id) {
         const enemy = (typeof LAN !== 'undefined' && LAN.models)
             ? LAN.models.get(id)
             : null;
-        return enemy ? _enemyVisibleUncached(enemy) : false;
+        const shared = getSharedVisionIds();
+        return enemy
+            ? (shared?.has(id) || _enemyVisibleUncached(enemy))
+            : false;
     };
 
     // ★ 暴露静态层重绘（地图切换时由 scene.js 的 loadMap 调用）

@@ -142,6 +142,16 @@ function safeText(value, max = 20) {
     .slice(0, max);
 }
 
+function sanitizeSkins(value) {
+  const result = {};
+  if (!value || typeof value !== 'object') return result;
+  for (const type of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
+    const id = String(value[type] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    if (id) result[type] = id;
+  }
+  return result;
+}
+
 function normalizedIp(ws) {
   let ip = String(ws?._socket?.remoteAddress || '');
   if (ip.startsWith('::ffff:')) ip = ip.slice(7);
@@ -291,6 +301,7 @@ function publicPlayer(client) {
     isAI: !!client.isAI,
     connected: client.connected !== false,
     owner: client.roomId && rooms.get(client.roomId)?.ownerId === client.id,
+    skins: client.skins || {},
   };
 }
 
@@ -370,6 +381,37 @@ function isSecurityAvailable(room) {
 function securityNear(state, point, radius) {
   if (!state || !Number.isFinite(state.x) || !Number.isFinite(state.z)) return false;
   return Math.hypot(state.x - point.x, state.z - point.z) <= radius;
+}
+
+function clearTeamVision(room) {
+  if (room?.visionReports) room.visionReports.clear();
+}
+
+function aggregateTeamVision(room, now) {
+  const result = { blue: [], red: [] };
+  if (!room?.visionReports) return result;
+  for (const [observerId, report] of Array.from(room.visionReports.entries())) {
+    if (report.expiresAt <= now) {
+      room.visionReports.delete(observerId);
+      continue;
+    }
+    const observer = clients.get(observerId);
+    if (!observer || observer.connected === false || observer.roomId !== room.code) continue;
+    const observerState = room.states.get(observerId);
+    if (!observerState?.alive) continue;
+    const team = observer.team === 'red' ? 'red' : 'blue';
+    const bucket = new Set(result[team]);
+    for (const targetId of report.targets) {
+      const target = clients.get(targetId);
+      const targetState = room.states.get(targetId);
+      if (!target || target.roomId !== room.code) continue;
+      if (target.team === observer.team) continue;
+      if (!targetState?.alive || targetState.downed) continue;
+      bucket.add(targetId);
+    }
+    result[team] = Array.from(bucket);
+  }
+  return result;
 }
 
 function remapRoundInteractionId(room, oldId, newId) {
@@ -525,6 +567,7 @@ function addAIClient(room, team) {
     ready: true,
     lastShotAt: 0,
     lastStateAt: 0,
+    lastVisionAt: 0,
     lastBarrelAt: 0,
     matchKills: 0,
     matchDeaths: 0,
@@ -799,6 +842,7 @@ function leaveRoom(client, notify = true) {
     room.security.controllerId = null;
     if (notify) broadcastSecurityState(room);
   }
+  room.visionReports?.delete(client.id);
   room.memberIds.delete(client.id);
   room.states.delete(client.id);
   client.roomId = null;
@@ -870,6 +914,7 @@ function resetRound(room) {
 function beginPrep(room) {
   room.phase = 'prep';
   room.phaseEnd = Date.now() + PREP_MS;
+  clearTeamVision(room);
   resetRound(room);
   resetSecurityState(room, true);
   broadcastRoom(room, {
@@ -1135,6 +1180,8 @@ function roomTick(room) {
       height: state.height,
       weapon: state.weapon,
       aiming: !!state.aiming,
+      stunRemain: Math.max(0, (state.stunUntil || 0) - now),
+      vulnerableRemain: Math.max(0, (state.vulnerableUntil || 0) - now),
       reloadRemain: state.reloadRemain || 0,
       boltRemain: state.boltRemain || 0,
       meleeRemain: state.meleeRemain || 0,
@@ -1150,9 +1197,11 @@ function roomTick(room) {
       kills: client.matchKills || 0,
       deaths: client.matchDeaths || 0,
       damage: client.matchDamage || 0,
+      shotAgeMs: Math.max(0, now - (client.lastShotAt || 0)),
       survivalKills: client.survivalKills || 0,
       survivalWaveKills: client.survivalWaveKills || 0,
       survivalCoins: client.survivalCoins || 0,
+      skins: client.skins || {},
     });
   }
 
@@ -1172,6 +1221,7 @@ function roomTick(room) {
     phaseRemain,
     players,
     security: securityPublicState(room),
+    vision: aggregateTeamVision(room, now),
   });
 }
 
@@ -1210,6 +1260,7 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
     damage = weapon[part] || weapon.body;
     if (weaponKey === 'odin' && Number(distance) > 30) damage = Math.max(1, damage * 0.82);
   }
+  if ((targetState.vulnerableUntil || 0) > Date.now()) damage *= 2;
   damage = Math.max(0, Math.min(300, damage));
   const isEnemyHit = attacker.team !== target.team;
   if (isEnemyHit) {
@@ -1275,6 +1326,7 @@ wss.on('connection', ws => {
     name: '玩家' + nextClientId,
     roomId: null,
     team: null,
+    skins: {},
     ready: false,
     lastShotAt: 0,
     lastStateAt: 0,
@@ -1298,6 +1350,7 @@ wss.on('connection', ws => {
 
     if (msg.type === 'hello') {
       client.name = safeText(msg.name, 20) || client.name;
+      client.skins = sanitizeSkins(msg.skins);
       send(ws, { type: 'hello', id: client.id, name: client.name, serverTime: Date.now() });
       const currentRoom = client.roomId ? rooms.get(client.roomId) : null;
       if (currentRoom) broadcastLobby(currentRoom);
@@ -1316,6 +1369,7 @@ wss.on('connection', ws => {
         states: new Map(),
         returnedIds: new Set(),
         finalProjectileFx: new Set(),
+        visionReports: new Map(),
         nextAiNumber: 1,
         phase: 'lobby',
         round: 0,
@@ -1500,6 +1554,51 @@ wss.on('connection', ws => {
       return;
     }
 
+    if (msg.type === 'visionUpdate') {
+      if (room.mode !== 'team' || !['prep', 'round'].includes(room.phase)) return;
+      const now = Date.now();
+      if (now - (client.lastVisionAt || 0) < 80) return;
+      client.lastVisionAt = now;
+      const state = room.states.get(client.id);
+      if (!state?.alive) return;
+      const targets = [...new Set(
+        (Array.isArray(msg.targets) ? msg.targets : [])
+          .map(id => String(id || ''))
+          .filter(id => room.memberIds.has(id))
+      )].slice(0, 10);
+      room.visionReports?.set(client.id, {
+        targets,
+        expiresAt: now + 550,
+      });
+      return;
+    }
+
+    if (msg.type === 'aiVision') {
+      if (room.mode !== 'team' || room.ownerId !== client.id) return;
+      if (!['prep', 'round'].includes(room.phase)) return;
+      const now = Date.now();
+      const reports = Array.isArray(msg.observers) ? msg.observers.slice(0, 10) : [];
+      for (const item of reports) {
+        const observer = clients.get(String(item?.id || ''));
+        if (!observer?.isAI || observer.roomId !== room.code) continue;
+        const state = room.states.get(observer.id);
+        if (!state?.alive) {
+          room.visionReports?.delete(observer.id);
+          continue;
+        }
+        const targets = [...new Set(
+          (Array.isArray(item.targets) ? item.targets : [])
+            .map(id => String(id || ''))
+            .filter(id => room.memberIds.has(id))
+        )].slice(0, 10);
+        room.visionReports?.set(observer.id, {
+          targets,
+          expiresAt: now + 550,
+        });
+      }
+      return;
+    }
+
     if (msg.type === 'securityEnter') {
       const state = room.states.get(client.id);
       if (!isSecurityAvailable(room)
@@ -1605,6 +1704,25 @@ wss.on('connection', ws => {
       security.pitch = SECURITY_BASE_PITCH;
       if (!security.powered) security.controllerId = null;
       broadcastSecurityState(room);
+      return;
+    }
+
+    if (msg.type === 'vulnerabilityStart') {
+      if (room.mode !== 'team' || room.phase !== 'round') return;
+      const state = room.states.get(client.id);
+      if (!state || !state.alive) return;
+      const now = Date.now();
+      const stunMs = Math.max(0, Math.min(1500, Number(msg.stunMs) || 0));
+      const vulnMs = Math.max(0, Math.min(5000, Number(msg.vulnMs) || 0));
+      state.stunUntil = stunMs > 0 ? now + stunMs : 0;
+      state.vulnerableUntil = vulnMs > 0 ? now + vulnMs : 0;
+      broadcastRoom(room, {
+        type: 'vulnerability',
+        playerId: client.id,
+        stunMs,
+        vulnMs,
+        serverTime: now,
+      });
       return;
     }
 
@@ -2047,8 +2165,9 @@ wss.on('connection', ws => {
       if (Math.abs(x) > 180 || Math.abs(y) > 80 || Math.abs(z) > 180) return;
       if (room.phase === 'round' && client.lastStateAt > 0) {
         const elapsed = Math.max(0.016, (now - client._prevStateServerAt) / 1000);
-        const dist = Math.hypot(x - state.x, y - state.y, z - state.z);
-        if (dist / elapsed > 20) return;
+        const horizontalSpeed = Math.hypot(x - state.x, z - state.z) / elapsed;
+        const verticalSpeed = Math.abs(y - state.y) / elapsed;
+        if (horizontalSpeed > 20 || verticalSpeed > 45) return;
       }
       state.x = x; state.y = y; state.z = z;
       state.yaw = Number(msg.yaw) || 0;
@@ -2265,6 +2384,7 @@ wss.on('connection', ws => {
           room.blueScore = 0;
           room.redScore = 0;
           room.states.clear();
+          clearTeamVision(room);
           resetSecurityState(room, false);
           room.matchAllowedIps = null;
           room.returnedIds?.clear();
@@ -2295,6 +2415,7 @@ wss.on('connection', ws => {
       room.blueScore = 0;
       room.redScore = 0;
       room.states.clear();
+      clearTeamVision(room);
       resetSecurityState(room, false);
       room.survival = null;
       room.matchAllowedIps = null;

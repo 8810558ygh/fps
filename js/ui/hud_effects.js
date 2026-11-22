@@ -190,6 +190,14 @@ function updateVulnIndicator(p, now) {
 function updateVulnIndicators(now) {
     if (typeof p1 !== 'undefined' && p1) updateVulnIndicator(p1, now);
     if (typeof p2 !== 'undefined' && p2) updateVulnIndicator(p2, now);
+    if (typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof LAN !== 'undefined'
+        && LAN.models) {
+        for (const player of LAN.models.values()) {
+            updateVulnIndicator(player, now);
+        }
+    }
 }
 window.updateVulnIndicators = updateVulnIndicators;
 

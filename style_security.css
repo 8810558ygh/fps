@@ -20,7 +20,6 @@ body.security-camera-active #securityCameraHUD {
 
 body.security-camera-active #hud1,
 body.security-camera-active #timer,
-body.security-camera-active #minimap,
 body.security-camera-active #lanMatchHud,
 body.security-camera-active #adsReticle,
 body.security-camera-active #throwCountdown,
@@ -28,6 +27,11 @@ body.security-camera-active #medkitProgress,
 body.security-camera-active #slowIndicator {
     opacity: 0 !important;
     pointer-events: none !important;
+}
+
+body.security-camera-active #minimap {
+    z-index: 46 !important;
+    opacity: 1 !important;
 }
 
 #securityCameraHUD::before {

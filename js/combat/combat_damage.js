@@ -60,6 +60,7 @@ function damage(victim, dmg, from) {
             victim.baseVisible = false;
             victim.aiming = false;
             victim.aimStage = 0;
+            if (typeof cancelPendingMelee === 'function') cancelPendingMelee(victim);
 
             // 清空玩家输入
             if (victim.input) {
@@ -103,6 +104,7 @@ function kill(victim, from, now) {
         victim.zipline.active = false;
     }
     victim._zipStunPending  = false;
+    if (typeof cancelPendingMelee === 'function') cancelPendingMelee(victim);
     victim.stunUntil        = 0;
     victim.vulnerableUntil  = 0;
 

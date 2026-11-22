@@ -8,6 +8,16 @@
     const MATCH_STORAGE_KEY = 'pvp_match_history_v1';
     const MAX_LOCAL_MATCHES = 500;
 
+    function normalizeSkins(value) {
+        const result = {};
+        if (!value || typeof value !== 'object') return result;
+        for (const type of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
+            const id = String(value[type] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+            if (id) result[type] = id;
+        }
+        return result;
+    }
+
     const PROFILE = {
         info: {
             id: '',
@@ -79,6 +89,16 @@
                 const loaded = await window.electronAPI.getProfile();
                 PROFILE.info = { ...PROFILE.info, ...loaded };
                 PROFILE.info.idConfirmed = true;
+                const localSkins = typeof window.WEAPON_SKIN_GetAll === 'function'
+                    ? window.WEAPON_SKIN_GetAll()
+                    : {};
+                PROFILE.info.skins = {
+                    ...localSkins,
+                    ...normalizeSkins(loaded.skins),
+                };
+                if (typeof window.WEAPON_SKIN_SetAll === 'function') {
+                    window.WEAPON_SKIN_SetAll(PROFILE.info.skins, { persist: true });
+                }
 
                 if (loaded.isNew) {
                     const legacyId = normalizeId(localStorage.getItem(ID_STORAGE_KEY));
@@ -91,6 +111,9 @@
                 PROFILE.info.id = normalizeId(localStorage.getItem(ID_STORAGE_KEY)) || makeDefaultId();
                 PROFILE.info.idConfirmed = localStorage.getItem(ID_CONFIRMED_STORAGE_KEY) === '1';
                 PROFILE.info.directory = '浏览器本地存储';
+                PROFILE.info.skins = typeof window.WEAPON_SKIN_GetAll === 'function'
+                    ? window.WEAPON_SKIN_GetAll()
+                    : {};
             }
 
             if (!PROFILE.info.id) PROFILE.info.id = makeDefaultId();
@@ -100,6 +123,9 @@
             PROFILE.error = error.message || '玩家资料读取失败';
             PROFILE.info.id = normalizeId(localStorage.getItem(ID_STORAGE_KEY)) || makeDefaultId();
             PROFILE.info.idConfirmed = localStorage.getItem(ID_CONFIRMED_STORAGE_KEY) === '1';
+            PROFILE.info.skins = typeof window.WEAPON_SKIN_GetAll === 'function'
+                ? window.WEAPON_SKIN_GetAll()
+                : {};
         } finally {
             PROFILE.ready = true;
             resolveReady(PROFILE);
@@ -138,6 +164,48 @@
         }
         notifyProfileEvent('profile-updated');
         return { ok: true, profile: PROFILE.info };
+    }
+
+    async function setWeaponSkin(type, skinId) {
+        await PROFILE.readyPromise;
+        const normalizedType = String(type || '').replace(/[^a-z]/g, '').slice(0, 24);
+        if (!normalizedType) return { ok: false, message: '武器类型无效' };
+        const normalizedSkin = typeof window.WEAPON_SKIN_Set === 'function'
+            ? window.WEAPON_SKIN_Set(normalizedType, skinId, { persist: true })
+            : String(skinId || 'default');
+
+        try {
+            if (PROFILE.info.electron
+                && typeof window.electronAPI.setWeaponSkin === 'function') {
+                const result = await window.electronAPI.setWeaponSkin(
+                    normalizedType,
+                    normalizedSkin
+                );
+                if (!result || !result.ok) {
+                    return result || { ok: false, message: '保存皮肤失败' };
+                }
+                PROFILE.info = { ...PROFILE.info, ...result.profile };
+            } else {
+                PROFILE.info.skins = normalizeSkins({
+                    ...(PROFILE.info.skins || {}),
+                    [normalizedType]: normalizedSkin,
+                });
+            }
+        } catch (error) {
+            return { ok: false, message: error.message || '保存皮肤失败' };
+        }
+
+        if (window.LANNET && window.LANNET.connected) {
+            window.LANNET.send({
+                type: 'hello',
+                name: getPlayerId(),
+                skins: typeof window.WEAPON_SKIN_GetAll === 'function'
+                    ? window.WEAPON_SKIN_GetAll()
+                    : PROFILE.info.skins,
+            });
+        }
+        notifyProfileEvent('profile-updated');
+        return { ok: true, profile: PROFILE.info, skinId: normalizedSkin };
     }
 
     async function addMatch(record) {
@@ -202,6 +270,7 @@
     window.PROFILE = PROFILE;
     window.PROFILE_GetId = getPlayerId;
     window.PROFILE_SetId = setPlayerId;
+    window.PROFILE_SetWeaponSkin = setWeaponSkin;
     window.PROFILE_AddMatch = addMatch;
     window.PROFILE_RefreshMatches = refreshMatches;
     window.PROFILE_GetSummary = getSummary;

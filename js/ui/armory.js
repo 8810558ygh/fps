@@ -73,6 +73,15 @@
                         : null;
                 },
             },
+            {
+                id: 'katana',
+                name: '日本武士刀',
+                build: () => {
+                    return (window.__HD_KATANA && window.__HD_KATANA.buildWorld)
+                        ? window.__HD_KATANA.buildWorld()
+                        : null;
+                },
+            },
         ],
 
         smoke: [
@@ -128,7 +137,9 @@
         sniper:  'default',
         shotgun: 'default',
         odin:    'default',
-        knife:   'default',
+        knife:   (typeof window.WEAPON_SKIN_GetSelected === 'function'
+            ? window.WEAPON_SKIN_GetSelected('knife')
+            : 'default'),
         smoke:   'default',
         flash:   'default',
         medkit:  'default',
@@ -214,6 +225,22 @@
     function _selectSkin(skinId) {
         if (_currentSkinByType[_currentType] === skinId) return;
         _currentSkinByType[_currentType] = skinId;
+
+        if (typeof window.WEAPON_SKIN_Set === 'function') {
+            window.WEAPON_SKIN_Set(_currentType, skinId);
+        }
+        if (_currentType === 'knife'
+            && typeof p1 !== 'undefined'
+            && p1
+            && p1.isMelee
+            && typeof setWeapon === 'function') {
+            setWeapon(p1, 'knife');
+        }
+        if (typeof window.PROFILE_SetWeaponSkin === 'function') {
+            window.PROFILE_SetWeaponSkin(_currentType, skinId).catch(error => {
+                console.warn('[armory] 保存皮肤失败:', error);
+            });
+        }
 
         _loadModel(_currentType);
         _renderSkinList();
@@ -464,6 +491,16 @@
             if (e.key === 'Escape' && _open) {
                 e.preventDefault();
                 close();
+            }
+        });
+
+        window.addEventListener('profile-ready', () => {
+            if (typeof window.WEAPON_SKIN_GetSelected === 'function') {
+                _currentSkinByType.knife = window.WEAPON_SKIN_GetSelected('knife');
+            }
+            if (_open) {
+                _loadModel(_currentType);
+                _renderSkinList();
             }
         });
 

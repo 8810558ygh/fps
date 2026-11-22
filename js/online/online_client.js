@@ -228,7 +228,12 @@ function handleHostState(data) {
 
             const targetKey = oppData.isMelee ? 'knife' : (oppData.isSmoke ? 'smoke' : (oppData.isFlash ? 'flash' : oppData.weapon));
             const currentKey = p2.isMelee ? 'knife' : (p2.isSmoke ? 'smoke' : (p2.isFlash ? 'flash' : p2.weaponKey));
-            if (targetKey !== currentKey) {
+            const nextSkins = oppData.skins && typeof oppData.skins === 'object'
+                ? oppData.skins
+                : {};
+            const skinChanged = JSON.stringify(nextSkins) !== JSON.stringify(p2.skinIds || {});
+            p2.skinIds = nextSkins;
+            if (targetKey !== currentKey || skinChanged) {
                 applyWeaponToPlayer(p2, targetKey, false);
             }
         }
@@ -298,6 +303,9 @@ window.NET_sendClientInput = function () {
         yaw: p1.yaw,
         pitch: p1.pitch,
         aimStage: p1.aimStage,
+        skins: typeof window.WEAPON_SKIN_GetAll === 'function'
+            ? window.WEAPON_SKIN_GetAll()
+            : {},
 
         weaponSwitch: NET.pendingWeaponSwitch,
         reload: NET.pendingReload,

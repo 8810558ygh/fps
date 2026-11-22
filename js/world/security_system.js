@@ -61,6 +61,12 @@
     let promptTextEl = null;
     let promptBarEl = null;
     let promptFillEl = null;
+    const visionFrustum = new THREE.Frustum();
+    const visionProjection = new THREE.Matrix4();
+    const visionRaycaster = new THREE.Raycaster();
+    const visionFrom = new THREE.Vector3();
+    const visionPoint = new THREE.Vector3();
+    const visionDirection = new THREE.Vector3();
 
     function _clampYaw(index, yaw) {
         const base = CAMERAS[index]?.yaw || 0;
@@ -588,6 +594,84 @@
         }
     }
 
+    function _getVisibleEnemyIds() {
+        if (!STATE.active || !STATE.powered || !_isSelfController()) return [];
+        _updateCameraView();
+        camera.updateMatrixWorld(true);
+        camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+        visionProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        visionFrustum.setFromProjectionMatrix(visionProjection);
+        visionFrom.copy(camera.position);
+
+        const candidates = [];
+        if (_isLanTeam() && window.LAN?.models) {
+            for (const [id, player] of window.LAN.models) {
+                const remoteState = window.LAN.playerStates.get(id);
+                if (!remoteState
+                    || remoteState.team === p1.team
+                    || !remoteState.alive
+                    || remoteState.downed
+                    || remoteState.connected === false
+                    || !player?.baseVisible) {
+                    continue;
+                }
+                candidates.push({ id, player });
+            }
+        } else if (typeof p2 !== 'undefined' && p2 && p2.team !== p1.team) {
+            candidates.push({ id: p2.netId || p2.id, player: p2 });
+        }
+
+        const result = [];
+        for (const candidate of candidates) {
+            const target = candidate.player;
+            const scaleY = Math.max(0.72, Math.min(1.2, (target.height || 1.84) / 1.84));
+            const sampleYs = [1.76, 1.52, 1.25, 0.95, 0.6, 0.28];
+            const worldTargets = getShotTargets();
+            let visible = false;
+
+            for (const rawY of sampleYs) {
+                visionPoint.set(
+                    target.pos.x,
+                    target.pos.y + rawY * scaleY,
+                    target.pos.z
+                );
+                if (!visionFrustum.containsPoint(visionPoint)) continue;
+
+                visionDirection.copy(visionPoint).sub(visionFrom);
+                const distance = visionDirection.length();
+                if (distance < 0.12) {
+                    visible = true;
+                    break;
+                }
+                visionDirection.normalize();
+                visionRaycaster.set(visionFrom, visionDirection);
+                visionRaycaster.near = 0;
+                visionRaycaster.far = distance;
+                const hits = visionRaycaster.intersectObjects(worldTargets, false);
+                if (!(hits.length > 0 && hits[0].distance < distance - 0.42)) {
+                    visible = true;
+                    break;
+                }
+            }
+            if (visible) result.push(candidate.id);
+        }
+        return result;
+    }
+
+    function _getMinimapCameraInfo() {
+        if (!STATE.active || !STATE.powered || !_isSelfController()) return null;
+        const def = CAMERAS[STATE.cameraIndex] || CAMERAS[0];
+        return {
+            cameraIndex: STATE.cameraIndex,
+            name: def.name,
+            x: def.x,
+            z: def.z,
+            yaw: STATE.yaw,
+            pitch: STATE.pitch,
+            fov: typeof BASE_FOV === 'number' ? BASE_FOV : 75,
+        };
+    }
+
     function _tick(dt, now) {
         _ensureDom();
         _updatePrompt(now);
@@ -947,6 +1031,8 @@
     window.SECURITY_IsActive = () => STATE.active;
     window.SECURITY_ShouldBlockGameplay = () => STATE.active;
     window.SECURITY_GetRenderCamera = () => (STATE.active ? camera : null);
+    window.SECURITY_GetVisibleEnemyIds = _getVisibleEnemyIds;
+    window.SECURITY_GetMinimapCameraInfo = _getMinimapCameraInfo;
     window.SECURITY_ResetLocal = _resetLocalSystem;
     window.SECURITY_Exit = reason => _deactivateLocalView(reason || '', true);
     window.SECURITY_BuildIndoorProps = _buildIndoorProps;

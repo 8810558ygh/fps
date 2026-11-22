@@ -68,28 +68,20 @@ function applyMeleePlayerDamage(p, target, isHeavy, hitPoint, isOnlineHost) {
     damage(target, dmg, p);
 }
 
-function tryMelee(p, now, isHeavy) {
+function cancelPendingMelee(p) {
+    if (!p) return;
+    p.meleeHitPending = false;
+    p.meleeHitAt = 0;
+}
+window.cancelPendingMelee = cancelPendingMelee;
+
+function _resolveMeleeHit(p, now, isHeavy) {
     if (gameState !== 'combat') return;
     if (!p.isMelee) return;
     if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
-    if (now < p.equipEnd || now < p.meleeRecovery || now < p.deadUntil) return;
+    if (now < p.equipEnd || now < p.deadUntil) return;
 
     const m = MELEE;
-    const fireMs = isHeavy ? m.heavyFireMs : m.lightFireMs;
-    const recovery = isHeavy ? m.heavyRecovery : m.lightRecovery;
-    if (!isHeavy) p.meleeCombo = (p.meleeCombo + 1) % 3;
-    else p.meleeCombo = 0;
-
-    p.meleeEnd = now + fireMs;
-    p.meleeRecovery = now + fireMs + recovery;
-    p.meleeIsHeavy = isHeavy;
-    p.lastMeleeTime = now;
-
-    emitWorldSound('melee',
-        p.pos.x, p.pos.y + p.eyeH, p.pos.z,
-        p.id === 1,
-        { isHeavy }
-    );
 
     if (gameMode === 'lan') {
         if (typeof LAN_tryMelee === 'function') LAN_tryMelee(p, now, isHeavy);
@@ -97,9 +89,6 @@ function tryMelee(p, now, isHeavy) {
     }
 
     if (gameMode === 'online' && typeof NET !== 'undefined' && !NET.isHost) {
-        // 轻刀和重刀都必须上报；之前只有右键重刀会上报，客户端左键轻刀没有伤害。
-        NET.pendingMelee = true;
-        NET.pendingMeleeHeavy = !!isHeavy;
         return;
     }
 
@@ -313,5 +302,58 @@ function tryMelee(p, now, isHeavy) {
                 }
             }
         }
+    }
+}
+
+function resolvePendingMeleeHit(p, now) {
+    if (!p || !p.meleeHitPending) return;
+    if (gameState !== 'combat'
+        || !p.isMelee
+        || now < p.deadUntil
+        || (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p))) {
+        cancelPendingMelee(p);
+        return;
+    }
+    if (now < p.meleeHitAt) return;
+
+    const isHeavy = !!p.meleeIsHeavy;
+    cancelPendingMelee(p);
+    _resolveMeleeHit(p, now, isHeavy);
+}
+window.resolvePendingMeleeHit = resolvePendingMeleeHit;
+
+function tryMelee(p, now, isHeavy) {
+    if (gameState !== 'combat') return;
+    if (!p.isMelee) return;
+    if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
+    if (now < p.equipEnd || now < p.meleeRecovery || now < p.deadUntil) return;
+
+    const m = MELEE;
+    const fireMs = isHeavy ? m.heavyFireMs : m.lightFireMs;
+    const recovery = isHeavy ? m.heavyRecovery : m.lightRecovery;
+    if (!isHeavy) p.meleeCombo = (p.meleeCombo + 1) % 3;
+    else p.meleeCombo = 0;
+
+    p.meleeEnd = now + fireMs;
+    p.meleeRecovery = now + fireMs + recovery;
+    p.meleeIsHeavy = isHeavy;
+    p.lastMeleeTime = now;
+    p.meleeHitAt = now + Math.min(
+        fireMs - 1,
+        isHeavy ? m.heavyImpactMs : m.lightImpactMs
+    );
+    p.meleeHitPending = true;
+
+    emitWorldSound('melee',
+        p.pos.x, p.pos.y + p.eyeH, p.pos.z,
+        p.id === 1,
+        { isHeavy }
+    );
+
+    if (gameMode === 'online' && typeof NET !== 'undefined' && !NET.isHost) {
+        NET.pendingMelee = true;
+        NET.pendingMeleeHeavy = !!isHeavy;
+        p.meleeHitPending = false;
+        p.meleeHitAt = 0;
     }
 }

@@ -18,6 +18,7 @@ const LAN = {
     lastRoundKey: null,
     spectateNetId: null,
     spectateWeaponKey: null,
+    spectateSkinId: null,
     spectateViewWeapon: null,
     lastDeathNoticeAt: 0,
     lastSavedMatchId: null,
@@ -36,6 +37,7 @@ const LAN = {
     loadingActive: false,
     loadingReportTimer: 0,
     connectionLostTimer: 0,
+    teamVision: { blue: [], red: [] },
 };
 
 window.LAN = LAN;
@@ -774,6 +776,8 @@ function _lanClearRemotes() {
 
 function _lanDisposeWeaponModel(root, player) {
     if (!root) return;
+    // HD templates share geometry/material instances with cached clones.
+    if (root.userData?.weaponSkinId) return;
     root.traverse(object => {
         if (!object.isMesh) return;
         if (object.geometry) object.geometry.dispose();
@@ -803,7 +807,13 @@ function _lanInstallSimpleWeapon(player, weaponKey = 'rifle') {
         }
     }
 
-    const weapon = makeWeaponModel(weaponKey, player.mat, { useHd: false });
+    const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
+        ? window.WEAPON_SKIN_GetPlayerSkinId(player, weaponKey)
+        : 'default';
+    const weapon = makeWeaponModel(weaponKey, player.mat, {
+        useHd: false,
+        skinId,
+    });
     if (!weapon) return;
     weapon.traverse(object => {
         if (!object.isMesh) return;
@@ -813,6 +823,7 @@ function _lanInstallSimpleWeapon(player, weaponKey = 'rifle') {
     player.gunHolder.add(weapon);
     player._lanSimpleWeapon = weapon;
     player._lanSimpleWeaponKey = weaponKey;
+    player._lanSimpleWeaponSkin = skinId;
     player.gunHolder.visible = true;
     if (player._lanRemote && player.muzzle) player.muzzle.visible = false;
 }
@@ -832,12 +843,14 @@ function _lanEnsureRemote(state) {
     player.netId = state.id;
     player.team = state.team;
     player.name = state.name;
+    player.skinIds = state.skins && typeof state.skins === 'object' ? state.skins : {};
     player._lanRemote = true;
     player._shadowDisabled = true;
     _lanInstallSimpleWeapon(player, state.weapon || 'rifle');
     player.mesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
     player._netTargetPos = player.pos.clone();
     player._netTargetYaw = player.yaw;
+    player._netTargetPitch = player.pitch;
     player._netTargetHeight = HEIGHT_STAND;
     _lanPrepareHitMeshes(player);
     LAN.models.set(state.id, player);
@@ -875,8 +888,10 @@ function _lanApplyRoundSpawn(players) {
             const remote = _lanEnsureRemote(state);
             remote.pos.set(spawn.x, terrainGroundAt(spawn.x, spawn.z), spawn.z);
             remote.yaw = spawn.yaw;
+            remote.pitch = 0;
             remote._netTargetPos.copy(remote.pos);
             remote._netTargetYaw = spawn.yaw;
+            remote._netTargetPitch = 0;
             remote.deadUntil = 0;
             remote.baseVisible = true;
             remote.mesh.position.copy(remote.pos);
@@ -897,6 +912,12 @@ function _lanSyncSelf(state, players) {
         : HP_MAX;
     p1.hp = state.hp;
     p1.armor = state.armor;
+    if (state.vulnerableRemain > 0) {
+        p1.vulnerableUntil = performance.now() + state.vulnerableRemain;
+    }
+    if (state.stunRemain > 0) {
+        p1.stunUntil = performance.now() + state.stunRemain;
+    }
     p1.downed = !!state.downed;
     p1.mat.color.setHex(_lanTeamColor(state.team));
     _lanPrepareHitMeshes(p1);
@@ -952,6 +973,12 @@ function _lanSyncRemote(state) {
     player.name = state.name;
     player.hp = state.hp;
     player.armor = state.armor;
+    player.vulnerableUntil = state.vulnerableRemain > 0
+        ? performance.now() + state.vulnerableRemain
+        : 0;
+    player.stunUntil = state.stunRemain > 0
+        ? performance.now() + state.stunRemain
+        : 0;
     const now = performance.now();
     if (player._netLastPacketAt && !player._netVelocity) {
         player._netVelocity = new THREE.Vector3();
@@ -967,8 +994,8 @@ function _lanSyncRemote(state) {
     player._netLastPacketAt = now;
     player._netTargetPos.set(state.x, state.y, state.z);
     player._netTargetYaw = state.yaw;
+    player._netTargetPitch = Number(state.pitch) || 0;
     player._netTargetHeight = state.height;
-    player.pitch = state.pitch;
     player.aiming = state.weapon !== 'knife';
     const connected = state.connected !== false;
     player.downed = !!state.downed;
@@ -977,7 +1004,11 @@ function _lanSyncRemote(state) {
     player.mesh.visible = player.baseVisible;
 
     const weaponKey = state.weapon || player.weaponKey || 'rifle';
-    if (player._lanSimpleWeaponKey !== weaponKey) {
+    const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
+        ? window.WEAPON_SKIN_GetPlayerSkinId(player, weaponKey)
+        : 'default';
+    if (player._lanSimpleWeaponKey !== weaponKey
+        || player._lanSimpleWeaponSkin !== skinId) {
         _lanInstallSimpleWeapon(player, weaponKey);
     }
     player.weaponKey = weaponKey;
@@ -1039,6 +1070,7 @@ function _lanHandleSnapshot(msg) {
 
     LAN.phase = msg.phase;
     LAN.round = msg.round;
+    if (msg.vision) LAN.teamVision = msg.vision;
     LAN.lastSnapshotAt = performance.now();
     if (previousPhase === 'prep'
         && msg.phase !== 'prep'
@@ -1067,6 +1099,7 @@ function lanStartMatch(mapId, mode = 'team') {
     LAN.mapId = mapId || LAN.mapId;
     _lanClearRemotes();
     LAN.lastRoundKey = null;
+    LAN.teamVision = { blue: [], red: [] };
     LAN.nextRemoteNumericId = 100;
     LAN.spectateNetId = null;
     LAN.lastSavedMatchId = null;
@@ -1156,6 +1189,7 @@ function _lanMatchEnd(msg) {
         window.SECURITY_Exit('比赛已结束');
     }
     LAN.returnedToRoom = false;
+    LAN.teamVision = { blue: [], red: [] };
     running = false;
     gameState = 'idle';
     if (typeof SETTINGS_ApplyGraphics === 'function') SETTINGS_ApplyGraphics(true);
@@ -1186,6 +1220,7 @@ function _lanHandleReturnedToLobby(msg) {
     LAN.active = false;
     if (typeof LAN_AI_reset === 'function') LAN_AI_reset();
     LAN.returnedToRoom = true;
+    LAN.teamVision = { blue: [], red: [] };
     if (msg.room) LAN.room = msg.room;
     if (document.pointerLockElement) document.exitPointerLock();
     if (_lanEl('lanEndOverlay')) _lanEl('lanEndOverlay').style.display = 'none';
@@ -1228,6 +1263,22 @@ function _lanHandleEvent(msg) {
         if (typeof hideBarrelAt === 'function') hideBarrelAt(x, y, z);
         if (typeof spawnExplosionVisual === 'function') spawnExplosionVisual(x, y, z);
         if (typeof emitWorldSound === 'function') emitWorldSound('explosion', x, y, z, false);
+        return;
+    }
+
+    if (msg.type === 'vulnerability') {
+        const target = msg.playerId === LAN.selfId
+            ? p1
+            : LAN.models.get(msg.playerId);
+        if (target) {
+            const now = performance.now();
+            target.stunUntil = Number(msg.stunMs) > 0
+                ? now + Number(msg.stunMs)
+                : 0;
+            target.vulnerableUntil = Number(msg.vulnMs) > 0
+                ? now + Number(msg.vulnMs)
+                : 0;
+        }
         return;
     }
 
@@ -1374,6 +1425,7 @@ window.LAN_handleMessage = function (msg) {
         return;
     }
     if (msg.type === 'damage' || msg.type === 'kill' || msg.type === 'barrel'
+        || msg.type === 'vulnerability'
         || msg.type === 'fx' || msg.type === 'shotVisual') {
         _lanHandleEvent(msg);
         return;
@@ -1510,18 +1562,21 @@ function LAN_isSpectating() {
     return !!state && state.alive && state.connected !== false;
 }
 
-function _lanBuildSpectatorViewModel(weaponKey) {
+function _lanBuildSpectatorViewModel(weaponKey, skinId = 'default') {
     if (!p1.vm || typeof makeViewmodel !== 'function') return;
-    if (LAN.spectateWeaponKey === weaponKey && LAN.spectateViewWeapon) return;
+    if (LAN.spectateWeaponKey === weaponKey
+        && LAN.spectateSkinId === skinId
+        && LAN.spectateViewWeapon) return;
     while (p1.vm.children.length) {
         const child = p1.vm.children[0];
         p1.vm.remove(child);
     }
-    const weapon = makeViewmodel(weaponKey, p1.mat);
+    const weapon = makeViewmodel(weaponKey, p1.mat, { skinId });
     if (!weapon) return;
     p1.vm.add(weapon);
     LAN.spectateViewWeapon = weapon;
     LAN.spectateWeaponKey = weaponKey;
+    LAN.spectateSkinId = skinId;
 }
 
 function _lanClearSpectatorViewModel() {
@@ -1533,6 +1588,7 @@ function _lanClearSpectatorViewModel() {
     }
     LAN.spectateViewWeapon = null;
     LAN.spectateWeaponKey = null;
+    LAN.spectateSkinId = null;
 }
 
 function _lanChooseRandomSpectateTarget(excludeId = null) {
@@ -1556,6 +1612,7 @@ function _lanEnsureSpectateTarget(notify = true) {
         target = _lanChooseRandomSpectateTarget();
         LAN.spectateNetId = target ? target.netId : null;
         LAN.spectateWeaponKey = null;
+        LAN.spectateSkinId = null;
         if (target && notify) {
             lanNotify(`正在观战：${target.name || '队友'} · 左键切换`, 1800);
         }
@@ -1572,6 +1629,7 @@ function LAN_cycleSpectateTarget() {
     }
     LAN.spectateNetId = next.netId;
     LAN.spectateWeaponKey = null;
+    LAN.spectateSkinId = null;
     lanNotify(`观战目标：${next.name || '队友'}`, 1300);
 }
 
@@ -1588,7 +1646,10 @@ function LAN_updateSpectatorCamera(dt, now) {
     p1.cam.rotation.x = target.pitch;
 
     const weaponKey = state.weapon || 'rifle';
-    _lanBuildSpectatorViewModel(weaponKey);
+    const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
+        ? window.WEAPON_SKIN_GetPlayerSkinId(target, weaponKey)
+        : 'default';
+    _lanBuildSpectatorViewModel(weaponKey, skinId);
     p1.weaponKey = weaponKey;
     p1.weapon = weaponKey === 'knife' ? MELEE
         : weaponKey === 'smoke' ? SMOKE

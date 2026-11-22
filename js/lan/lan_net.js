@@ -51,6 +51,9 @@ const LANNET = {
             this.send({
                 type: 'hello',
                 name: this.getNickname(),
+                skins: typeof window.WEAPON_SKIN_GetAll === 'function'
+                    ? window.WEAPON_SKIN_GetAll()
+                    : {},
             });
             this.startPing();
             const waiters = this._connectWaiters.splice(0);

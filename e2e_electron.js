@@ -283,6 +283,55 @@ async function main() {
   if (meleeConeTargetCount !== 2) {
     throw new Error(`Melee cone did not collect all forward targets: ${meleeConeTargetCount}`);
   }
+  const meleeTimingTest = await host.evaluate(`(() => {
+    const saved = {
+      gameState,
+      isMelee: p1.isMelee,
+      equipEnd: p1.equipEnd,
+      meleeRecovery: p1.meleeRecovery,
+      deadUntil: p1.deadUntil,
+      resolver: _resolveMeleeHit,
+    };
+    let hits = 0;
+    try {
+      gameState = 'combat';
+      p1.isMelee = true;
+      p1.equipEnd = 0;
+      p1.meleeRecovery = 0;
+      p1.deadUntil = 0;
+      p1.input.fire = false;
+      _resolveMeleeHit = function () { hits++; };
+      const now = performance.now();
+      tryMelee(p1, now, false);
+      const immediateHits = hits;
+      resolvePendingMeleeHit(p1, now + MELEE.lightImpactMs - 20);
+      const earlyHits = hits;
+      resolvePendingMeleeHit(p1, now + MELEE.lightImpactMs + 1);
+      const impactHits = hits;
+      return {
+        immediateHits,
+        earlyHits,
+        impactHits,
+        impactMs: MELEE.lightImpactMs,
+        animationMs: MELEE.lightFireMs,
+      };
+    } finally {
+      cancelPendingMelee(p1);
+      _resolveMeleeHit = saved.resolver;
+      gameState = saved.gameState;
+      p1.isMelee = saved.isMelee;
+      p1.equipEnd = saved.equipEnd;
+      p1.meleeRecovery = saved.meleeRecovery;
+      p1.deadUntil = saved.deadUntil;
+    }
+  })()`);
+  if (meleeTimingTest.immediateHits !== 0
+      || meleeTimingTest.earlyHits !== 0
+      || meleeTimingTest.impactHits !== 1
+      || meleeTimingTest.impactMs <= 0
+      || meleeTimingTest.impactMs >= meleeTimingTest.animationMs) {
+    throw new Error(`Melee impact timing failed: ${JSON.stringify(meleeTimingTest)}`);
+  }
   await sleep(1500);
   const aiPerformanceBase = await samplePerformance(host, 2500);
   const aiScoreboardUi = await host.evaluate(`
@@ -364,6 +413,12 @@ async function main() {
       cameraModels: SECURITY_GetState().cameraModels,
       cameraNames: SECURITY_GetState().cameraNames,
       playerVisible: p1.mesh.visible,
+      minimapVisible: (() => {
+        const style = getComputedStyle(document.getElementById('minimap'));
+        return style.display !== 'none' && Number(style.opacity) > 0.5;
+      })(),
+      cameraMarker: SECURITY_GetMinimapCameraInfo(),
+      operatorMarker: MINIMAP_getOperatorMarker(),
       monitorCollider: colliders.some(box =>
         box.x0 < -35 && box.x1 > -35
         && box.z0 < 26.3 && box.z1 > 26.3
@@ -387,6 +442,7 @@ async function main() {
     };
     SECURITY_HandleMouseDown({ button: 0 });
     const switched = SECURITY_GetState().cameraIndex;
+    const switchedMarker = SECURITY_GetMinimapCameraInfo();
     SECURITY_HandleKeyDown({ code: 'KeyF', repeat: false, preventDefault() {} });
     await new Promise(resolve => requestAnimationFrame(resolve));
 
@@ -404,6 +460,7 @@ async function main() {
     return {
       entered,
       switched,
+      switchedMarker,
       exited: !SECURITY_IsActive(),
       powerOff,
       powerRestored
@@ -419,10 +476,20 @@ async function main() {
       || !securityLocalTest.entered.cameraNames.includes('西南走廊拐角')
       || !securityLocalTest.entered.cameraNames.includes('监控室内部')
       || !securityLocalTest.entered.playerVisible
+      || !securityLocalTest.entered.minimapVisible
+      || securityLocalTest.entered.cameraMarker?.cameraIndex !== 0
+      || Math.abs(securityLocalTest.entered.cameraMarker?.x) > 0.01
+      || Math.abs(securityLocalTest.entered.cameraMarker?.z - 12) > 0.01
+      || Math.abs(securityLocalTest.entered.operatorMarker?.x - (-35)) > 0.01
+      || Math.abs(securityLocalTest.entered.operatorMarker?.z - 24.75) > 0.01
+      || securityLocalTest.entered.operatorMarker?.color !== '#6db3ff'
       || !securityLocalTest.entered.monitorCollider
       || !securityLocalTest.entered.powerCollider
       || !securityLocalTest.entered.powerPanelBlocker
       || securityLocalTest.switched !== 1
+      || securityLocalTest.switchedMarker?.cameraIndex !== 1
+      || Math.abs(securityLocalTest.switchedMarker?.x) > 0.01
+      || Math.abs(securityLocalTest.switchedMarker?.z + 12) > 0.01
       || !securityLocalTest.exited
       || securityLocalTest.powerOff
       || !securityLocalTest.powerRestored) {
@@ -546,10 +613,110 @@ async function main() {
     joiner.evaluate('SETTINGS_Close(); true'),
   ]);
 
+  await host.evaluate(`(() => {
+    Armory.open();
+    Armory.switchType('knife');
+    const item = document.querySelector('#armorySkinsList [data-skin-id="katana"]');
+    if (!item) return false;
+    item.click();
+    return true;
+  })()`);
+  await waitForPageExpression(
+    host,
+    'WEAPON_SKIN_GetSelected("knife") === "katana" && PROFILE.info.skins?.knife === "katana"',
+    8000,
+    'katana skin persistence'
+  );
+  const katanaSkinTest = await host.evaluate(`(() => {
+    Armory.close();
+    setWeapon(p1, 'knife');
+    const viewmodel = p1.vm.children[0] || null;
+    const worldModel = p1.gunHolder.children[0] || null;
+    const result = {
+      selected: WEAPON_SKIN_GetSelected('knife'),
+      viewmodelSkin: viewmodel?.userData?.weaponSkinId || null,
+      worldSkin: worldModel?.userData?.weaponSkinId || null,
+      viewmodelMeshCount: 0,
+      bladeCurve: !!viewmodel?.userData?.bladeTip,
+    };
+    viewmodel?.traverse(object => { if (object.isMesh) result.viewmodelMeshCount++; });
+    setWeapon(p1, 'rifle');
+    return result;
+  })()`);
+  if (katanaSkinTest.selected !== 'katana'
+      || katanaSkinTest.viewmodelSkin !== 'katana'
+      || katanaSkinTest.worldSkin !== 'katana'
+      || katanaSkinTest.viewmodelMeshCount !== 40
+      || !katanaSkinTest.bladeCurve) {
+    throw new Error(`Katana skin failed: ${JSON.stringify(katanaSkinTest)}`);
+  }
+  const katanaVisibilityTest = await host.evaluate(`(() => {
+    const saved = {
+      gameMode,
+      running,
+      gameState,
+      p2Pos: p2.pos.clone(),
+      p2DeadUntil: p2.deadUntil,
+      p2BaseVisible: p2.baseVisible,
+      p2MeshVisible: p2.mesh.visible,
+    };
+    try {
+      gameMode = 'ai';
+      running = true;
+      gameState = 'combat';
+      p2.pos.set(p1.pos.x, p1.pos.y, p1.pos.z - 5);
+      p2.mesh.position.copy(p2.pos);
+      p2.deadUntil = 0;
+      p2.baseVisible = true;
+      p2.mesh.visible = true;
+      setWeapon(p1, 'knife');
+      const viewmodel = p1.vm.children[0] || null;
+      const gripAnchor = viewmodel?.userData?.gripAnchor || null;
+      const rootPosition = viewmodel?.getWorldPosition(new THREE.Vector3()) || null;
+      const gripPosition = gripAnchor?.getWorldPosition(new THREE.Vector3()) || null;
+      updateSniperViewmodel(p1, 1 / 60, performance.now());
+      render();
+      return {
+        gripOffset: rootPosition && gripPosition
+          ? rootPosition.distanceTo(gripPosition)
+          : null,
+        viewmodelScale: viewmodel?.scale?.x || null,
+        basePos: viewmodel?.userData?.basePos?.toArray() || null,
+        baseRot: viewmodel?.userData?.baseRot?.toArray().slice(0, 3) || null,
+        opponentVisible: !!p2.baseVisible && p2.mesh.visible,
+      };
+    } finally {
+      setWeapon(p1, 'rifle');
+      gameMode = saved.gameMode;
+      running = saved.running;
+      gameState = saved.gameState;
+      p2.pos.copy(saved.p2Pos);
+      p2.mesh.position.copy(p2.pos);
+      p2.deadUntil = saved.p2DeadUntil;
+      p2.baseVisible = saved.p2BaseVisible;
+      p2.mesh.visible = saved.p2MeshVisible;
+    }
+  })()`);
+  if (katanaVisibilityTest.gripOffset === null
+      || katanaVisibilityTest.gripOffset > 0.2
+      || katanaVisibilityTest.viewmodelScale !== 0.82
+      || !katanaVisibilityTest.basePos
+      || Math.abs(katanaVisibilityTest.basePos[0] - 0.31) > 0.0001
+      || Math.abs(katanaVisibilityTest.basePos[1] + 0.29) > 0.0001
+      || Math.abs(katanaVisibilityTest.basePos[2] + 0.52) > 0.0001
+      || !katanaVisibilityTest.baseRot
+      || Math.abs(katanaVisibilityTest.baseRot[0] - 0.08) > 0.0001
+      || Math.abs(katanaVisibilityTest.baseRot[1] - (Math.PI / 2 - 0.30)) > 0.0001
+      || Math.abs(katanaVisibilityTest.baseRot[2] - 0.18) > 0.0001
+      || !katanaVisibilityTest.opponentVisible) {
+    throw new Error(`Katana visibility/grip failed: ${JSON.stringify(katanaVisibilityTest)}`);
+  }
+
   const hostProfileFile = path.join(dataDirectories.get('host'), 'profile.json');
   const savedProfile = JSON.parse(fs.readFileSync(hostProfileFile, 'utf8'));
-  if (savedProfile.playerId !== '测试玩家A') {
-    throw new Error('Profile ID was not persisted to profile.json');
+  if (savedProfile.playerId !== '测试玩家A'
+      || savedProfile.skins?.knife !== 'katana') {
+    throw new Error('Profile ID or skin was not persisted to profile.json');
   }
 
   await Promise.all([
@@ -893,6 +1060,76 @@ async function main() {
   if (!/^准备 \d{2}:\d{2}$/.test(prepTimerText)) {
     throw new Error(`LAN preparation timer format is invalid: ${prepTimerText}`);
   }
+  const hostTargetId = await host.evaluate('LAN.selfId');
+  await sleep(120);
+  const joinerVisionState = await joiner.evaluate(`(() => {
+    LAN_VISION.paused = true;
+    LANNET.send({ type: 'visionUpdate', targets: [${JSON.stringify(hostTargetId)}] });
+    window.__e2eVisionTimer = setInterval(() => {
+      LANNET.send({ type: 'visionUpdate', targets: [${JSON.stringify(hostTargetId)}] });
+    }, 100);
+    return { paused: LAN_VISION.paused };
+  })()`);
+  await waitForPageExpression(
+    host,
+    `Array.isArray(LAN.teamVision.red) && LAN.teamVision.red.includes(${JSON.stringify(hostTargetId)})`,
+    5000,
+    'shared vision server aggregation'
+  );
+  await waitForPageExpression(
+    joiner,
+    `Array.isArray(LAN.teamVision.red) && LAN.teamVision.red.includes(${JSON.stringify(hostTargetId)})`,
+    5000,
+    'shared vision client snapshot'
+  );
+  const minimapSharedVision = await joiner.evaluate(`({
+    visible: MINIMAP_isEnemyVisible(${JSON.stringify(hostTargetId)}),
+    shared: MINIMAP_getSharedVisionIds(),
+    colors: MINIMAP_getTeamColors(),
+    team: p1.team
+  })`);
+  const hostMinimapState = await host.evaluate(`(() => {
+    const colors = MINIMAP_getTeamColors();
+    const fakeId = 'test-minimap-teammate';
+    const fake = makePlayer(9998, 0x3a7bd5, { x: p1.pos.x + 2, z: p1.pos.z, yaw: 0 }, 'rifle', true);
+    fake.netId = fakeId;
+    fake.team = p1.team;
+    fake.baseVisible = true;
+    LAN.models.set(fakeId, fake);
+    LAN.playerStates.set(fakeId, {
+      id: fakeId, name: fakeId, team: p1.team,
+      x: fake.pos.x, y: fake.pos.y, z: fake.pos.z,
+      alive: true, connected: true, hp: 100, height: HEIGHT_STAND,
+      weapon: 'rifle', downed: false
+    });
+    const teammates = MINIMAP_collectTeammates();
+    LAN.models.delete(fakeId);
+    LAN.playerStates.delete(fakeId);
+    _lanDisposeRemote(fake);
+    return { colors, teammates, team: p1.team };
+  })()`);
+  await joiner.evaluate(`(() => {
+    clearInterval(window.__e2eVisionTimer);
+    delete window.__e2eVisionTimer;
+    LANNET.send({ type: 'visionUpdate', targets: [] });
+    LAN_VISION.paused = false;
+    return true;
+  })()`);
+  if (!minimapSharedVision.visible
+      || !minimapSharedVision.shared.includes(hostTargetId)
+      || minimapSharedVision.team !== 'red'
+      || minimapSharedVision.colors.teammate !== '#ff5040'
+      || minimapSharedVision.colors.enemy !== '#6db3ff'
+      || hostMinimapState.team !== 'blue'
+      || hostMinimapState.colors.teammate !== '#6db3ff'
+      || hostMinimapState.colors.enemy !== '#ff5040'
+      || !hostMinimapState.teammates.includes('test-minimap-teammate')) {
+    throw new Error(`Shared minimap vision failed: ${JSON.stringify({
+      minimapSharedVision,
+      hostMinimapState,
+      joinerVisionState,
+    })}`);
+  }
   await host.evaluate(`
     window.dispatchEvent(new KeyboardEvent('keydown', {
       code: 'KeyB', key: 'b', bubbles: true, cancelable: true
@@ -953,6 +1190,41 @@ async function main() {
       || lanWeaponModels.remoteWeaponKey !== 'rifle'
       || lanWeaponModels.remoteGunPartCount < 4) {
     throw new Error(`LAN weapon LOD is incorrect: ${JSON.stringify(lanWeaponModels)}`);
+  }
+  const lanHostId = await host.evaluate('LAN.selfId');
+  await host.evaluate("setWeapon(p1, 'knife'); true");
+  await waitForPageExpression(
+    joiner,
+    `LAN.models.get(${JSON.stringify(lanHostId)})?._lanSimpleWeaponSkin === "katana"`,
+    5000,
+    'LAN katana skin sync'
+  );
+  const lanKatanaLod = await joiner.evaluate(`(() => {
+    const player = LAN.models.get(${JSON.stringify(lanHostId)});
+    let remoteMeshCount = 0;
+    player?._lanSimpleWeapon?.traverse(object => {
+      if (object.isMesh) remoteMeshCount++;
+    });
+    const spectator = makeViewmodel('knife', p1.mat, { skinId: 'katana' });
+    let spectatorMeshCount = 0;
+    spectator?.traverse(object => {
+      if (object.isMesh) spectatorMeshCount++;
+    });
+    return {
+      skin: player?._lanSimpleWeaponSkin || null,
+      modelSkin: player?._lanSimpleWeapon?.userData?.weaponSkinId || null,
+      remoteMeshCount,
+      spectatorSkin: spectator?.userData?.weaponSkinId || null,
+      spectatorMeshCount,
+    };
+  })()`);
+  await host.evaluate("setWeapon(p1, 'rifle'); true");
+  if (lanKatanaLod.skin !== 'katana'
+      || lanKatanaLod.modelSkin !== null
+      || lanKatanaLod.remoteMeshCount >= 20
+      || lanKatanaLod.spectatorSkin !== 'katana'
+      || lanKatanaLod.spectatorMeshCount !== 40) {
+    throw new Error(`LAN katana LOD failed: ${JSON.stringify(lanKatanaLod)}`);
   }
   await waitForPageExpression(
     host,
@@ -1467,6 +1739,10 @@ async function main() {
           id,
           name: id,
           team: p1.team,
+          x: player.pos.x,
+          y: player.pos.y,
+          z: player.pos.z,
+          pitch: 0.1,
           alive: true,
           connected: true,
           hp: 100,
@@ -1490,8 +1766,15 @@ async function main() {
       LAN_cycleSpectateTarget();
       const second = LAN.spectateNetId;
       const selected = LAN.models.get(second);
-      LAN_updateSpectatorCamera(0.016, performance.now());
       const selectedState = LAN.playerStates.get(second);
+      selected.pitch = 0.1;
+      selected._netTargetPitch = 0.1;
+      selectedState.pitch = 0.9;
+      _lanSyncRemote(selectedState);
+      const pitchImmediately = selected.pitch;
+      interpolateRemotePlayer(selected, 1 / 60);
+      const pitchAfterInterpolation = selected.pitch;
+      LAN_updateSpectatorCamera(0.016, performance.now());
       selectedState.aiming = true;
       LAN_updateSpectatorCamera(0.016, performance.now());
       updateScopePip();
@@ -1547,7 +1830,10 @@ async function main() {
         pipUsesScopeTexture,
         sniperFov,
         scopeHudVisible,
-        sniperVmHidden
+        sniperVmHidden,
+        pitchSmoothed: pitchImmediately === 0.1
+          && pitchAfterInterpolation > pitchImmediately
+          && pitchAfterInterpolation < 0.9
       };
     })()
   `);
@@ -1559,8 +1845,102 @@ async function main() {
       || !spectatorTest.pipUsesScopeTexture
       || !spectatorTest.scopeHudVisible
       || !spectatorTest.sniperVmHidden
+      || !spectatorTest.pitchSmoothed
       || spectatorTest.sniperFov >= 20) {
     throw new Error(`LAN spectator test failed: ${JSON.stringify(spectatorTest)}`);
+  }
+  await host.evaluate(
+    "LANNET.send({ type: 'vulnerabilityStart', stunMs: 1000, vulnMs: 3000 }); true"
+  );
+  await waitForPageExpression(
+    joiner,
+    `LAN.playerStates.get(${JSON.stringify(hostSelfId)})?.vulnerableRemain > 0`,
+    5000,
+    'LAN vulnerability state sync'
+  );
+  const lanVulnerabilityVisual = await joiner.evaluate(`(() => {
+    updateVulnIndicators(performance.now());
+    const target = LAN.models.get(${JSON.stringify(hostSelfId)});
+    return {
+      visible: !!target?.vulnIndicator?.visible,
+      remaining: target?.vulnerableUntil - performance.now()
+    };
+  })()`);
+  const damagedBefore = await host.evaluate(`(() => {
+    const state = LAN.playerStates.get(LAN.selfId);
+    return { hp: state.hp, armor: state.armor, total: state.hp + state.armor };
+  })()`);
+  await sleep(120);
+  await joiner.evaluate(`LANNET.send({
+    type: 'shot',
+    weapon: 'rifle',
+    hits: [{
+      targetId: ${JSON.stringify(hostSelfId)},
+      part: 'body',
+      distance: 5
+    }]
+  }); true`);
+  await waitFor(
+    () => host.evaluate(`(() => {
+      const state = LAN.playerStates.get(LAN.selfId);
+      return state.hp + state.armor <= ${damagedBefore.total - 60};
+    })()`),
+    5000,
+    'LAN vulnerable damage bonus'
+  );
+  const damagedAfter = await host.evaluate(`(() => {
+    const state = LAN.playerStates.get(LAN.selfId);
+    return { hp: state.hp, armor: state.armor, total: state.hp + state.armor };
+  })()`);
+  const vulnerabilityDamage = damagedBefore.total - damagedAfter.total;
+  if (!lanVulnerabilityVisual.visible
+      || lanVulnerabilityVisual.remaining <= 0
+      || vulnerabilityDamage < 60) {
+    throw new Error(`LAN vulnerability failed: ${JSON.stringify({
+      lanVulnerabilityVisual,
+      damagedBefore,
+      damagedAfter,
+      vulnerabilityDamage,
+    })}`);
+  }
+  const lanVerticalFallTest = await host.evaluate(`(async () => {
+    const savedRunning = running;
+    const savedPosition = p1.pos.clone();
+    const sendHeight = y => LANNET.send({
+      type: 'state',
+      x: savedPosition.x,
+      y,
+      z: savedPosition.z,
+      yaw: p1.yaw,
+      pitch: p1.pitch,
+      height: p1.height,
+      weapon: 'rifle',
+      aiming: false,
+      crouching: false
+    });
+    running = false;
+    await new Promise(resolve => setTimeout(resolve, 350));
+    sendHeight(savedPosition.y + 10);
+    await new Promise(resolve => setTimeout(resolve, 180));
+    sendHeight(savedPosition.y + 6);
+    await new Promise(resolve => setTimeout(resolve, 180));
+    const acceptedAirY = LAN.playerStates.get(LAN.selfId)?.y;
+    sendHeight(savedPosition.y);
+    await new Promise(resolve => setTimeout(resolve, 180));
+    const acceptedLandY = LAN.playerStates.get(LAN.selfId)?.y;
+    running = savedRunning;
+    p1.pos.copy(savedPosition);
+    p1.mesh.position.copy(p1.pos);
+    return {
+      expectedAirY: savedPosition.y + 6,
+      acceptedAirY,
+      acceptedLandY,
+      groundY: savedPosition.y
+    };
+  })()`);
+  if (Math.abs(lanVerticalFallTest.acceptedAirY - lanVerticalFallTest.expectedAirY) > 0.2
+      || Math.abs(lanVerticalFallTest.acceptedLandY - lanVerticalFallTest.groundY) > 0.2) {
+    throw new Error(`LAN vertical fall sync failed: ${JSON.stringify(lanVerticalFallTest)}`);
   }
   const barrelTest = await host.evaluate(`
     (() => {
@@ -1783,6 +2163,11 @@ async function main() {
   ]);
 
   await Promise.all([
+    host.evaluate('running = false; true'),
+    joiner.evaluate('running = false; true'),
+  ]);
+  await sleep(80);
+  await Promise.all([
     host.evaluate(`(() => {
       p1.pos.set(-35, 0, 24.75);
       p1.mesh.position.copy(p1.pos);
@@ -1819,6 +2204,10 @@ async function main() {
       5000,
       'joiner power position'
     ),
+  ]);
+  await Promise.all([
+    host.evaluate('running = true; true'),
+    joiner.evaluate('running = true; true'),
   ]);
 
   await host.evaluate(`SECURITY_HandleKeyDown({
@@ -1862,6 +2251,22 @@ async function main() {
     yawAtJoiner: await joiner.evaluate('SECURITY_GetState().yaw'),
     pitchAtJoiner: await joiner.evaluate('SECURITY_GetState().pitch'),
   };
+  const securityCameraVision = await host.evaluate(`(() => {
+    const entry = Array.from(LAN.models.entries()).find(([id]) =>
+      LAN.playerStates.get(id)?.team !== p1.team
+    );
+    if (!entry) return { ok: false, targets: [] };
+    const [id, player] = entry;
+    const savedPos = player.pos.clone();
+    player.pos.set(0, 0, -7);
+    player.mesh.position.copy(player.pos);
+    player.mesh.updateMatrixWorld(true);
+    const targets = SECURITY_GetVisibleEnemyIds();
+    player.pos.copy(savedPos);
+    player.mesh.position.copy(savedPos);
+    player.mesh.updateMatrixWorld(true);
+    return { ok: targets.includes(id), targetId: id, targets };
+  })()`);
 
   await joiner.evaluate(`SECURITY_HandleKeyDown({
     code: 'KeyF', repeat: false, preventDefault() {}
@@ -1917,6 +2322,7 @@ async function main() {
       || lanSecurityTest.cameraIndex !== 1
       || Math.abs(lanSecurityTest.yawAtJoiner - 2.72) >= 0.05
       || Math.abs(lanSecurityTest.pitchAtJoiner - 0.23) >= 0.05
+      || !securityCameraVision.ok
       || lanSecurityTest.forcedExitByPower.active
       || lanSecurityTest.forcedExitByPower.controllerId !== null
       || !lanSecurityTest.exitedWithF
@@ -2056,12 +2462,66 @@ async function main() {
       let statePacket = false;
       let shotPacket = null;
       let targetIsEnemy = false;
+      let prepMoved = false;
+      let prepNoAimOrTarget = false;
+      let prepNoShot = false;
+      let perceptionMemory = false;
       try {
         const now = performance.now();
+        LAN.phase = 'prep';
+        gameState = 'prep';
+        LAN_AI_reset();
+        LAN_AI_tick(1 / 30, now - 100);
+        const prepUnit = LAN_AI.units.get(aiId);
+        const prepStart = {
+          x: prepUnit?.player.pos.x || 0,
+          z: prepUnit?.player.pos.z || 0,
+        };
+        for (let i = 0; i < 24; i++) {
+          LAN_AI_tick(1 / 30, now + i * 34);
+        }
+        prepMoved = !!prepUnit && Math.hypot(
+          prepUnit.player.pos.x - prepStart.x,
+          prepUnit.player.pos.z - prepStart.z
+        ) > 0.08;
+        prepNoAimOrTarget = !!prepUnit
+          && !prepUnit.target
+          && !prepUnit.player.aiming
+          && prepUnit.memory.size === 0;
+        prepNoShot = !packets.some(packet => packet.type === 'lanAIShot');
+
+        LAN.phase = 'round';
+        gameState = 'combat';
+        LAN_AI_reset();
+        packets.length = 0;
         LAN_AI_tick(1 / 30, now);
         const unit = LAN_AI.units.get(aiId);
         statePacket = packets.some(packet => packet.type === 'lanAIStates');
         if (!unit) return { ok: false, reason: 'AI unit missing', statePacket };
+
+        const savedVisibilityCheck = _lanAICanSee;
+        try {
+          _lanAICanSee = () => true;
+          unit.memory.clear();
+          unit.lastPerceptionAt = 0;
+          unit.targetId = null;
+          const visibleContact = _lanAISelectTarget(unit, now + 100);
+          const knownX = visibleContact?.lastKnownPos?.x;
+          const knownZ = visibleContact?.lastKnownPos?.z;
+          p1.pos.set(8, 0, 8);
+          p1.mesh.position.copy(p1.pos);
+          _lanAICanSee = () => false;
+          unit.lastPerceptionAt = 0;
+          const memoryContact = _lanAISelectTarget(unit, now + 220);
+          perceptionMemory = !!memoryContact
+            && !memoryContact.visible
+            && Math.abs(memoryContact.lastKnownPos?.x - knownX) < 0.05
+            && Math.abs(memoryContact.lastKnownPos?.z - knownZ) < 0.05;
+        } finally {
+          _lanAICanSee = savedVisibilityCheck;
+          p1.pos.set(0, 0, 0);
+          p1.mesh.position.copy(p1.pos);
+        }
 
         unit.player.pos.set(0, 0, 4);
         unit.player.mesh.position.copy(unit.player.pos);
@@ -2073,7 +2533,9 @@ async function main() {
         unit.target = {
           id: LAN.selfId,
           player: p1,
-          state: { alive: true, connected: true }
+          state: { alive: true, connected: true },
+          visible: true,
+          lastKnownPos: { x: p1.pos.x, y: p1.pos.y, z: p1.pos.z }
         };
         targetIsEnemy = unit.player.team !== p1.team;
         unit.player.nextShot = 0;
@@ -2108,6 +2570,10 @@ async function main() {
         ok: !!statePacket && !!shotPacket && targetIsEnemy,
         statePacket,
         targetIsEnemy,
+        prepMoved,
+        prepNoAimOrTarget,
+        prepNoShot,
+        perceptionMemory,
         shotWeapon: shotPacket?.weapon || null,
         hitCount: shotPacket?.hits?.length || 0
       };
@@ -2115,6 +2581,10 @@ async function main() {
   `);
   if (!aiBehaviorTest.ok
       || !aiBehaviorTest.targetIsEnemy
+      || !aiBehaviorTest.prepMoved
+      || !aiBehaviorTest.prepNoAimOrTarget
+      || !aiBehaviorTest.prepNoShot
+      || !aiBehaviorTest.perceptionMemory
       || aiBehaviorTest.hitCount < 1) {
     throw new Error(`LAN AI behavior test failed: ${JSON.stringify(aiBehaviorTest)}`);
   }
@@ -3221,6 +3691,8 @@ async function main() {
     lanLoadingUi,
     lobbyLayout,
     prepTimerText,
+    minimapSharedVision,
+    hostMinimapState,
     prepMoved,
     prepJumped,
     prepFireBlocked,
@@ -3234,6 +3706,7 @@ async function main() {
     smokeResultTest,
     smokeResultPositionError,
     lanWeaponModels,
+    lanKatanaLod,
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),
     profileUi,
@@ -3242,6 +3715,9 @@ async function main() {
     aiCharacterPartCount,
     musicianAmmoDropTest,
     meleeConeTargetCount,
+    meleeTimingTest,
+    katanaSkinTest,
+    katanaVisibilityTest,
     aiPerformanceBase,
     aiPerformanceAfterWeaponSwitch,
     singleNewMatchReset,
@@ -3252,6 +3728,8 @@ async function main() {
     barrelTest,
     scoreboardUi,
     spectatorTest,
+    lanVulnerabilityVisual,
+    lanVerticalFallTest,
     shotVisualTest,
     performanceSample,
     performanceWithoutRemotes,
@@ -3260,6 +3738,7 @@ async function main() {
     returnButtonUi,
     returnedRoomUi,
     lanSecurityTest,
+    securityCameraVision,
     aiSeatTest,
     aiBehaviorTest,
     lanNewMatchReset,

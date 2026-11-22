@@ -87,6 +87,7 @@ function resetPlayer(p, now) {
     p.equipEnd = 0;
     p.meleeCombo = 0; p.meleeEnd = 0; p.meleeRecovery = 0;
     p.meleeIsHeavy = false; p.lastMeleeTime = 0;
+    p.meleeHitPending = false; p.meleeHitAt = 0;
     p.smokeCharges = SMOKE.maxPerRound;
     p.smokeCooldownEnd = 0;
     p.lastSmokeThrowAt = 0;

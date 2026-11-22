@@ -143,7 +143,51 @@ function sShootOdin(dest) {
     o.start(t); o.stop(t + 0.05);
 }
 
-// ★ 近战挥刀音效（兼容旧 sMelee(isHeavy) 与新 sMelee(dest, isHeavy)）
+function _meleeNoiseLayer(ac, dst, t, opts) {
+    const startAt = t + opts.delay;
+    const endAt = startAt + opts.duration;
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    src.playbackRate.setValueAtTime(opts.rate, startAt);
+
+    const filter = ac.createBiquadFilter();
+    filter.type = opts.filterType || 'bandpass';
+    filter.frequency.setValueAtTime(opts.from, startAt);
+    filter.frequency.exponentialRampToValueAtTime(opts.to, startAt + opts.duration * 0.72);
+    filter.Q.value = opts.q;
+
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(opts.peak, startAt + opts.attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(dst);
+    src.start(startAt);
+    src.stop(endAt + 0.01);
+}
+
+function _meleeToneLayer(ac, dst, t, opts) {
+    const startAt = t + opts.delay;
+    const osc = ac.createOscillator();
+    osc.type = opts.type;
+    osc.frequency.setValueAtTime(opts.from, startAt);
+    osc.frequency.exponentialRampToValueAtTime(opts.to, startAt + opts.duration * 0.78);
+
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(opts.peak, startAt + opts.attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + opts.duration);
+
+    osc.connect(gain);
+    gain.connect(dst);
+    osc.start(startAt);
+    osc.stop(startAt + opts.duration + 0.01);
+}
+
+// ★ 近战挥刀：刀风、空气尾音与刀身共振分层合成
 function sMelee(destOrHeavy, isHeavy) {
     let dest = 1;
     if (typeof destOrHeavy === 'boolean') {
@@ -155,30 +199,39 @@ function sMelee(destOrHeavy, isHeavy) {
     const ac = audio();
     const t = ac.currentTime;
     const dst = _resolveAudioDest(dest);
+    const rate = 0.94 + Math.random() * 0.12;
 
-    const src = ac.createBufferSource();
-    src.buffer = noiseBuf;
-    const f = ac.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.setValueAtTime(isHeavy ? 500 : 900, t);
-    f.frequency.exponentialRampToValueAtTime(isHeavy ? 1800 : 2400, t + 0.08);
-    f.Q.value = isHeavy ? 1.8 : 2.4;
-    const g = ac.createGain();
-    const vol = isHeavy ? 0.32 : 0.20;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.22 : 0.14));
-    src.connect(f); f.connect(g); g.connect(dst);
-    src.start(t); src.stop(t + 0.25);
-
-    const o = ac.createOscillator();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(isHeavy ? 1400 : 2200, t);
-    o.frequency.exponentialRampToValueAtTime(isHeavy ? 250 : 500, t + (isHeavy ? 0.12 : 0.08));
-    const g2 = ac.createGain();
-    g2.gain.setValueAtTime(isHeavy ? 0.12 : 0.07, t);
-    g2.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.15 : 0.1));
-    o.connect(g2); g2.connect(dst);
-    o.start(t); o.stop(t + (isHeavy ? 0.18 : 0.12));
+    if (isHeavy) {
+        _meleeNoiseLayer(ac, dst, t, {
+            delay: 0.006, duration: 0.31, attack: 0.045, peak: 0.38,
+            from: 260 * rate, to: 1900 * rate, q: 0.82, rate,
+        });
+        _meleeNoiseLayer(ac, dst, t, {
+            delay: 0.018, duration: 0.24, attack: 0.022, peak: 0.05,
+            from: 1050 * rate, to: 320 * rate, q: 0.68, rate,
+        });
+        _meleeToneLayer(ac, dst, t, {
+            delay: 0.014, duration: 0.18, attack: 0.012, peak: 0.045,
+            type: 'triangle', from: 880 * rate, to: 230 * rate,
+        });
+        _meleeToneLayer(ac, dst, t, {
+            delay: 0.02, duration: 0.20, attack: 0.014, peak: 0.06,
+            type: 'sine', from: 122, to: 50,
+        });
+    } else {
+        _meleeNoiseLayer(ac, dst, t, {
+            delay: 0.004, duration: 0.16, attack: 0.016, peak: 0.28,
+            from: 1050 * rate, to: 3600 * rate, q: 1.08, rate,
+        });
+        _meleeNoiseLayer(ac, dst, t, {
+            delay: 0.012, duration: 0.12, attack: 0.008, peak: 0.055,
+            from: 3900 * rate, to: 1650 * rate, q: 0.72, rate,
+        });
+        _meleeToneLayer(ac, dst, t, {
+            delay: 0.01, duration: 0.095, attack: 0.006, peak: 0.035,
+            type: 'sine', from: 2350 * rate, to: 920 * rate,
+        });
+    }
 }
 
 // ---- 其他音效 ----

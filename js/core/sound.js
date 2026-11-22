@@ -38,7 +38,7 @@ const SOUND_DEFS = {
     reload:       { maxDist: 15,  rolloff: 2.2, refDist: 1,   baseVol: 1.00, life: 300 },
     empty:        { maxDist: 12,  rolloff: 2.2, refDist: 1,   baseVol: 1.00, life: 150 },
     pickup:       { maxDist: 15,  rolloff: 2.2, refDist: 1,   baseVol: 1.00, life: 300 },
-    melee:        { maxDist: 20,  rolloff: 2.2, refDist: 1,   baseVol: 1.00, life: 320 },
+    melee:        { maxDist: 20,  rolloff: 2.2, refDist: 1,   baseVol: 1.00, life: 420 },
 
     smokeThrow:   { maxDist: 30,  rolloff: 2.0, refDist: 1,   baseVol: 1.00, life: 260 },
     smokePop:     { maxDist: 45,  rolloff: 1.8, refDist: 2,   baseVol: 1.00, life: 700 },

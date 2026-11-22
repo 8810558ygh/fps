@@ -1,6 +1,17 @@
 // ===== js/player.js – 玩家构造 + 武器切换（每把枪独立弹药） =====
 
+function _weaponSkinFor(p, type) {
+    return typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
+        ? window.WEAPON_SKIN_GetPlayerSkinId(p, type)
+        : 'default';
+}
+
+function _weaponModelOptions(p, type) {
+    return { skinId: _weaponSkinFor(p, type) };
+}
+
 function setWeapon(p, key) {
+    if (typeof cancelPendingMelee === 'function') cancelPendingMelee(p);
     // ★ 切枪时若在治疗中，立即取消
     if (p.healing) {
         p.healing = false;
@@ -47,9 +58,9 @@ function setWeapon(p, key) {
         p.isMelee = true; p.isSmoke = false; p.isFlash = false; p.isMedkit = false;
         if (!simpleVisual) {
             while (p.gunHolder.children.length) p.gunHolder.remove(p.gunHolder.children[0]);
-            p.gunHolder.add(makeWeaponModel('knife', p.mat));
+            p.gunHolder.add(makeWeaponModel('knife', p.mat, _weaponModelOptions(p, 'knife')));
             while (p.vm.children.length) p.vm.remove(p.vm.children[0]);
-            p.vm.add(makeViewmodel('knife', p.mat));
+            p.vm.add(makeViewmodel('knife', p.mat, _weaponModelOptions(p, 'knife')));
         }
         p.reloadEnd = 0;
         p.aiming = false; p.aimStage = 0; p.boltEnd = 0;
@@ -68,9 +79,9 @@ function setWeapon(p, key) {
         p.isMelee = false; p.isSmoke = true; p.isFlash = false; p.isMedkit = false;
         if (!simpleVisual) {
             while (p.gunHolder.children.length) p.gunHolder.remove(p.gunHolder.children[0]);
-            p.gunHolder.add(makeWeaponModel('smoke', p.mat));
+            p.gunHolder.add(makeWeaponModel('smoke', p.mat, _weaponModelOptions(p, 'smoke')));
             while (p.vm.children.length) p.vm.remove(p.vm.children[0]);
-            p.vm.add(makeViewmodel('smoke', p.mat));
+            p.vm.add(makeViewmodel('smoke', p.mat, _weaponModelOptions(p, 'smoke')));
         }
         p.reloadEnd = 0;
         p.aiming = false; p.aimStage = 0; p.boltEnd = 0;
@@ -87,9 +98,9 @@ function setWeapon(p, key) {
         p.isMelee = false; p.isSmoke = false; p.isFlash = true; p.isMedkit = false;
         if (!simpleVisual) {
             while (p.gunHolder.children.length) p.gunHolder.remove(p.gunHolder.children[0]);
-            p.gunHolder.add(makeWeaponModel('flash', p.mat));
+            p.gunHolder.add(makeWeaponModel('flash', p.mat, _weaponModelOptions(p, 'flash')));
             while (p.vm.children.length) p.vm.remove(p.vm.children[0]);
-            p.vm.add(makeViewmodel('flash', p.mat));
+            p.vm.add(makeViewmodel('flash', p.mat, _weaponModelOptions(p, 'flash')));
         }
         p.reloadEnd = 0;
         p.aiming = false; p.aimStage = 0; p.boltEnd = 0;
@@ -107,9 +118,9 @@ function setWeapon(p, key) {
         p.isMelee = false; p.isSmoke = false; p.isFlash = false; p.isMedkit = true;
         if (!simpleVisual) {
             while (p.gunHolder.children.length) p.gunHolder.remove(p.gunHolder.children[0]);
-            p.gunHolder.add(makeWeaponModel('medkit', p.mat));
+            p.gunHolder.add(makeWeaponModel('medkit', p.mat, _weaponModelOptions(p, 'medkit')));
             while (p.vm.children.length) p.vm.remove(p.vm.children[0]);
-            p.vm.add(makeViewmodel('medkit', p.mat));
+            p.vm.add(makeViewmodel('medkit', p.mat, _weaponModelOptions(p, 'medkit')));
         }
         p.reloadEnd = 0;
         p.aiming = false; p.aimStage = 0; p.boltEnd = 0;
@@ -129,9 +140,9 @@ function setWeapon(p, key) {
     p.isMelee = false; p.isSmoke = false; p.isFlash = false; p.isMedkit = false;
     if (!simpleVisual) {
         while (p.gunHolder.children.length) p.gunHolder.remove(p.gunHolder.children[0]);
-        p.gunHolder.add(makeWeaponModel(key, p.mat));
+        p.gunHolder.add(makeWeaponModel(key, p.mat, _weaponModelOptions(p, key)));
         while (p.vm.children.length) p.vm.remove(p.vm.children[0]);
-        p.vm.add(makeViewmodel(key, p.mat));
+        p.vm.add(makeViewmodel(key, p.mat, _weaponModelOptions(p, key)));
     }
 
     if (!p.weaponAmmo[key]) {
@@ -198,10 +209,10 @@ function applyWeaponToPlayer(p, key, withViewmodel) {
     }
 
     if (typeof makeWeaponModel === 'function') {
-        p.gunHolder.add(makeWeaponModel(key, p.mat));
+        p.gunHolder.add(makeWeaponModel(key, p.mat, _weaponModelOptions(p, key)));
     }
     if (withViewmodel && p.vm && typeof makeViewmodel === 'function') {
-        p.vm.add(makeViewmodel(key, p.mat));
+        p.vm.add(makeViewmodel(key, p.mat, _weaponModelOptions(p, key)));
     }
 
     if (p._shadowDisabled) {
@@ -395,6 +406,7 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
         equipEnd: 0,
         meleeCombo: 0, meleeEnd: 0, meleeRecovery: 0,
         meleeIsHeavy: false, lastMeleeTime: 0,
+        meleeHitPending: false, meleeHitAt: 0,
         smokeCharges: SMOKE.maxPerRound,
         smokeCooldownEnd: 0,
         lastSmokeThrowAt: 0,

@@ -207,6 +207,9 @@ function updatePlayer(p, dt, now) {
         else if (p.isSmoke || p.isFlash) { /* 由引信系统处理 */ }
         else tryFire(p, now);
     }
+    if (typeof resolvePendingMeleeHit === 'function') {
+        resolvePendingMeleeHit(p, now);
+    }
 
     p.mat.opacity = 1;
     p.cam.position.set(p.pos.x, p.pos.y + p.eyeH, p.pos.z);
