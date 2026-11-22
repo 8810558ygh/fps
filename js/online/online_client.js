@@ -93,13 +93,22 @@ function handleHostState(data) {
             p1.meleeRecovery = myData.meleeRecoveryRemain > 0 ? now + myData.meleeRecoveryRemain : 0;
 
             if (myData.dead) {
+                if (p1.deadUntil !== Infinity
+                    && typeof window.DEATH_TRANSITION_start === 'function') {
+                    window.DEATH_TRANSITION_start(now);
+                }
                 p1.deadUntil = Infinity;
                 p1.baseVisible = false;
                 p1.aiming = false;
                 p1.input.aim = false;
                 p1.aimStage = 0;
             } else {
-                if (p1.deadUntil === Infinity) p1.deadUntil = 0;
+                if (p1.deadUntil === Infinity) {
+                    p1.deadUntil = 0;
+                    if (typeof window.DEATH_TRANSITION_reset === 'function') {
+                        window.DEATH_TRANSITION_reset();
+                    }
+                }
                 p1.baseVisible = true;
             }
 

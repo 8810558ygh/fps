@@ -150,7 +150,6 @@ function launch(name, port) {
     env: {
       ...process.env,
       PORTABLE_EXECUTABLE_DIR: portableDirectory,
-      HEROES_DUEL_DISABLE_MIGRATION: '1',
     },
     stdio: 'ignore',
     windowsHide: true,
@@ -419,6 +418,18 @@ async function main() {
       })(),
       cameraMarker: SECURITY_GetMinimapCameraInfo(),
       operatorMarker: MINIMAP_getOperatorMarker(),
+      layout: (() => {
+        const title = document.getElementById('securityCameraTitle').getBoundingClientRect();
+        const minimap = document.getElementById('minimap').getBoundingClientRect();
+        return {
+          titleLeft: title.left,
+          titleRight: title.right,
+          minimapRight: minimap.right,
+          titleGap: title.left - minimap.right,
+          rightMargin: innerWidth - title.right,
+          viewportWidth: innerWidth,
+        };
+      })(),
       monitorCollider: colliders.some(box =>
         box.x0 < -35 && box.x1 > -35
         && box.z0 < 26.3 && box.z1 > 26.3
@@ -483,6 +494,9 @@ async function main() {
       || Math.abs(securityLocalTest.entered.operatorMarker?.x - (-35)) > 0.01
       || Math.abs(securityLocalTest.entered.operatorMarker?.z - 24.75) > 0.01
       || securityLocalTest.entered.operatorMarker?.color !== '#6db3ff'
+      || securityLocalTest.entered.layout?.titleGap < 20
+      || securityLocalTest.entered.layout?.rightMargin < 20
+      || securityLocalTest.entered.layout?.titleLeft < securityLocalTest.entered.layout?.viewportWidth * 0.55
       || !securityLocalTest.entered.monitorCollider
       || !securityLocalTest.entered.powerCollider
       || !securityLocalTest.entered.powerPanelBlocker
@@ -710,6 +724,113 @@ async function main() {
       || Math.abs(katanaVisibilityTest.baseRot[2] - 0.18) > 0.0001
       || !katanaVisibilityTest.opponentVisible) {
     throw new Error(`Katana visibility/grip failed: ${JSON.stringify(katanaVisibilityTest)}`);
+  }
+
+  const aiKillFeedbackTest = await host.evaluate(`(() => {
+    KILL_FEED.reset();
+    KILL_FEED.handleKill({
+      attackerId: 1,
+      targetId: 2,
+      attackerName: '测试玩家A',
+      targetName: '红色AI',
+      attackerTeam: 'blue',
+      targetTeam: 'red',
+      weapon: 'rifle',
+      headshot: false,
+    });
+    const confirm = document.getElementById('lanKillConfirm');
+    const local = {
+      rows: document.getElementById('lanKillFeed')?.children.length || 0,
+      selfKill: !!document.querySelector('#lanKillFeed .lan-kill-row.self-kill'),
+      weaponSvg: !!document.querySelector('#lanKillFeed .lan-kill-weapon svg'),
+      confirmVisible: !!confirm?.classList.contains('show'),
+      confirmText: confirm?.textContent.trim() || '',
+    };
+
+    KILL_FEED.reset();
+    KILL_FEED.handleKill({
+      attackerId: 2,
+      targetId: 1,
+      attackerName: '红色AI',
+      targetName: '测试玩家A',
+      attackerTeam: 'red',
+      targetTeam: 'blue',
+      weapon: 'sniper',
+      headshot: true,
+    });
+    const remote = {
+      selfVictim: !!document.querySelector('#lanKillFeed .lan-kill-row.self-victim'),
+      headshot: !!document.querySelector('#lanKillFeed .lan-kill-row.headshot'),
+      confirmVisible: !!confirm?.classList.contains('show'),
+    };
+    KILL_FEED.reset();
+    return { local, remote };
+  })()`);
+  if (aiKillFeedbackTest.local.rows !== 1
+      || !aiKillFeedbackTest.local.selfKill
+      || !aiKillFeedbackTest.local.weaponSvg
+      || !aiKillFeedbackTest.local.confirmVisible
+      || aiKillFeedbackTest.local.confirmText !== ''
+      || !aiKillFeedbackTest.remote.selfVictim
+      || !aiKillFeedbackTest.remote.headshot
+      || aiKillFeedbackTest.remote.confirmVisible) {
+    throw new Error(`AI kill feedback failed: ${JSON.stringify(aiKillFeedbackTest)}`);
+  }
+
+  const deathTransitionTest = await host.evaluate(`(() => {
+    const saved = {
+      gameMode,
+      deadUntil: p1.deadUntil,
+      baseVisible: p1.baseVisible,
+      position: p1.cam.position.clone(),
+      rotation: p1.cam.rotation.clone(),
+    };
+    try {
+      gameMode = 'ai';
+      p1.deadUntil = Infinity;
+      const now = performance.now();
+      const started = DEATH_TRANSITION_start(now);
+      const lockedAtStart = DEATH_TRANSITION_isCameraLocked(now);
+      DEATH_TRANSITION_update(now + 520);
+      const midPosition = p1.cam.position.clone();
+      const midPitch = p1.cam.rotation.x;
+      const midOpacity = Number(getComputedStyle(
+        document.getElementById('deathTransitionFade')
+      ).opacity);
+      const lockedDuringFall = DEATH_TRANSITION_isCameraLocked(now + 520);
+      DEATH_TRANSITION_update(now + 1120);
+      const unlockedAfterFall = !DEATH_TRANSITION_isCameraLocked(now + 1120);
+      DEATH_TRANSITION_update(now + 1900);
+      return {
+        started,
+        lockedAtStart,
+        lockedDuringFall,
+        unlockedAfterFall,
+        fellLower: midPosition.y < saved.position.y - 0.2,
+        tiltedBack: midPitch > saved.rotation.x + 0.2,
+        fadeInProgress: midOpacity > 0 && midOpacity < 1,
+        autoHidden: !DEATH_TRANSITION_isActive()
+          && document.getElementById('deathTransitionFade').style.opacity === '0',
+      };
+    } finally {
+      DEATH_TRANSITION_reset();
+      gameMode = saved.gameMode;
+      p1.deadUntil = saved.deadUntil;
+      p1.baseVisible = saved.baseVisible;
+      p1.cam.position.copy(saved.position);
+      p1.cam.rotation.copy(saved.rotation);
+      p1.cam.updateMatrixWorld(true);
+    }
+  })()`);
+  if (!deathTransitionTest.started
+      || !deathTransitionTest.lockedAtStart
+      || !deathTransitionTest.lockedDuringFall
+      || !deathTransitionTest.unlockedAfterFall
+      || !deathTransitionTest.fellLower
+      || !deathTransitionTest.tiltedBack
+      || !deathTransitionTest.fadeInProgress
+      || !deathTransitionTest.autoHidden) {
+    throw new Error(`Death transition failed: ${JSON.stringify(deathTransitionTest)}`);
   }
 
   const hostProfileFile = path.join(dataDirectories.get('host'), 'profile.json');
@@ -1226,6 +1347,78 @@ async function main() {
       || lanKatanaLod.spectatorMeshCount !== 40) {
     throw new Error(`LAN katana LOD failed: ${JSON.stringify(lanKatanaLod)}`);
   }
+  const lanKillFeedbackTest = await host.evaluate(`(() => {
+    LAN_KILL_FEED.reset();
+    LAN_KILL_FEED.handleKill({
+      attackerId: LAN.selfId,
+      targetId: 'kill-feed-target-1',
+      attackerName: '测试玩家A',
+      targetName: '测试玩家B',
+      attackerTeam: p1.team,
+      targetTeam: p1.team === 'blue' ? 'red' : 'blue',
+      weapon: 'sniper',
+      headshot: true,
+    });
+    LAN_KILL_FEED.handleKill({
+      attackerId: LAN.selfId,
+      targetId: 'kill-feed-target-2',
+      attackerName: '测试玩家A',
+      targetName: '测试玩家C',
+      attackerTeam: p1.team,
+      targetTeam: p1.team === 'blue' ? 'red' : 'blue',
+      weapon: 'knife',
+      headshot: false,
+    });
+
+    const feed = document.getElementById('lanKillFeed');
+    const confirm = document.getElementById('lanKillConfirm');
+    const first = feed?.querySelector('.lan-kill-row');
+    const localResult = {
+      rows: feed?.children.length || 0,
+      firstKiller: first?.querySelector('.lan-kill-name')?.textContent || '',
+      firstVictim: first?.querySelectorAll('.lan-kill-name')[1]?.textContent || '',
+      weaponSvg: first?.querySelector('.lan-kill-weapon svg') !== null,
+      hasHeadshotRow: !!feed?.querySelector('.lan-kill-row.headshot'),
+      confirmVisible: !!confirm?.classList.contains('show'),
+      confirmWeaponSvg: !!confirm?.querySelector('.lan-kill-confirm-weapon svg'),
+      confirmPips: confirm?.querySelectorAll('.lan-kill-confirm-pips i').length || 0,
+      feedRight: feed?.getBoundingClientRect().right || 0,
+      viewportWidth: innerWidth,
+    };
+
+    LAN_KILL_FEED.reset();
+    LAN_KILL_FEED.handleKill({
+      attackerId: 'remote-killer',
+      targetId: 'remote-victim',
+      attackerName: '测试玩家B',
+      targetName: '测试玩家C',
+      attackerTeam: 'red',
+      targetTeam: 'blue',
+      weapon: 'rifle',
+      headshot: false,
+    });
+    const remoteResult = {
+      rows: feed?.children.length || 0,
+      confirmVisible: !!confirm?.classList.contains('show'),
+      hasWeaponSvg: !!feed?.querySelector('.lan-kill-weapon svg'),
+    };
+    LAN_KILL_FEED.reset();
+    return { localResult, remoteResult };
+  })()`);
+  if (lanKillFeedbackTest.localResult.rows !== 2
+      || lanKillFeedbackTest.localResult.firstKiller !== '测试玩家A'
+      || lanKillFeedbackTest.localResult.firstVictim !== '测试玩家C'
+      || !lanKillFeedbackTest.localResult.weaponSvg
+      || !lanKillFeedbackTest.localResult.hasHeadshotRow
+      || !lanKillFeedbackTest.localResult.confirmVisible
+      || !lanKillFeedbackTest.localResult.confirmWeaponSvg
+      || lanKillFeedbackTest.localResult.confirmPips < 1
+      || lanKillFeedbackTest.localResult.feedRight > lanKillFeedbackTest.localResult.viewportWidth - 12
+      || lanKillFeedbackTest.remoteResult.rows !== 1
+      || lanKillFeedbackTest.remoteResult.confirmVisible
+      || !lanKillFeedbackTest.remoteResult.hasWeaponSvg) {
+    throw new Error(`LAN kill feedback failed: ${JSON.stringify(lanKillFeedbackTest)}`);
+  }
   await waitForPageExpression(
     host,
     'LAN.playerStates.size === 2 && [...LAN.playerStates.values()].every(player => Number.isFinite(player.kills))',
@@ -1711,8 +1904,10 @@ async function main() {
   const spectatorTest = await host.evaluate(`
     (() => {
       const savedDeadUntil = p1.deadUntil;
+      const savedBaseVisible = p1.baseVisible;
       const savedPosition = p1.cam.position.clone();
       const savedQuaternion = p1.cam.quaternion.clone();
+      const savedPitch = p1.cam.rotation.x;
       const savedFov = p1.cam.fov;
       const savedAiming = p1.aiming;
       const savedAimStage = p1.aimStage;
@@ -1757,6 +1952,16 @@ async function main() {
         return player;
       };
 
+      DEATH_TRANSITION_reset();
+      const transitionNow = performance.now();
+      const deathTransitionStarted = DEATH_TRANSITION_start(transitionNow);
+      const deathLockedAtStart = DEATH_TRANSITION_isCameraLocked(transitionNow);
+      DEATH_TRANSITION_update(transitionNow + 520);
+      const deathFallY = p1.cam.position.y;
+      const deathPitch = p1.cam.rotation.x;
+      DEATH_TRANSITION_update(transitionNow + 1120);
+      const deathUnlocked = !DEATH_TRANSITION_isCameraLocked();
+
       p1.deadUntil = Infinity;
       LAN.spectateNetId = null;
       LAN.spectateWeaponKey = null;
@@ -1767,6 +1972,9 @@ async function main() {
       const second = LAN.spectateNetId;
       const selected = LAN.models.get(second);
       const selectedState = LAN.playerStates.get(second);
+      selectedState.hp = 73;
+      selectedState.armor = 21;
+      selectedState.maxHp = 100;
       selected.pitch = 0.1;
       selected._netTargetPitch = 0.1;
       selectedState.pitch = 0.9;
@@ -1775,6 +1983,10 @@ async function main() {
       interpolateRemotePlayer(selected, 1 / 60);
       const pitchAfterInterpolation = selected.pitch;
       LAN_updateSpectatorCamera(0.016, performance.now());
+      updateHUD(performance.now());
+      const spectatedHp = document.getElementById('hpText')?.textContent;
+      const spectatedArmor = document.getElementById('armorText')?.textContent;
+      const deathTransitionRevealed = !DEATH_TRANSITION_isActive();
       selectedState.aiming = true;
       LAN_updateSpectatorCamera(0.016, performance.now());
       updateScopePip();
@@ -1809,10 +2021,12 @@ async function main() {
       _lanDisposeRemote(teammateB);
       LAN.spectateNetId = null;
       _lanClearSpectatorViewModel();
+      DEATH_TRANSITION_reset();
       setWeapon(p1, savedWeaponKey || p1.primaryWeaponKey || 'rifle');
       p1.aiming = savedAiming;
       p1.aimStage = savedAimStage;
       p1.deadUntil = savedDeadUntil;
+      p1.baseVisible = savedBaseVisible;
       p1.cam.position.copy(savedPosition);
       p1.cam.quaternion.copy(savedQuaternion);
       p1.cam.fov = savedFov;
@@ -1822,6 +2036,14 @@ async function main() {
       return {
         first,
         second,
+        deathTransitionStarted,
+        deathLockedAtStart,
+        deathLowered: deathFallY < savedPosition.y - 0.2,
+        deathTilted: deathPitch > savedPitch + 0.2,
+        deathUnlocked,
+        deathTransitionRevealed,
+        spectatedHp,
+        spectatedArmor,
         switched: first !== second,
         cameraMatches,
         vmHasGun,
@@ -1838,6 +2060,14 @@ async function main() {
     })()
   `);
   if (!spectatorTest.switched
+      || !spectatorTest.deathTransitionStarted
+      || !spectatorTest.deathLockedAtStart
+      || !spectatorTest.deathLowered
+      || !spectatorTest.deathTilted
+      || !spectatorTest.deathUnlocked
+      || !spectatorTest.deathTransitionRevealed
+      || spectatorTest.spectatedHp !== '73'
+      || spectatorTest.spectatedArmor !== '21'
       || !spectatorTest.cameraMatches
       || !spectatorTest.vmHasGun
       || !spectatorTest.observedBodyHidden
@@ -3707,6 +3937,7 @@ async function main() {
     smokeResultPositionError,
     lanWeaponModels,
     lanKatanaLod,
+    lanKillFeedbackTest,
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),
     profileUi,
@@ -3718,6 +3949,8 @@ async function main() {
     meleeTimingTest,
     katanaSkinTest,
     katanaVisibilityTest,
+    aiKillFeedbackTest,
+    deathTransitionTest,
     aiPerformanceBase,
     aiPerformanceAfterWeaponSwitch,
     singleNewMatchReset,

@@ -1308,6 +1308,12 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
       type: 'kill',
       attackerId: attacker.id,
       targetId: target.id,
+      attackerName: attacker.name || '玩家',
+      targetName: target.name || '玩家',
+      attackerTeam: attacker.team,
+      targetTeam: target.team,
+      weapon: weaponKey,
+      headshot: part === 'head',
     });
     sendRoundReport(room, target, 'death');
     if (!options.deferElimination) checkElimination(room);

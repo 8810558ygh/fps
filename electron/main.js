@@ -74,37 +74,14 @@ function executableDataDirectory() {
   return path.join(path.resolve(__dirname, '..'), '双雄对决资料');
 }
 
-function migrateLegacyPlayerData(targetDirectory) {
-  const legacyDirectory = path.join(app.getPath('documents'), '双雄对决');
-  if (path.resolve(legacyDirectory) === path.resolve(targetDirectory)) return;
-
-  for (const fileName of ['profile.json', 'matches.json']) {
-    const source = path.join(legacyDirectory, fileName);
-    const target = path.join(targetDirectory, fileName);
-    if (!fs.existsSync(source) || fs.existsSync(target)) continue;
-    try {
-      fs.copyFileSync(source, target);
-    } catch (error) {
-      console.warn(`[profile] failed to migrate ${fileName}:`, error.message);
-    }
-  }
-}
-
 function initializePlayerData() {
-  const preferredDirectory = process.env.HEROES_DUEL_DATA_DIR
-    ? path.resolve(process.env.HEROES_DUEL_DATA_DIR)
-    : executableDataDirectory();
+  const preferredDirectory = executableDataDirectory();
 
   try {
     fs.mkdirSync(preferredDirectory, { recursive: true });
     playerDataDirectory = preferredDirectory;
   } catch (error) {
     throw new Error(`无法在游戏目录创建资料文件夹：${preferredDirectory}`);
-  }
-
-  if (!process.env.HEROES_DUEL_DATA_DIR
-      && process.env.HEROES_DUEL_DISABLE_MIGRATION !== '1') {
-    migrateLegacyPlayerData(playerDataDirectory);
   }
 
   const profilePath = path.join(playerDataDirectory, 'profile.json');

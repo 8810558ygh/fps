@@ -65,7 +65,7 @@ function applyMeleePlayerDamage(p, target, isHeavy, hitPoint, isOnlineHost) {
         NET_broadcast({ type: 'hitmarkForClient' });
     }
     emitWorldSound('hit', hitPoint.x, hitPoint.y, hitPoint.z, p.id === 1);
-    damage(target, dmg, p);
+    damage(target, dmg, p, { weapon: 'melee', headshot: false });
 }
 
 function cancelPendingMelee(p) {

@@ -5,7 +5,7 @@
 // ★ damage() —— 只负责扣血/护甲/击杀
 //   易伤翻倍已经在调用方（tryFire / tryMelee / barrels）应用
 // ============================================================
-function damage(victim, dmg, from) {
+function damage(victim, dmg, from, hitMeta = null) {
     if (gameState !== 'combat') return;
 
     // ============================================================
@@ -99,6 +99,9 @@ function kill(victim, from, now) {
 
     victim.hp = 0;
     victim.deadUntil = Infinity;
+    if (victim === p1 && typeof window.DEATH_TRANSITION_start === 'function') {
+        window.DEATH_TRANSITION_start(now);
+    }
 
     if (victim.zipline && victim.zipline.active) {
         victim.zipline.active = false;
@@ -147,7 +150,21 @@ function kill(victim, from, now) {
     delete from.damageDealt[victim.id];
     delete victim.damageDealt[from.id];
 
-    if (isSuicide) {
+    if (gameMode === 'ai' && !isSuicide && window.KILL_FEED) {
+        const playerName = typeof window.PROFILE_GetId === 'function'
+            ? (window.PROFILE_GetId() || '玩家')
+            : '玩家';
+        window.KILL_FEED.handleKill({
+            attackerId: scoringPlayer.id,
+            targetId: victim.id,
+            attackerName: scoringPlayer.id === 1 ? playerName : '红色AI',
+            targetName: victim.id === 1 ? playerName : '红色AI',
+            attackerTeam: scoringPlayer.id === 1 ? 'blue' : 'red',
+            targetTeam: victim.id === 1 ? 'blue' : 'red',
+            weapon: hitMeta?.weapon || (from?.isMelee ? 'knife' : from?.weaponKey) || 'default',
+            headshot: hitMeta ? !!hitMeta.headshot : dmgByAttacker.head > 0,
+        });
+    } else if (isSuicide) {
         feed(victim, `<b style="color:#ff7a6d">自我击杀</b>（自爆）`);
     } else {
         feed(victim, `被 <b style="color:${from.id===1?'#6db3ff':'#ff7a6d'}">玩家${from.id}</b> 击杀`);

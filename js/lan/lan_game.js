@@ -868,6 +868,7 @@ function _lanApplyRoundSpawn(players) {
     clearAllBulletHoles();
     if (typeof clearDamageNumbers === 'function') clearDamageNumbers();
     if (typeof resetBarrels === 'function') resetBarrels();
+    if (typeof window.DEATH_TRANSITION_reset === 'function') window.DEATH_TRANSITION_reset();
 
     const now = performance.now();
     for (const state of players) {
@@ -876,6 +877,9 @@ function _lanApplyRoundSpawn(players) {
             p1.spawn.x = spawn.x;
             p1.spawn.z = spawn.z;
             p1.spawn.yaw = spawn.yaw;
+            if (typeof window.DEATH_TRANSITION_reset === 'function') {
+                window.DEATH_TRANSITION_reset();
+            }
             resetPlayer(p1, now);
             p1.netId = LAN.selfId;
             p1.team = state.team;
@@ -946,7 +950,10 @@ function _lanSyncSelf(state, players) {
     } else {
         if (p1.deadUntil !== Infinity && performance.now() - LAN.lastDeathNoticeAt > 500) {
             LAN.lastDeathNoticeAt = performance.now();
-            lanNotify('你已阵亡 · 正在观战队友', 2500);
+            if (typeof window.DEATH_TRANSITION_start === 'function') {
+                window.DEATH_TRANSITION_start();
+            }
+            lanNotify('你已阵亡', 1800);
         }
         p1.hp = 0;
         p1.deadUntil = Infinity;
@@ -1066,7 +1073,11 @@ function _lanHandleSnapshot(msg) {
             LAN.playerStates.delete(id);
         }
     }
-    if (p1.deadUntil === Infinity) _lanEnsureSpectateTarget();
+    if (p1.deadUntil === Infinity
+        && !(typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
+            && window.DEATH_TRANSITION_isCameraLocked())) {
+        _lanEnsureSpectateTarget();
+    }
 
     LAN.phase = msg.phase;
     LAN.round = msg.round;
@@ -1138,6 +1149,7 @@ function lanStartMatch(mapId, mode = 'team') {
     gameState = 'prep';
     running = true;
     matchStart = performance.now();
+    if (window.LAN_KILL_FEED) window.LAN_KILL_FEED.reset();
     if (typeof SETTINGS_ApplyGraphics === 'function') SETTINGS_ApplyGraphics(true);
     document.body.classList.add('in-game');
     if (typeof setOver === 'function') setOver(false);
@@ -1228,6 +1240,8 @@ function _lanHandleReturnedToLobby(msg) {
     if (_lanEl('lanScoreboard')) _lanEl('lanScoreboard').style.display = 'none';
     if (_lanEl('timer')) _lanEl('timer').style.display = '';
     if (_lanEl('lobbyOverlay')) _lanEl('lobbyOverlay').style.display = 'none';
+    if (window.LAN_KILL_FEED) window.LAN_KILL_FEED.reset();
+    if (typeof window.DEATH_TRANSITION_reset === 'function') window.DEATH_TRANSITION_reset();
     document.body.classList.remove('in-game');
     _lanShowRoom();
     if (LAN.room) _lanRenderLobby(LAN.room);
@@ -1252,7 +1266,18 @@ function _lanHandleEvent(msg) {
     if (msg.type === 'kill') {
         const attacker = _lanPlayerName(msg.attackerId);
         const target = _lanPlayerName(msg.targetId);
-        if (typeof feed === 'function') {
+        if (window.LAN_KILL_FEED) {
+            window.LAN_KILL_FEED.handleKill({
+                attackerId: msg.attackerId,
+                targetId: msg.targetId,
+                attackerName: msg.attackerName || attacker,
+                targetName: msg.targetName || target,
+                attackerTeam: msg.attackerTeam,
+                targetTeam: msg.targetTeam,
+                weapon: msg.weapon,
+                headshot: !!msg.headshot,
+            });
+        } else if (typeof feed === 'function') {
             feed(p1, `<b>${_lanNameHtml(attacker)}</b> 击杀了 <b>${_lanNameHtml(target)}</b>`);
         }
         return;
@@ -1502,7 +1527,11 @@ function LAN_mainTick(dt, now) {
             crouching: p1.height < HEIGHT_STAND - 0.1,
         });
     }
-    if (!p1.downed) LAN_updateSpectatorCamera(dt, now);
+    if (!p1.downed
+        && !(typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
+            && window.DEATH_TRANSITION_isCameraLocked())) {
+        LAN_updateSpectatorCamera(dt, now);
+    }
 
     if (p1.deadUntil !== Infinity && !p1.downed && typeof LAN_foreachRemote === 'function') {
         LAN_foreachRemote(remote => {
@@ -1558,6 +1587,8 @@ function LAN_getAliveTeammates() {
 function LAN_isSpectating() {
     const targetId = LAN.spectateNetId;
     if (!LAN.active || p1.deadUntil !== Infinity || !targetId) return false;
+    if (typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
+        && window.DEATH_TRANSITION_isCameraLocked()) return false;
     const state = LAN.playerStates.get(targetId);
     return !!state && state.alive && state.connected !== false;
 }
@@ -1635,15 +1666,21 @@ function LAN_cycleSpectateTarget() {
 
 function LAN_updateSpectatorCamera(dt, now) {
     if (!LAN.active || p1.deadUntil !== Infinity) return;
+    if (typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
+        && window.DEATH_TRANSITION_isCameraLocked()) return;
     const target = _lanEnsureSpectateTarget();
     if (!target) return;
     const state = LAN.playerStates.get(target.netId);
     if (!state) return;
 
     const eyeY = target.pos.y + target.eyeH;
+    p1.hp = Math.max(0, Number(state.hp) || 0);
+    p1.armor = Math.max(0, Number(state.armor) || 0);
+    p1.maxHp = Number(state.maxHp) || HP_MAX;
     p1.cam.position.set(target.pos.x, eyeY, target.pos.z);
     p1.cam.rotation.y = target.yaw;
     p1.cam.rotation.x = target.pitch;
+    p1.cam.rotation.z = 0;
 
     const weaponKey = state.weapon || 'rifle';
     const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
@@ -1680,6 +1717,9 @@ function LAN_updateSpectatorCamera(dt, now) {
     if (p1.vm) p1.vm.visible = true;
     if (typeof updateSniperViewmodel === 'function') {
         updateSniperViewmodel(p1, dt, now);
+    }
+    if (typeof window.DEATH_TRANSITION_onSpectateReady === 'function') {
+        window.DEATH_TRANSITION_onSpectateReady();
     }
 }
 

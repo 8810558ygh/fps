@@ -249,7 +249,7 @@ function tryFire(p, now) {
                         if (p.id === 1) hitmark(p);
                         else if (isOnlineHost && !hitmarkSent) { NET_broadcast({ type: 'hitmarkForClient' }); hitmarkSent = true; }
                         emitWorldSound('hit', h.point.x, h.point.y, h.point.z, p.id === 1);
-                        damage(o, dmg, p);
+                        damage(o, dmg, p, { weapon: w.key, headshot: part === 'head' });
                     }
 
                     // ★ 判断穿透

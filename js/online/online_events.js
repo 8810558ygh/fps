@@ -110,6 +110,9 @@ function handleKillEvent(data) {
             p2.mesh.visible = false;
         }
     } else if (iAmVictim && typeof p1 !== 'undefined' && p1) {
+        if (typeof window.DEATH_TRANSITION_start === 'function') {
+            window.DEATH_TRANSITION_start();
+        }
         p1.hp = 0;
         p1.deadUntil = Infinity;
         p1.baseVisible = false;

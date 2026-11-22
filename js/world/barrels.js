@@ -294,7 +294,7 @@ function _applyExplosionDamageToPlayer(p, ex, ey, ez, from) {
 
     if (typeof damage === 'function') {
         const attacker = from || p;
-        damage(p, dmg, attacker);
+        damage(p, dmg, attacker, { weapon: 'barrel', headshot: false });
     }
 }
 

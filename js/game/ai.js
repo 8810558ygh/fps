@@ -273,7 +273,7 @@ function aiFire(now) {
                     p2.damageDealt[1].total += dmg;
 
                     spawnSparks(h.point, 0xff5040);
-                    damage(p1, dmg, p2);
+                    damage(p1, dmg, p2, { weapon: w.key, headshot: part === 'head' });
                     emitWorldSound('hit', h.point.x, h.point.y, h.point.z, false);
 
                     if (pierceLeft > 0) pierceLeft--;

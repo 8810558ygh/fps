@@ -136,6 +136,254 @@
     opacity: 0.45;
 }
 
+/* ===== 局域网击杀播报与本地击杀确认 ===== */
+#lanKillFeed {
+    position: fixed;
+    top: 72px;
+    right: 20px;
+    z-index: 44;
+    width: min(390px, calc(100vw - 32px));
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    pointer-events: none;
+}
+
+body:not(.in-game) #lanKillFeed,
+body:not(.in-game) #lanKillConfirm {
+    display: none;
+}
+
+.lan-kill-row {
+    min-height: 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border: 1px solid rgba(170, 218, 246, 0.14);
+    background:
+        linear-gradient(90deg, rgba(42, 65, 84, 0.34), rgba(7, 15, 24, 0.92) 24% 76%, rgba(64, 33, 34, 0.32)),
+        rgba(7, 15, 24, 0.9);
+    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+    opacity: 0;
+    transform: translateX(18px) scaleX(0.96);
+    animation: lanKillFeedIn 0.18s ease-out forwards;
+    transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.lan-kill-row.leaving {
+    opacity: 0;
+    transform: translateX(10px) scaleX(0.98);
+}
+
+.lan-kill-row.self-kill {
+    border-color: rgba(255, 210, 74, 0.42);
+    box-shadow:
+        inset 3px 0 #ffd24a,
+        0 6px 20px rgba(0, 0, 0, 0.34);
+}
+
+.lan-kill-row.self-victim {
+    border-color: rgba(255, 89, 78, 0.54);
+    box-shadow:
+        inset -3px 0 #ff594e,
+        0 6px 20px rgba(0, 0, 0, 0.34);
+}
+
+.lan-kill-name {
+    overflow: hidden;
+    font: 700 13px/1.2 "Microsoft YaHei", "Segoe UI", sans-serif;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 4px #000;
+}
+
+.lan-kill-name:first-child { text-align: right; }
+.lan-kill-name:last-child { text-align: left; }
+.lan-kill-name.blue { color: #8bcaff; }
+.lan-kill-name.red { color: #ff9189; }
+
+.lan-kill-weapon {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    color: #eaf8ff;
+}
+
+.lan-kill-weapon::before,
+.lan-kill-weapon::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 8px;
+    height: 1px;
+    background: rgba(197, 229, 246, 0.22);
+}
+
+.lan-kill-weapon::before { left: -2px; }
+.lan-kill-weapon::after { right: -2px; }
+
+.lan-kill-weapon svg {
+    width: 56px;
+    height: 22px;
+    fill: currentColor;
+    filter: drop-shadow(0 0 5px rgba(158, 224, 255, 0.26));
+}
+
+.lan-kill-row.headshot .lan-kill-weapon {
+    color: #ffd24a;
+}
+
+.lan-kill-row.headshot .lan-kill-weapon svg {
+    filter: drop-shadow(0 0 6px rgba(255, 210, 74, 0.58));
+}
+
+#lanKillConfirm {
+    --confirm-color: #ff4d58;
+    position: fixed;
+    left: 50%;
+    bottom: 16.5vh;
+    z-index: 45;
+    width: 154px;
+    height: 94px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%) translateY(10px) scale(0.76);
+}
+
+#lanKillConfirm.show {
+    animation: lanKillConfirmPop 1.55s ease-out forwards;
+}
+
+#lanKillConfirm.headshot {
+    --confirm-color: #ffd24a;
+}
+
+.lan-kill-confirm-slash {
+    position: absolute;
+    left: 50%;
+    top: 44px;
+    width: 142px;
+    height: 16px;
+    transform: translate(-50%, -50%) skewX(-24deg);
+    background:
+        linear-gradient(90deg,
+            transparent 0%,
+            color-mix(in srgb, var(--confirm-color) 58%, transparent) 18%,
+            #f5fbff 48% 52%,
+            color-mix(in srgb, var(--confirm-color) 64%, transparent) 82%,
+            transparent 100%);
+    filter: blur(0.2px) drop-shadow(0 0 9px var(--confirm-color));
+}
+
+.lan-kill-confirm-core {
+    position: absolute;
+    left: 50%;
+    top: 46px;
+    width: 58px;
+    height: 58px;
+    transform: translate(-50%, -50%) rotate(45deg);
+    border: 2px solid var(--confirm-color);
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 45%),
+        rgba(6, 12, 19, 0.92);
+    box-shadow:
+        inset 0 0 18px rgba(255, 255, 255, 0.06),
+        0 0 18px color-mix(in srgb, var(--confirm-color) 58%, transparent);
+}
+
+.lan-kill-confirm-core::before {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border: 1px solid color-mix(in srgb, var(--confirm-color) 72%, white);
+}
+
+.lan-kill-confirm-weapon {
+    position: absolute;
+    left: 50%;
+    top: 46px;
+    width: 74px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: translate(-50%, -50%);
+    color: #f4fbff;
+}
+
+.lan-kill-confirm-weapon svg {
+    width: 68px;
+    height: 27px;
+    fill: currentColor;
+    filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.5));
+}
+
+#lanKillConfirm.headshot .lan-kill-confirm-weapon {
+    color: #fff3be;
+}
+
+.lan-kill-confirm-pips {
+    position: absolute;
+    left: 50%;
+    bottom: 4px;
+    display: flex;
+    gap: 4px;
+    transform: translateX(-50%);
+}
+
+.lan-kill-confirm-pips i {
+    width: 15px;
+    height: 4px;
+    background: var(--confirm-color);
+    clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
+    box-shadow: 0 0 7px var(--confirm-color);
+}
+
+@keyframes lanKillFeedIn {
+    to { opacity: 1; transform: translateX(0) scaleX(1); }
+}
+
+@keyframes lanKillConfirmPop {
+    0% { opacity: 0; transform: translateX(-50%) translateY(12px) scale(0.74); }
+    12% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.08); }
+    22% { transform: translateX(-50%) translateY(0) scale(0.98); }
+    28%, 76% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    100% { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.94); }
+}
+
+body.security-camera-active #lanKillFeed {
+    top: 64px;
+}
+
+@media (max-width: 720px) {
+    #lanKillFeed {
+        top: 54px;
+        right: 10px;
+        width: min(320px, calc(100vw - 20px));
+        gap: 5px;
+    }
+
+    .lan-kill-row {
+        min-height: 34px;
+        grid-template-columns: minmax(0, 1fr) 58px minmax(0, 1fr);
+        padding: 4px 9px;
+    }
+
+    .lan-kill-name { font-size: 11px; }
+    .lan-kill-weapon svg { width: 46px; height: 18px; }
+
+    #lanKillConfirm {
+        bottom: 14vh;
+        transform: translateX(-50%) translateY(10px) scale(0.66);
+    }
+}
+
 .lan-room {
     flex: 1;
     padding: 22px 0 30px;

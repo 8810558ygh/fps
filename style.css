@@ -1110,3 +1110,23 @@ body.online-mode #opponentInfo {
         letter-spacing: 1px;
     }
 }
+
+#deathTransitionFade {
+    position: fixed;
+    inset: 0;
+    z-index: 63;
+    display: none;
+    opacity: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.9), #000 72%),
+        #000;
+}
+
+body.death-transition-active #hud1 .cross,
+body.death-transition-active #hud1 .hitmark,
+body.death-transition-active #hud1 .wtag,
+body.death-transition-active #minimap,
+body.death-transition-active #lanKillConfirm {
+    opacity: 0 !important;
+}

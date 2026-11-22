@@ -237,6 +237,9 @@ function loop() {
     requestAnimationFrame(loop);
     const dt = Math.min(clock.getDelta(), 0.05);
     const now = performance.now();
+    if (typeof window.DEATH_TRANSITION_update === 'function') {
+        window.DEATH_TRANSITION_update(now);
+    }
 
     if (typeof updateAudioListener === 'function') updateAudioListener();
 

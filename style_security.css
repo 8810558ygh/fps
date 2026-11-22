@@ -57,6 +57,8 @@ body.security-camera-active #minimap {
 
 .sec-cam-top {
     top: 22px;
+    justify-content: flex-end;
+    gap: 24px;
     font-size: 17px;
     font-weight: 700;
 }
@@ -194,6 +196,7 @@ body.security-camera-active #minimap {
         top: 14px;
         left: 16px;
         right: 16px;
+        gap: 14px;
         font-size: 13px;
     }
 

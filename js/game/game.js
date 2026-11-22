@@ -176,6 +176,9 @@ function resetPlayerForNewMatch(p) {
 window.resetPlayerForNewMatch = resetPlayerForNewMatch;
 
 function startRound(now) {
+    if (typeof window.DEATH_TRANSITION_reset === 'function') {
+        window.DEATH_TRANSITION_reset();
+    }
     if (typeof window.SECURITY_ResetForRound === 'function') {
         window.SECURITY_ResetForRound();
     }
@@ -329,6 +332,9 @@ function endMatch(winner) {
 
 function resetMatch() {
     const now = performance.now();
+    if (typeof window.DEATH_TRANSITION_reset === 'function') {
+        window.DEATH_TRANSITION_reset();
+    }
     if (typeof resetPlayerForNewMatch === 'function') {
         resetPlayerForNewMatch(p1);
         resetPlayerForNewMatch(p2);
@@ -336,6 +342,7 @@ function resetMatch() {
     p1.score = 0; p2.score = 0;
     roundNumber = 0; lastKillReport = null;
     matchStart = now;
+    if (window.KILL_FEED) window.KILL_FEED.reset();
     if (window.closeCombatReport) window.closeCombatReport();
     if (typeof clearChat === 'function') clearChat();
     clearAllSmokes();
