@@ -5,11 +5,11 @@ const LAN_AI_CFG = Object.freeze({
     pitchSpeed: 6,
     aimErrorMax: 0.045,
     fireAngle: 0.11,
-    reactionMin: 240,
-    reactionMax: 420,
-    tacticalHoldMinMs: 420,
-    tacticalHoldMaxMs: 1050,
-    damageMemoryMs: 900,
+    reactionMin: 180,
+    reactionMax: 340,
+    moveInterval: 1400,
+    jumpCooldown: 3500,
+    stanceInterval: 3000,
     stateIntervalMs: 33,
     visionIntervalMs: 120,
     perceptionIntervalMs: 90,
@@ -21,7 +21,10 @@ const LAN_AI_CFG = Object.freeze({
     gunshotHearingRange: 45,
     pathRefreshMs: 700,
     stuckWindowMs: 850,
+    omniscientTargeting: true,
 });
+
+const LAN_AI_WEAPON_POOL = ['rifle', 'rifle', 'sniper', 'shotgun', 'odin'];
 
 const LAN_AI = {
     enabled: true,
@@ -71,9 +74,6 @@ function _lanAICombatantsFor(unit) {
                 height: p1.height,
                 alive: true,
                 connected: true,
-                hp: p1.hp,
-                armor: p1.armor,
-                shotAgeMs: Math.max(0, performance.now() - (p1.lastShotTime || 0)),
             },
         });
     }
@@ -267,21 +267,13 @@ function _lanAISelectTarget(unit, now) {
             unit.target = null;
             return null;
         }
-        const zombieVisible = !window.LAN_AI_NAV?.clearLine
-            || window.LAN_AI_NAV.clearLine(
-                unit.player.pos.x,
-                unit.player.pos.z,
-                bestZombie.pos.x,
-                bestZombie.pos.z,
-                0.25
-            );
         unit.targetId = bestZombie.netId || bestZombie;
         unit.target = {
             id: unit.targetId,
             zombie: bestZombie,
             player: bestZombie,
             state: { alive: true, connected: true },
-            visible: zombieVisible,
+            visible: true,
             distance: Math.sqrt(bestDistance),
             lastKnownPos: {
                 x: bestZombie.pos.x,
@@ -301,12 +293,28 @@ function _lanAISelectTarget(unit, now) {
         unit.target = null;
         return null;
     }
-    const contacts = _lanAIUpdatePerception(unit, candidates, now);
-    const focusedByAllies = new Set();
-    for (const ally of LAN_AI.units.values()) {
-        if (ally === unit || ally.team !== unit.team) continue;
-        if (!ally.targetId || !ally.target?.visible) continue;
-        focusedByAllies.add(ally.targetId);
+    const contacts = LAN_AI_CFG.omniscientTargeting
+        ? candidates.map(candidate => {
+            const dx = candidate.player.pos.x - unit.player.pos.x;
+            const dz = candidate.player.pos.z - unit.player.pos.z;
+            return {
+                id: candidate.id,
+                player: candidate.player,
+                state: candidate.state,
+                visible: true,
+                distance: Math.hypot(dx, dz),
+                lastKnownPos: {
+                    x: candidate.player.pos.x,
+                    y: candidate.player.pos.y,
+                    z: candidate.player.pos.z,
+                },
+                lastContactAt: now,
+            };
+        })
+        : _lanAIUpdatePerception(unit, candidates, now);
+    if (LAN_AI_CFG.omniscientTargeting) {
+        unit.memory.clear();
+        unit.perception = contacts;
     }
     let best = null;
     let bestScore = -Infinity;
@@ -316,7 +324,6 @@ function _lanAISelectTarget(unit, now) {
             ? 1000 - contact.distance * 2
             : 250 - age * 0.035 - contact.distance * 0.6;
         if (contact.id === unit.targetId) score += 65;
-        if (contact.visible && focusedByAllies.has(contact.id)) score += 42;
         if (contact.visible && contact.state?.hp > 0) {
             score += Math.max(0, 80 - contact.state.hp) * 0.4;
         }
@@ -404,23 +411,11 @@ function _lanAIResetUnit(unit, state, now) {
     unit.player.deadUntil = 0;
     unit.player.baseVisible = true;
     unit.player.hp = state.hp || 100;
-    const tacticalSlot = Math.max(0, Number(state.spawnSlot) || 0);
-    const mapId = LAN.mapId
-        || (typeof getCurrentMapId === 'function' ? getCurrentMapId() : 'battlefield')
-        || 'battlefield';
-    const tacticalRoute = window.AI_TACTICS?.routeFor(unit.team, tacticalSlot, mapId);
-    unit.route = tacticalRoute?.points || [];
-    unit.routeIndex = 0;
-    unit.laneIndex = tacticalRoute?.laneIndex || 0;
-    unit.role = tacticalRoute?.role || 'entry';
-    unit.tacticalGoal = null;
-    unit.holdUntil = now + 280 + Math.random() * 520;
-    const weaponKey = window.AI_TACTICS?.weaponFor({
-        mode: LAN.mode === 'survival' ? 'survival' : 'team',
-        mapId,
-        slot: tacticalSlot,
-    }) || 'rifle';
-    _lanAISetWeapon(unit, weaponKey, now);
+    _lanAISetWeapon(
+        unit,
+        LAN_AI_WEAPON_POOL[Math.floor(Math.random() * LAN_AI_WEAPON_POOL.length)],
+        now
+    );
 
     unit.round = LAN.round;
     unit.spawn = { x: spawn.x, z: spawn.z, yaw: spawn.yaw };
@@ -448,14 +443,16 @@ function _lanAIResetUnit(unit, state, now) {
     unit.coverGoal = null;
     unit.coverUntil = 0;
     unit.nextLowHpCoverAt = 0;
-    unit.lastHp = Number(state.hp) || 100;
-    unit.lastDamagedAt = 0;
-    unit.targetVisibleSince = 0;
     unit.brainState = 'patrol';
+    unit.nextMoveChange = now + 500;
     unit.nextJumpAt = now + 3000;
     unit.nextJitterAt = now;
+    unit.nextShotReady = now;
+    unit.lastSeenAt = 0;
     unit.aimJitterYaw = 0;
     unit.aimJitterPitch = 0;
+    unit.stance = 'stand';
+    unit.stanceUntil = now + 1500;
 }
 
 function _lanAIEnsureUnit(state, now) {
@@ -698,10 +695,9 @@ function _lanAIApplyPhysics(unit, dt) {
         const ox = player.pos.x - other.player.pos.x;
         const oz = player.pos.z - other.player.pos.z;
         const d2 = ox * ox + oz * oz;
-        const minSeparation = player.aiming || other.player.aiming ? 1.35 : 1.75;
-        if (d2 > 1e-6 && d2 < minSeparation * minSeparation) {
+        if (d2 > 1e-6 && d2 < 0.64) {
             const d = Math.sqrt(d2);
-            const push = (minSeparation - d) * 0.42;
+            const push = (0.8 - d) * 0.5;
             player.pos.x += ox / d * push;
             player.pos.z += oz / d * push;
         }
@@ -818,42 +814,6 @@ function _lanAIPrepTick(unit, dt, now) {
 }
 
 function _lanAIPatrolGoal(unit, now) {
-    if (LAN.mode === 'team' && unit.route?.length) {
-        if (!unit.tacticalGoal) {
-            const point = window.AI_TACTICS?.routeWaypoint(unit.route, unit.routeIndex)
-                || unit.route[0];
-            if (!point) return null;
-            unit.tacticalGoal = { x: point.x, y: point.y, z: point.z };
-        }
-
-        const distance = Math.hypot(
-            unit.player.pos.x - unit.tacticalGoal.x,
-            unit.player.pos.z - unit.tacticalGoal.z
-        );
-        if (distance < 0.9 && now >= unit.holdUntil) {
-            const atRouteEnd = unit.routeIndex >= unit.route.length - 1;
-            if (!atRouteEnd) unit.routeIndex++;
-            const next = atRouteEnd
-                ? null
-                : (window.AI_TACTICS?.routeWaypoint(unit.route, unit.routeIndex)
-                    || unit.route[0]);
-            if (next) {
-                unit.tacticalGoal = { x: next.x, y: next.y, z: next.z };
-                unit.navPath = [];
-                unit.navPathIndex = 0;
-                unit.nextPathRefreshAt = 0;
-                unit.holdUntil = now + (unit.routeIndex % 2 === 0
-                    ? LAN_AI_CFG.tacticalHoldMinMs
-                        + Math.random()
-                        * (LAN_AI_CFG.tacticalHoldMaxMs - LAN_AI_CFG.tacticalHoldMinMs)
-                    : 140);
-            } else {
-                unit.holdUntil = now + 1800 + Math.random() * 1600;
-            }
-        }
-        return now < unit.holdUntil ? null : unit.tacticalGoal;
-    }
-
     if (unit.patrolGoal && now < unit.nextPatrolGoalAt
         && Math.hypot(unit.player.pos.x - unit.patrolGoal.x, unit.player.pos.z - unit.patrolGoal.z) > 1.2) {
         return unit.patrolGoal;
@@ -897,14 +857,6 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
     player.mesh.visible = true;
     player.hp = state.hp;
     player.armor = state.armor;
-    if (Number.isFinite(unit.lastHp) && state.hp < unit.lastHp - 0.5) {
-        unit.lastDamagedAt = now;
-        if (state.hp <= 55) {
-            unit.coverGoal = null;
-            unit.nextLowHpCoverAt = 0;
-        }
-    }
-    unit.lastHp = state.hp;
     _lanAICompleteReload(unit, now);
 
     if (!_lanAIIsCombatActive()) {
@@ -917,7 +869,6 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         unit.brainState = 'patrol';
         unit.coverGoal = null;
         unit.lastVisibleTargetId = null;
-        unit.targetVisibleSince = 0;
         unit.reactionDeadline = 0;
         unit.burstRemaining = 0;
         player.aiming = false;
@@ -926,10 +877,7 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         }
         const goal = _lanAIPatrolGoal(unit, now);
         const speed = SPEED * (player.weapon?.speedMul || 1);
-        const move = _lanAIMoveTowardGoal(unit, goal, dt, speed, now, true);
-        if (!move.moved && now < unit.holdUntil) {
-            player.yaw += Math.sin(now * 0.0016 + unit.laneIndex) * dt * 0.7;
-        }
+        _lanAIMoveTowardGoal(unit, goal, dt, speed, now, true);
         player.pitch += (0 - player.pitch) * Math.min(1, dt * 4);
         player.height += (HEIGHT_STAND - player.height) * Math.min(1, dt * 8);
         player.eyeH += (stanceEye(HEIGHT_STAND) - player.eyeH) * Math.min(1, dt * 8);
@@ -964,25 +912,18 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
 
     if (now >= unit.nextJitterAt) {
         unit.nextJitterAt = now + 250 + Math.random() * 500;
-        const trackedFor = Math.max(0, now - (unit.targetVisibleSince || now));
-        const trackingBonus = Math.min(0.35, trackedFor / 1800);
-        unit.aimJitterYaw = (Math.random() - 0.5)
-            * LAN_AI_CFG.aimErrorMax * (1 - trackingBonus);
-        unit.aimJitterPitch = (Math.random() - 0.5)
-            * LAN_AI_CFG.aimErrorMax * 0.6 * (1 - trackingBonus);
+        unit.aimJitterYaw = (Math.random() - 0.5) * LAN_AI_CFG.aimErrorMax;
+        unit.aimJitterPitch = (Math.random() - 0.5) * LAN_AI_CFG.aimErrorMax * 0.6;
     }
 
     const preferred = player.weapon?.key === 'sniper' ? 22
         : player.weapon?.key === 'shotgun' ? 4
         : player.weapon?.key === 'odin' ? 12 : 10;
     const wantsReloadCover = player.reloadEnd > now;
-    const wantsLowHpCover = player.hp <= 48 && now >= unit.nextLowHpCoverAt;
-    const wantsDamageCover = player.hp <= 68
-        && unit.lastDamagedAt > 0
-        && now - unit.lastDamagedAt <= LAN_AI_CFG.damageMemoryMs;
-    if ((wantsReloadCover || wantsLowHpCover || wantsDamageCover) && !unit.coverGoal) {
+    const wantsLowHpCover = player.hp <= 35 && now >= unit.nextLowHpCoverAt;
+    if ((wantsReloadCover || wantsLowHpCover) && !unit.coverGoal) {
         unit.coverGoal = window.LAN_AI_NAV?.findCover(player.pos, aimPos, 10) || null;
-        unit.coverUntil = now + (wantsLowHpCover ? 2100 : 1500);
+        unit.coverUntil = now + (wantsLowHpCover ? 1800 : 2200);
         if (wantsLowHpCover) unit.nextLowHpCoverAt = now + 5200;
     }
     if (unit.coverGoal && now >= unit.coverUntil && player.reloadEnd <= now) {
@@ -1005,14 +946,11 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         const nz = distH > 0.001 ? dz / distH : 0;
         const tx = -nz * unit.strafeDir;
         const tz = nx * unit.strafeDir;
-        const roleOffset = unit.role === 'entry' ? -2
-            : unit.role === 'marksman' ? 2.5
-            : unit.role === 'support' ? 1 : 0;
-        const keepDistance = Math.max(2.8, Math.min(28, preferred + roleOffset));
+        const keepDistance = Math.max(3, Math.min(26, preferred));
         goal = {
-            x: target.player.pos.x - nx * keepDistance + tx * 2.1,
+            x: target.player.pos.x - nx * keepDistance + tx * 2.5,
             y: target.player.pos.y,
-            z: target.player.pos.z - nz * keepDistance + tz * 2.1,
+            z: target.player.pos.z - nz * keepDistance + tz * 2.5,
         };
         if (!window.LAN_AI_NAV?.isWalkable(goal.x, goal.z, 0.45)) {
             goal = window.LAN_AI_NAV?.randomPointNear(player.pos.x, player.pos.z, 5, 2) || null;
@@ -1043,15 +981,12 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
     player.prevY = player.pos.y;
     _lanAIApplyPhysics(unit, dt);
 
-    const settledYawDiff = _lanAINormalizeAngle(wantYaw - player.yaw);
     const pitchDiff = Math.abs(_lanAINormalizeAngle(wantPitch - player.pitch));
-    const aimed = Math.abs(settledYawDiff) + Math.abs(unit.aimJitterYaw)
-            < LAN_AI_CFG.fireAngle
+    const aimed = Math.abs(yawDiff) + Math.abs(unit.aimJitterYaw) < LAN_AI_CFG.fireAngle
         && pitchDiff + Math.abs(unit.aimJitterPitch) < LAN_AI_CFG.fireAngle * 1.4;
     if (target.visible) {
         if (unit.lastVisibleTargetId !== target.id) {
             unit.lastVisibleTargetId = target.id;
-            unit.targetVisibleSince = now;
             unit.reactionDeadline = now
                 + LAN_AI_CFG.reactionMin
                 + Math.random() * (LAN_AI_CFG.reactionMax - LAN_AI_CFG.reactionMin)
@@ -1086,7 +1021,6 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         }
     } else {
         unit.lastVisibleTargetId = null;
-        unit.targetVisibleSince = 0;
         unit.reactionDeadline = 0;
         unit.burstRemaining = 0;
     }

@@ -178,18 +178,43 @@
     // 持久化
     // ============================================================
     function save() {
+        let serialized = '';
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(SETTINGS));
+            serialized = JSON.stringify(SETTINGS);
+            localStorage.setItem(STORAGE_KEY, serialized);
         } catch (e) {
             console.warn('[settings] 保存失败', e);
         }
+        if (serialized
+            && window.electronAPI
+            && typeof window.electronAPI.setSettings === 'function') {
+            window.electronAPI.setSettings(SETTINGS).catch(error => {
+                console.warn('[settings] 文件保存失败', error);
+            });
+        }
     }
 
-    function load() {
+    async function load() {
+        let parsed = null;
+        let loadedFromElectron = false;
+        if (window.electronAPI
+            && typeof window.electronAPI.getSettings === 'function') {
+            try {
+                const record = await window.electronAPI.getSettings();
+                if (record && record.settings && typeof record.settings === 'object') {
+                    parsed = record.settings;
+                    loadedFromElectron = true;
+                }
+            } catch (error) {
+                console.warn('[settings] 文件读取失败', error);
+            }
+        }
         try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) return false;
-            const parsed = JSON.parse(raw);
+            if (!parsed) {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return false;
+                parsed = JSON.parse(raw);
+            }
             mergeDefaults(SETTINGS, parsed);
             if (parsed
                 && parsed.performance?.autoOptimization === undefined
@@ -207,6 +232,11 @@
 
             _normalizeGraphics();
             refreshRuntime();
+            if (!loadedFromElectron
+                && window.electronAPI
+                && typeof window.electronAPI.setSettings === 'function') {
+                window.electronAPI.setSettings(SETTINGS).catch(() => {});
+            }
             return true;
         } catch (e) {
             console.warn('[settings] 读取失败，使用默认值', e);
@@ -865,8 +895,8 @@
     // ============================================================
     // 初始化
     // ============================================================
-    function init() {
-        const hadSavedSettings = load();
+    async function init() {
+        const hadSavedSettings = await load();
         if (!hadSavedSettings && window.matchMedia('(pointer: coarse)').matches) {
             _applyPresetValues('performance');
         }

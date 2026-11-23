@@ -754,6 +754,20 @@ function _lanGetSpawn(team, slot) {
     return { x, z, yaw: base.yaw };
 }
 
+function _lanGetStateSpawn(state) {
+    const x = Number(state?.spawnX);
+    const z = Number(state?.spawnZ);
+    const yaw = Number(state?.spawnYaw);
+    if (Number.isFinite(x) && Number.isFinite(z)) {
+        return {
+            x,
+            z,
+            yaw: Number.isFinite(yaw) ? yaw : 0,
+        };
+    }
+    return _lanGetSpawn(state?.team || 'blue', state?.spawnSlot || 0);
+}
+
 function _lanDisposeRemote(player) {
     if (!player) return;
     if (window.PHYSICS && player) {
@@ -842,7 +856,7 @@ window.LAN_installSimpleWeapon = _lanInstallSimpleWeapon;
 function _lanEnsureRemote(state) {
     let player = LAN.models.get(state.id);
     if (player) return player;
-    const spawn = _lanGetSpawn(state.team, state.spawnSlot || 0);
+    const spawn = _lanGetStateSpawn(state);
     player = makePlayer(
         LAN.nextRemoteNumericId++,
         _lanTeamColor(state.team),
@@ -872,6 +886,7 @@ function _lanApplyRoundSpawn(players) {
     if (LAN.lastRoundKey === roundKey) return;
     LAN.lastRoundKey = roundKey;
     if (LAN.phase !== 'prep') return;
+    window.SECURITY_SetSpectateController?.(null);
 
     clearAllSmokes();
     clearAllFlashes();
@@ -883,7 +898,7 @@ function _lanApplyRoundSpawn(players) {
 
     const now = performance.now();
     for (const state of players) {
-        const spawn = _lanGetSpawn(state.team, state.spawnSlot || 0);
+        const spawn = _lanGetStateSpawn(state);
         if (state.id === LAN.selfId) {
             p1.spawn.x = spawn.x;
             p1.spawn.z = spawn.z;
@@ -1116,6 +1131,7 @@ function _lanHandleSnapshot(msg) {
 }
 
 function lanStartMatch(mapId, mode = 'team') {
+    window.SECURITY_SetSpectateController?.(null);
     clearTimeout(LAN.matchEndSummaryTimer);
     LAN.matchEndSummaryTimer = 0;
     LAN.lastMatchEndId = null;
@@ -1312,6 +1328,7 @@ function _lanMatchEnd(msg) {
     LAN.lastMatchEndId = msg.matchId || null;
     _lanSaveMatchResult(msg);
     _lanHideRoundReport(true);
+    window.SECURITY_SetSpectateController?.(null);
     if (typeof window.SECURITY_Exit === 'function') {
         window.SECURITY_Exit('比赛已结束');
     }
@@ -1333,6 +1350,13 @@ function _lanMatchEnd(msg) {
             : msg.winnerTeam === 'red' ? '#ff7568' : '#ffd24a';
     }
     if (_lanEl('lanEndScore')) _lanEl('lanEndScore').textContent = `${msg.blueScore} : ${msg.redScore}`;
+    if (_lanEl('lanEndOverlay')) {
+        _lanEl('lanEndOverlay').classList.remove('winner-blue', 'winner-red', 'draw');
+        _lanEl('lanEndOverlay').classList.add(
+            msg.winnerTeam === 'blue' ? 'winner-blue'
+                : msg.winnerTeam === 'red' ? 'winner-red' : 'draw'
+        );
+    }
     _lanRenderMatchSummary(msg);
     if (_lanEl('lanReturnRoomBtn')) {
         _lanEl('lanReturnRoomBtn').disabled = true;
@@ -1344,6 +1368,7 @@ function _lanMatchEnd(msg) {
 }
 
 function _lanHandleReturnedToLobby(msg) {
+    window.SECURITY_SetSpectateController?.(null);
     clearTimeout(LAN.matchEndSummaryTimer);
     LAN.matchEndSummaryTimer = 0;
     running = false;
@@ -1763,6 +1788,7 @@ function _lanEnsureSpectateTarget(notify = true) {
     if (teammates.length === 0) {
         LAN.spectateNetId = null;
         p1.vm.visible = false;
+        window.SECURITY_SetSpectateController?.(null);
         return null;
     }
     let target = teammates.find(player => player.netId === LAN.spectateNetId);
@@ -1786,19 +1812,24 @@ function LAN_cycleSpectateTarget() {
         return;
     }
     LAN.spectateNetId = next.netId;
+    window.SECURITY_SetSpectateController?.(next.netId);
     LAN.spectateWeaponKey = null;
     LAN.spectateSkinId = null;
     lanNotify(`观战目标：${next.name || '队友'}`, 1300);
 }
 
 function LAN_updateSpectatorCamera(dt, now) {
-    if (!LAN.active || p1.deadUntil !== Infinity) return;
+    if (!LAN.active || p1.deadUntil !== Infinity) {
+        window.SECURITY_SetSpectateController?.(null);
+        return;
+    }
     if (typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
         && window.DEATH_TRANSITION_isCameraLocked()) return;
     const target = _lanEnsureSpectateTarget();
     if (!target) return;
     const state = LAN.playerStates.get(target.netId);
     if (!state) return;
+    window.SECURITY_SetSpectateController?.(target.netId);
 
     const eyeY = target.pos.y + target.eyeH;
     p1.hp = Math.max(0, Number(state.hp) || 0);

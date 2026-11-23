@@ -1072,40 +1072,105 @@ body.security-camera-active #lanKillFeed {
 }
 
 #lanEndOverlay {
+    --summary-accent: #6db3ff;
     position: fixed;
     inset: 0;
     z-index: 69;
     display: none;
     align-items: center;
     justify-content: center;
-    padding: 34px;
-    overflow: auto;
+    padding: 0;
+    overflow: hidden;
+    isolation: isolate;
     background:
-        radial-gradient(circle at 50% 0%, rgba(65, 113, 150, 0.22), transparent 43%),
-        linear-gradient(145deg, rgba(10, 21, 32, 0.985), rgba(3, 8, 13, 0.998));
-    backdrop-filter: blur(8px);
+        radial-gradient(circle at 16% 18%, rgba(65, 145, 220, 0.28), transparent 34%),
+        radial-gradient(circle at 84% 20%, rgba(214, 68, 59, 0.2), transparent 34%),
+        radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--summary-accent) 18%, transparent), transparent 42%),
+        linear-gradient(145deg, #0b1b28, #050b12 58%, #0d151c);
     font-family: "Microsoft YaHei", Arial, sans-serif;
 }
 
+#lanEndOverlay.winner-red { --summary-accent: #ff7568; }
+#lanEndOverlay.draw { --summary-accent: #ffd24a; }
+
+#lanEndOverlay::before {
+    content: "";
+    position: absolute;
+    inset: -18%;
+    z-index: -2;
+    background:
+        repeating-linear-gradient(90deg, rgba(149, 196, 226, 0.045) 0 1px, transparent 1px 76px),
+        repeating-linear-gradient(0deg, rgba(149, 196, 226, 0.035) 0 1px, transparent 1px 76px);
+    transform: perspective(850px) rotateX(62deg) translateY(20%);
+    transform-origin: 50% 100%;
+    mask-image: linear-gradient(to bottom, transparent 8%, #000 36%, #000 78%, transparent);
+}
+
+#lanEndOverlay::after {
+    content: "";
+    position: absolute;
+    left: -12%;
+    right: -12%;
+    top: 47%;
+    z-index: -1;
+    height: 22vh;
+    background:
+        linear-gradient(90deg,
+            transparent,
+            color-mix(in srgb, var(--summary-accent) 18%, transparent) 28%,
+            transparent 52%,
+            rgba(255, 117, 104, 0.12) 76%,
+            transparent);
+    transform: skewY(-4deg);
+    filter: blur(22px);
+}
+
 .lan-end-card {
-    width: min(1120px, 96vw);
-    max-height: 92vh;
-    min-height: min(760px, 90vh);
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100vh;
+    max-height: 100vh;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
-    padding: 30px 34px 28px;
-    border: 1px solid rgba(140, 190, 225, 0.2);
-    border-radius: 20px;
-    background:
-        linear-gradient(180deg, rgba(20, 39, 56, 0.94), rgba(7, 17, 28, 0.98)),
-        rgba(7, 17, 28, 0.98);
-    box-shadow: 0 30px 100px rgba(0, 0, 0, 0.58);
+    padding: clamp(24px, 4vh, 52px) clamp(18px, 4vw, 68px) clamp(18px, 3vh, 36px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
     text-align: center;
     animation: lanSummaryIn 0.38s ease-out both;
+    overflow: hidden;
+}
+
+.lan-end-card::before {
+    content: "MATCH REPORT";
+    position: absolute;
+    left: 50%;
+    top: 48%;
+    z-index: -1;
+    color: rgba(197, 221, 238, 0.035);
+    font: 900 clamp(86px, 15vw, 250px)/0.8 Impact, "Arial Black", sans-serif;
+    letter-spacing: -4px;
+    white-space: nowrap;
+    transform: translate(-50%, -50%) skewX(-8deg);
+    pointer-events: none;
+}
+
+.lan-end-card::after {
+    content: "";
+    position: absolute;
+    left: 6vw;
+    right: 6vw;
+    top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--summary-accent), transparent);
+    box-shadow: 0 0 22px color-mix(in srgb, var(--summary-accent) 58%, transparent);
 }
 
 .lan-summary-kicker {
-    color: #6e8ba2;
+    color: color-mix(in srgb, var(--summary-accent) 72%, #c7d7e4);
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 5px;
@@ -1117,6 +1182,9 @@ body.security-camera-active #lanKillFeed {
     font-size: clamp(34px, 4.2vw, 54px);
     font-weight: 900;
     letter-spacing: 8px;
+    text-shadow:
+        0 0 24px color-mix(in srgb, var(--summary-accent) 36%, transparent),
+        0 4px 18px rgba(0, 0, 0, 0.7);
 }
 
 #lanEndScore {
@@ -1128,6 +1196,8 @@ body.security-camera-active #lanKillFeed {
 
 .lan-summary-list {
     flex: 1;
+    width: min(1420px, 96vw);
+    align-self: center;
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -1218,6 +1288,7 @@ body.security-camera-active #lanKillFeed {
     letter-spacing: 3px;
     cursor: pointer;
     transition: transform 0.16s ease, filter 0.16s ease, opacity 0.16s ease;
+    box-shadow: 0 0 24px color-mix(in srgb, var(--summary-accent) 22%, transparent);
 }
 
 #lanReturnRoomBtn:hover:not(:disabled) {
@@ -1255,13 +1326,15 @@ body.security-camera-active #lanKillFeed {
     .lan-outcome-title { font-size: 48px; letter-spacing: 12px; text-indent: 12px; }
     .lan-outcome-subtitle { margin-top: 18px; font-size: 13px; letter-spacing: 2px; }
 
-    #lanEndOverlay { padding: 10px; }
+    #lanEndOverlay { padding: 0; }
     .lan-end-card {
         width: 100%;
-        min-height: 94vh;
+        height: 100vh;
+        min-height: 100vh;
         padding: 20px 12px 16px;
-        border-radius: 14px;
+        border-radius: 0;
     }
+    .lan-end-card::before { font-size: 25vw; }
     #lanEndTitle { font-size: 30px; letter-spacing: 4px; }
     #lanEndScore { margin: 7px 0 13px; font-size: 28px; }
     .lan-summary-list { gap: 6px; padding-right: 2px; }

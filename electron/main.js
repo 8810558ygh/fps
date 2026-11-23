@@ -25,6 +25,7 @@ let shuttingDown = false;
 let playerDataDirectory = '';
 let profileRecord = null;
 let matchHistoryRecord = null;
+let settingsRecord = null;
 let profileWasCreated = false;
 
 const discoveredRooms = new Map();
@@ -74,8 +75,40 @@ function executableDataDirectory() {
   return path.join(path.resolve(__dirname, '..'), '双雄对决资料');
 }
 
+function restoreLegacyPlayerData(preferredDirectory) {
+  const preferredProfile = path.join(preferredDirectory, 'profile.json');
+  if (fs.existsSync(preferredProfile)) return preferredDirectory;
+
+  const candidates = [
+    path.join(os.tmpdir(), 'heroes-duel-data-preserve'),
+    path.join(path.dirname(path.dirname(preferredDirectory)), '双雄对决资料'),
+    path.join(app.getPath('userData'), '双雄对决资料'),
+  ];
+  const valid = candidates
+    .filter((directory, index) => candidates.indexOf(directory) === index)
+    .map(directory => ({
+      directory,
+      profile: path.join(directory, 'profile.json'),
+    }))
+    .filter(candidate => fs.existsSync(candidate.profile))
+    .sort((a, b) => fs.statSync(b.profile).mtimeMs - fs.statSync(a.profile).mtimeMs);
+  if (!valid.length) return preferredDirectory;
+
+  try {
+    fs.mkdirSync(preferredDirectory, { recursive: true });
+    fs.cpSync(valid[0].directory, preferredDirectory, {
+      recursive: true,
+      force: false,
+      errorOnExist: false,
+    });
+  } catch (error) {
+    console.warn('[profile] failed to restore legacy data:', error.message);
+  }
+  return preferredDirectory;
+}
+
 function initializePlayerData() {
-  const preferredDirectory = executableDataDirectory();
+  const preferredDirectory = restoreLegacyPlayerData(executableDataDirectory());
 
   try {
     fs.mkdirSync(preferredDirectory, { recursive: true });
@@ -86,6 +119,7 @@ function initializePlayerData() {
 
   const profilePath = path.join(playerDataDirectory, 'profile.json');
   const matchesPath = path.join(playerDataDirectory, 'matches.json');
+  const settingsPath = path.join(playerDataDirectory, 'settings.json');
   const readmePath = path.join(playerDataDirectory, '说明.txt');
   const now = new Date().toISOString();
 
@@ -121,6 +155,16 @@ function initializePlayerData() {
       : [],
   };
   writeJsonAtomic(matchesPath, matchHistoryRecord);
+
+  settingsRecord = readJsonFile(settingsPath, null);
+  if (!settingsRecord || typeof settingsRecord !== 'object' || Array.isArray(settingsRecord)) {
+    settingsRecord = {
+      schemaVersion: 1,
+      settings: null,
+      updatedAt: now,
+    };
+    writeJsonAtomic(settingsPath, settingsRecord);
+  }
 
   fs.writeFileSync(readmePath, [
     '《双雄对决》玩家资料文件夹',
@@ -171,6 +215,24 @@ function updatePlayerSkin(typeValue, skinValue) {
   profileRecord.updatedAt = new Date().toISOString();
   writeJsonAtomic(path.join(playerDataDirectory, 'profile.json'), profileRecord);
   return { ok: true, profile: playerProfilePayload(false) };
+}
+
+function updateSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, message: '设置数据无效' };
+  }
+  const serialized = JSON.stringify(value);
+  if (!serialized || Buffer.byteLength(serialized, 'utf8') > 1024 * 1024) {
+    return { ok: false, message: '设置数据过大' };
+  }
+  const parsed = JSON.parse(serialized);
+  settingsRecord = {
+    schemaVersion: 1,
+    settings: parsed,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonAtomic(path.join(playerDataDirectory, 'settings.json'), settingsRecord);
+  return { ok: true };
 }
 
 function appendMatchHistory(record) {
@@ -438,6 +500,12 @@ ipcMain.handle('lan:local-info', () => localEndpoint());
 ipcMain.handle('profile:get', () => playerProfilePayload(profileWasCreated));
 ipcMain.handle('profile:set-id', (_event, playerId) => updatePlayerId(playerId));
 ipcMain.handle('profile:set-skin', (_event, type, skinId) => updatePlayerSkin(type, skinId));
+ipcMain.handle('settings:get', () => settingsRecord || {
+  schemaVersion: 1,
+  settings: null,
+  updatedAt: null,
+});
+ipcMain.handle('settings:set', (_event, settings) => updateSettings(settings));
 ipcMain.handle('profile:matches', (_event, limit = 20) => {
   const count = Math.max(1, Math.min(100, Number(limit) || 20));
   return {

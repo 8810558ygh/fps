@@ -1,6 +1,6 @@
 {
   "name": "heroes-duel-lan",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "description": "双雄对决局域网团队战",
   "main": "electron/main.js",
@@ -52,6 +52,7 @@
       "artifactName": "双雄对决-${version}-便携版.${ext}"
     },
     "nsis": {
+      "include": "build/installer.nsh",
       "artifactName": "双雄对决-${version}-安装版.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

@@ -21,6 +21,45 @@ const SURVIVAL_PREP_MS = 15000;
 const SURVIVAL_MAPS = ['battlefield', 'desert', 'indoor_complex'];
 const SURVIVAL_PORTAL_RADIUS = 4.0;
 const SURVIVAL_REVIVE_HP = 30;
+
+const TEAM_MAP_SPAWNS = Object.freeze({
+  battlefield: {
+    blue: { x: -21, z: -21, yaw: -3 * Math.PI / 4 },
+    red: { x: 21, z: 21, yaw: Math.PI / 4 },
+  },
+  desert: {
+    blue: { x: -21, z: -21, yaw: -3 * Math.PI / 4 },
+    red: { x: 21, z: 21, yaw: Math.PI / 4 },
+  },
+  indoor_complex: {
+    blue: { x: -34, z: -25, yaw: -Math.PI / 2 },
+    red: { x: 34, z: 25, yaw: Math.PI / 2 },
+  },
+});
+
+const TEAM_SPAWN_OFFSETS = Object.freeze([
+  [0, 0],
+  [-2.0, 1.7],
+  [2.0, 1.7],
+  [-2.2, -1.7],
+  [2.2, -1.7],
+  [-4.0, 0],
+  [4.0, 0],
+  [-1.6, 3.4],
+  [1.6, 3.4],
+  [0, -3.6],
+]);
+
+function teamSpawn(room, team, slot) {
+  const map = TEAM_MAP_SPAWNS[room.mapId] || TEAM_MAP_SPAWNS.battlefield;
+  const base = map[team === 'red' ? 'red' : 'blue'];
+  const offset = TEAM_SPAWN_OFFSETS[Math.max(0, Number(slot) || 0) % TEAM_SPAWN_OFFSETS.length];
+  return {
+    x: base.x + offset[0],
+    z: base.z + offset[1],
+    yaw: base.yaw,
+  };
+}
 const SURVIVAL_REVIVE_RANGE = 2.5;
 const SURVIVAL_HEAL_MS = 1500;
 const SURVIVAL_HEAL_RANGE = 3.2;
@@ -893,11 +932,12 @@ function resetRound(room) {
     if (!client) continue;
     client.roundStats = createRoundStats();
     const slot = client.team === 'blue' ? blueSlot++ : redSlot++;
+    const spawn = teamSpawn(room, client.team, slot);
     room.states.set(id, {
-      x: 0,
+      x: spawn.x,
       y: 0,
-      z: 0,
-      yaw: 0,
+      z: spawn.z,
+      yaw: spawn.yaw,
       pitch: 0,
       height: 1.84,
       weapon: 'rifle',
@@ -906,6 +946,9 @@ function resetRound(room) {
       hp: 100,
       armor: 50,
       spawnSlot: slot,
+      spawnX: spawn.x,
+      spawnZ: spawn.z,
+      spawnYaw: spawn.yaw,
       positionReady: false,
     });
     client.ready = !!client.isAI;
@@ -1195,6 +1238,9 @@ function roomTick(room) {
       maxHp: state.maxHp || 100,
       armor: state.armor,
       spawnSlot: state.spawnSlot,
+      spawnX: state.spawnX,
+      spawnZ: state.spawnZ,
+      spawnYaw: state.spawnYaw,
       positionReady: state.positionReady !== false,
       kills: client.matchKills || 0,
       deaths: client.matchDeaths || 0,

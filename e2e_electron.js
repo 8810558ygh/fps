@@ -1239,6 +1239,44 @@ async function main() {
   }
   const hostTargetId = await host.evaluate('LAN.selfId');
   await sleep(120);
+  const readSpawnSides = client => client.evaluate(`(() => {
+    const rows = [...LAN.playerStates.values()].map(state => {
+      const model = state.id === LAN.selfId ? p1 : LAN.models.get(state.id);
+      return {
+        id: state.id,
+        team: state.team,
+        x: model?.pos?.x ?? NaN,
+        z: model?.pos?.z ?? NaN,
+        expectedX: state.spawnX,
+        expectedZ: state.spawnZ,
+        spawnSlot: state.spawnSlot
+      };
+    });
+    return {
+      rows,
+      teamsSeparated: rows.every(row => row.team === 'blue'
+        ? row.x < 0 && row.z < 0
+        : row.x > 0 && row.z > 0),
+      serverSpawnMatchesTeam: rows.every(row =>
+        Number.isFinite(row.expectedX)
+        && Number.isFinite(row.expectedZ)
+        && (row.team === 'blue'
+          ? row.expectedX < 0 && row.expectedZ < 0
+          : row.expectedX > 0 && row.expectedZ > 0)
+      )
+    };
+  })()`);
+  const spawnSideInvariant = await Promise.all([
+    readSpawnSides(host),
+    readSpawnSides(joiner),
+  ]);
+  if (spawnSideInvariant.some(result =>
+    result.rows.length !== 2
+    || !result.teamsSeparated
+    || !result.serverSpawnMatchesTeam
+  )) {
+    throw new Error(`LAN team spawn sides are invalid: ${JSON.stringify(spawnSideInvariant)}`);
+  }
   const joinerVisionState = await joiner.evaluate(`(() => {
     LAN_VISION.paused = true;
     LANNET.send({ type: 'visionUpdate', targets: [${JSON.stringify(hostTargetId)}] });
@@ -1540,11 +1578,12 @@ async function main() {
       || !lanKillFeedbackTest.localResult.hasHeadshotRow
       || !lanKillFeedbackTest.localResult.confirmVisible
       || !lanKillFeedbackTest.localResult.confirmWeaponSvg
-      || lanKillFeedbackTest.localResult.confirmPips < 1
+      || lanKillFeedbackTest.localResult.confirmPips !== 5
       || lanKillFeedbackTest.localResult.soundCalls.length !== 5
       || !lanKillFeedbackTest.localResult.soundCalls[0].headshot
       || lanKillFeedbackTest.localResult.soundCalls[0].streak !== 1
       || lanKillFeedbackTest.localResult.soundCalls[1].streak !== 2
+      || lanKillFeedbackTest.localResult.soundCalls[4].streak !== 5
       || lanKillFeedbackTest.localResult.feedRight > lanKillFeedbackTest.localResult.viewportWidth - 12
       || lanKillFeedbackTest.remoteResult.rows !== 1
       || lanKillFeedbackTest.remoteResult.soundCount !== 5
@@ -2499,6 +2538,9 @@ async function main() {
     host.evaluate(`(() => {
       const overlay = document.getElementById('lanEndOverlay');
       const rect = overlay.getBoundingClientRect();
+      const card = overlay.querySelector('.lan-end-card');
+      const cardRect = card.getBoundingClientRect();
+      const backgroundImage = getComputedStyle(overlay).backgroundImage;
       const rows = [...document.querySelectorAll('#lanSummaryList .lan-summary-row')].map(row => ({
         team: row.classList.contains('red') ? 'red' : 'blue',
         name: row.querySelector('.lan-summary-name')?.textContent || '',
@@ -2512,6 +2554,17 @@ async function main() {
         score: document.getElementById('lanEndScore').textContent,
         rows,
         fullscreen: rect.width >= innerWidth - 2 && rect.height >= innerHeight - 2,
+        cardFullscreen: cardRect.width >= innerWidth * 0.98
+          && cardRect.height >= innerHeight * 0.98,
+        cardRect: {
+          width: cardRect.width,
+          height: cardRect.height,
+          viewportWidth: innerWidth,
+          viewportHeight: innerHeight
+        },
+        cardBorderless: getComputedStyle(card).borderTopWidth === '0px',
+        layeredBackground: backgroundImage.includes('radial-gradient')
+          && backgroundImage.includes('linear-gradient'),
         outcomeHidden: document.getElementById('lanOutcomeOverlay').style.display === 'none'
       };
     })()`),
@@ -2531,7 +2584,9 @@ async function main() {
       || (previous.kills === row.kills && previous.deaths <= row.deaths);
   });
   const expectedWinnerText = hostTeam === 'blue' ? '蓝队获胜' : '红队获胜';
-  if (!summaryUi[0].fullscreen || !summaryUi[0].outcomeHidden
+  if (!summaryUi[0].fullscreen || !summaryUi[0].cardFullscreen
+      || !summaryUi[0].cardBorderless || !summaryUi[0].layeredBackground
+      || !summaryUi[0].outcomeHidden
       || summaryUi[0].title !== expectedWinnerText
       || summaryUi[0].score !== '10 : 4'
       || summaryUi[0].rows.length !== statsPlayers.length
@@ -2685,6 +2740,19 @@ async function main() {
       'joiner sees camera controller'
     ),
   ]);
+  const securityHostTeam = await host.evaluate('p1.team');
+  await joiner.evaluate(`
+    window._e2eOriginalSpectatorTeam = p1.team;
+    window._e2eSavedLanSyncSelf = _lanSyncSelf;
+    _lanSyncSelf = () => {};
+    p1.team = ${JSON.stringify(securityHostTeam)};
+    p1.deadUntil = Infinity;
+    p1.baseVisible = false;
+    LAN.spectateNetId = ${JSON.stringify(hostSelfId)};
+    SECURITY_SetSpectateController(${JSON.stringify(hostSelfId)});
+    true;
+  `);
+  await waitForPageExpression(joiner, 'SECURITY_IsActive()', 5000, 'joiner follows camera controller');
   const lanSecurityEnter = await Promise.all([
     host.evaluate(`({
       active: SECURITY_IsActive(),
@@ -2694,7 +2762,9 @@ async function main() {
     })`),
     joiner.evaluate(`({
       controllerId: SECURITY_GetState().controllerId,
-      powered: SECURITY_GetState().powered
+      powered: SECURITY_GetState().powered,
+      active: SECURITY_IsActive(),
+      hud: document.body.classList.contains('security-camera-active')
     })`),
   ]);
   await host.evaluate('SECURITY_HandleMouseDown({ button: 0 }); true');
@@ -2713,7 +2783,21 @@ async function main() {
     cameraIndex: await host.evaluate('SECURITY_GetState().cameraIndex'),
     yawAtJoiner: await joiner.evaluate('SECURITY_GetState().yaw'),
     pitchAtJoiner: await joiner.evaluate('SECURITY_GetState().pitch'),
+    followedCameraZ: await joiner.evaluate('SECURITY_GetRenderCamera()?.position.z ?? null'),
+    followedCameraActive: await joiner.evaluate('SECURITY_IsActive()'),
   };
+  await joiner.evaluate(`
+    SECURITY_SetSpectateController(null);
+    LAN.spectateNetId = null;
+    p1.team = window._e2eOriginalSpectatorTeam;
+    delete window._e2eOriginalSpectatorTeam;
+    p1.deadUntil = 0;
+    p1.baseVisible = true;
+    _lanSyncSelf = window._e2eSavedLanSyncSelf;
+    delete window._e2eSavedLanSyncSelf;
+    true;
+  `);
+  await waitForPageExpression(joiner, '!SECURITY_IsActive()', 3000, 'joiner camera follow release');
   const securityCameraVision = await host.evaluate(`(() => {
     const entry = Array.from(LAN.models.entries()).find(([id]) =>
       LAN.playerStates.get(id)?.team !== p1.team
@@ -2761,19 +2845,49 @@ async function main() {
     code: 'KeyF', repeat: false, preventDefault() {}
   }); true`);
   await waitForPageExpression(host, 'SECURITY_IsActive()', 5000, 'host camera re-enter');
+  await joiner.evaluate(`
+    window._e2eOriginalSpectatorTeam = p1.team;
+    window._e2eSavedLanSyncSelf = _lanSyncSelf;
+    _lanSyncSelf = () => {};
+    p1.team = ${JSON.stringify(securityHostTeam)};
+    p1.deadUntil = Infinity;
+    p1.baseVisible = false;
+    LAN.spectateNetId = ${JSON.stringify(hostSelfId)};
+    SECURITY_SetSpectateController(${JSON.stringify(hostSelfId)});
+    true;
+  `);
+  await waitForPageExpression(joiner, 'SECURITY_IsActive()', 5000, 'joiner camera follow re-enter');
   await host.evaluate(`SECURITY_HandleKeyDown({
     code: 'KeyF', repeat: false, preventDefault() {}
   }); true`);
   await Promise.all([
     waitForPageExpression(host, '!SECURITY_IsActive()', 5000, 'host F camera exit'),
     waitForPageExpression(joiner, 'SECURITY_GetState().controllerId === null', 5000, 'joiner camera release'),
+    waitForPageExpression(joiner, '!SECURITY_IsActive()', 5000, 'joiner followed camera exit'),
   ]);
+  const spectatorCameraFollow = {
+    activeWhileControlled: lanSecurityCamera.followedCameraActive,
+    followedCameraZ: lanSecurityCamera.followedCameraZ,
+    releasedAfterExit: !(await joiner.evaluate('SECURITY_IsActive()')),
+  };
+  await joiner.evaluate(`
+    SECURITY_SetSpectateController(null);
+    LAN.spectateNetId = null;
+    p1.team = window._e2eOriginalSpectatorTeam;
+    delete window._e2eOriginalSpectatorTeam;
+    p1.deadUntil = 0;
+    p1.baseVisible = true;
+    _lanSyncSelf = window._e2eSavedLanSyncSelf;
+    delete window._e2eSavedLanSyncSelf;
+    true;
+  `);
   const lanSecurityTest = {
     enter: lanSecurityEnter,
     cameraIndex: lanSecurityCamera.cameraIndex,
     yawAtJoiner: lanSecurityCamera.yawAtJoiner,
     pitchAtJoiner: lanSecurityCamera.pitchAtJoiner,
     forcedExitByPower,
+    spectatorCameraFollow,
     exitedWithF: !(await host.evaluate('SECURITY_IsActive()')),
     powerRestored: await joiner.evaluate('SECURITY_GetState().powered'),
   };
@@ -2782,9 +2896,14 @@ async function main() {
       || lanSecurityTest.enter[0].weaponVisible
       || lanSecurityTest.enter[1].controllerId !== hostSelfId
       || !lanSecurityTest.enter[1].powered
+      || !lanSecurityTest.enter[1].active
+      || !lanSecurityTest.enter[1].hud
       || lanSecurityTest.cameraIndex !== 1
       || Math.abs(lanSecurityTest.yawAtJoiner - 2.72) >= 0.05
       || Math.abs(lanSecurityTest.pitchAtJoiner - 0.23) >= 0.05
+      || !lanSecurityTest.spectatorCameraFollow.activeWhileControlled
+      || Math.abs(lanSecurityTest.spectatorCameraFollow.followedCameraZ + 12) >= 0.02
+      || !lanSecurityTest.spectatorCameraFollow.releasedAfterExit
       || !securityCameraVision.ok
       || lanSecurityTest.forcedExitByPower.active
       || lanSecurityTest.forcedExitByPower.controllerId !== null
@@ -2913,7 +3032,6 @@ async function main() {
       p1.mesh.updateMatrixWorld(true);
       p1.yaw = 0;
       p1.pitch = 0;
-      p1.lastShotTime = performance.now();
       p1.deadUntil = 0;
       p1.baseVisible = true;
       const packets = [];
@@ -2929,11 +3047,7 @@ async function main() {
       let prepMoved = false;
       let prepNoAimOrTarget = false;
       let prepNoShot = false;
-      let perceptionMemory = false;
-      let tacticalRoute = false;
-      let tacticalRoutePath = false;
-      let roleWeaponStable = false;
-      let hostShotHeard = false;
+      let omniscientTracking = false;
       try {
         const now = performance.now();
         LAN.phase = 'prep';
@@ -2966,14 +3080,6 @@ async function main() {
         const unit = LAN_AI.units.get(aiId);
         statePacket = packets.some(packet => packet.type === 'lanAIStates');
         if (!unit) return { ok: false, reason: 'AI unit missing', statePacket };
-        tacticalRoute = Array.isArray(unit.route) && unit.route.length >= 3;
-        tacticalRoutePath = tacticalRoute
-          && (LAN_AI_NAV.findPath(unit.player.pos, unit.route[0]) || []).length > 0;
-        roleWeaponStable = unit.role === 'entry'
-          && unit.player.weaponKey === 'rifle';
-        const hostState = _lanAICombatantsFor(unit)
-          .find(candidate => candidate.id === LAN.selfId)?.state;
-        hostShotHeard = Number(hostState?.shotAgeMs) <= 120;
 
         const savedVisibilityCheck = _lanAICanSee;
         try {
@@ -2981,19 +3087,16 @@ async function main() {
           unit.memory.clear();
           unit.lastPerceptionAt = 0;
           unit.targetId = null;
-          const visibleContact = _lanAISelectTarget(unit, now + 100);
-          const knownX = visibleContact?.lastKnownPos?.x;
-          const knownZ = visibleContact?.lastKnownPos?.z;
-          p1.lastShotTime = 0;
-          p1.pos.set(14, 0, 14);
+          _lanAISelectTarget(unit, now + 100);
+          p1.pos.set(8, 0, 8);
           p1.mesh.position.copy(p1.pos);
           _lanAICanSee = () => false;
           unit.lastPerceptionAt = 0;
           const memoryContact = _lanAISelectTarget(unit, now + 220);
-          perceptionMemory = !!memoryContact
-            && !memoryContact.visible
-            && Math.abs(memoryContact.lastKnownPos?.x - knownX) < 0.05
-            && Math.abs(memoryContact.lastKnownPos?.z - knownZ) < 0.05;
+          omniscientTracking = !!memoryContact
+            && memoryContact.visible
+            && Math.abs(memoryContact.lastKnownPos?.x - 8) < 0.05
+            && Math.abs(memoryContact.lastKnownPos?.z - 8) < 0.05;
         } finally {
           _lanAICanSee = savedVisibilityCheck;
           p1.pos.set(0, 0, 0);
@@ -3050,11 +3153,7 @@ async function main() {
         prepMoved,
         prepNoAimOrTarget,
         prepNoShot,
-        perceptionMemory,
-        tacticalRoute,
-        tacticalRoutePath,
-        roleWeaponStable,
-        hostShotHeard,
+        omniscientTracking,
         shotWeapon: shotPacket?.weapon || null,
         hitCount: shotPacket?.hits?.length || 0
       };
@@ -3065,11 +3164,7 @@ async function main() {
       || !aiBehaviorTest.prepMoved
       || !aiBehaviorTest.prepNoAimOrTarget
       || !aiBehaviorTest.prepNoShot
-      || !aiBehaviorTest.perceptionMemory
-      || !aiBehaviorTest.tacticalRoute
-      || !aiBehaviorTest.tacticalRoutePath
-      || !aiBehaviorTest.roleWeaponStable
-      || !aiBehaviorTest.hostShotHeard
+      || !aiBehaviorTest.omniscientTracking
       || aiBehaviorTest.hitCount < 1) {
     throw new Error(`LAN AI behavior test failed: ${JSON.stringify(aiBehaviorTest)}`);
   }
@@ -3092,7 +3187,18 @@ async function main() {
     dataPath: document.getElementById('profileDataPath').textContent,
     recentRows: document.querySelectorAll('#profileMatchList .profile-match-row').length
   })`);
+  await host.evaluate('SETTINGS.sensitivity.mouse = 37; SETTINGS_Save(); true');
+  const settingsFile = path.join(dataDirectories.get('host'), 'settings.json');
+  const storedSettings = await waitFor(() => {
+    if (!fs.existsSync(settingsFile)) return null;
+    const record = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    return record?.settings?.sensitivity?.mouse === 37 ? record : null;
+  }, 5000, 'settings file persistence');
   await host.evaluate('SETTINGS_Close(); true');
+  const settingsPersistence = {
+    fileSettings: storedSettings.settings,
+    directory: dataDirectories.get('host'),
+  };
 
   await Promise.all([
     host.evaluate('running = false; gameState = "idle"; true'),
@@ -4191,6 +4297,7 @@ async function main() {
     lanLoadingUi,
     lobbyLayout,
     prepTimerText,
+    spawnSideInvariant,
     minimapSharedVision,
     hostMinimapState,
     prepMoved,
@@ -4212,6 +4319,7 @@ async function main() {
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),
     profileUi,
+    settingsPersistence,
     aiScoreboardUi,
     aiUsesHdWeapon,
     aiCharacterPartCount,

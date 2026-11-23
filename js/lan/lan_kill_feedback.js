@@ -178,7 +178,7 @@
         confirmWeaponEl.innerHTML = _icon(String(data.weapon || 'default'));
 
         confirmPipsEl.replaceChildren();
-        for (let i = 1; i < streakCount; i++) {
+        for (let i = 0; i < streakCount; i++) {
             confirmPipsEl.appendChild(document.createElement('i'));
         }
 

@@ -302,7 +302,7 @@ function sKillConfirm(options = {}) {
     const streak = Math.max(1, Math.min(5, Number(options.streak) || 1));
     const headshot = !!options.headshot;
     const melee = ['knife', 'katana', 'melee'].includes(String(options.weapon || ''));
-    const shift = Math.pow(2, (streak - 1) / 18);
+    const shift = streak >= 5 ? 1 : Math.pow(2, (streak - 1) / 18);
 
     const click = ac.createBufferSource();
     click.buffer = noiseBuf;
@@ -330,11 +330,13 @@ function sKillConfirm(options = {}) {
         return;
     }
 
-    const notes = streak === 1
-        ? [920, 1380]
-        : streak === 2
-            ? [920, 1380, 1840]
-            : [980, 1470, 1960, 2450];
+    const notes = streak >= 5
+        ? [523.25, 587.33, 659.25, 698.46]
+        : streak === 1
+            ? [920, 1380]
+            : streak === 2
+                ? [920, 1380, 1840]
+                : [980, 1470, 1960, 2450];
 
     notes.forEach((frequency, index) => {
         const noteStart = start + 0.038 + index * 0.043;
@@ -346,11 +348,11 @@ function sKillConfirm(options = {}) {
             index === 0 ? 0.085 : 0.062,
             index === 0 ? 'sine' : 'triangle',
             frequency * shift,
-            frequency * shift * 1.02
+            frequency * shift * (streak >= 5 ? 1 : 1.02)
         );
     });
 
-    if (headshot) {
+    if (headshot && streak < 5) {
         _killConfirmTone(
             ac,
             dst,

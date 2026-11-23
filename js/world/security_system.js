@@ -43,6 +43,7 @@
         mapProps: null,
         exitReason: '',
         exitRequestedAt: 0,
+        spectateControllerId: null,
     };
 
     const camera = new THREE.PerspectiveCamera(
@@ -61,6 +62,7 @@
     let promptTextEl = null;
     let promptBarEl = null;
     let promptFillEl = null;
+    let cameraHintEl = null;
     const visionFrustum = new THREE.Frustum();
     const visionProjection = new THREE.Matrix4();
     const visionRaycaster = new THREE.Raycaster();
@@ -141,6 +143,12 @@
             && STATE.controllerId === _localControllerId();
     }
 
+    function _isObservedController() {
+        return !!STATE.powered
+            && !!STATE.spectateControllerId
+            && STATE.controllerId === STATE.spectateControllerId;
+    }
+
     function _clearPlayerCombatInput() {
         if (typeof keys !== 'undefined') {
             for (const key in keys) keys[key] = false;
@@ -184,6 +192,8 @@
         document.body.appendChild(hud);
         titleEl = document.getElementById('securityCameraTitle');
         cameraCountEl = document.getElementById('securityCameraCount');
+        cameraHintEl = hud.querySelector('.sec-cam-bottom span');
+        if (cameraHintEl) cameraHintEl.dataset.defaultText = cameraHintEl.textContent;
 
         promptEl = document.createElement('div');
         promptEl.id = 'securityInteractPrompt';
@@ -238,6 +248,7 @@
 
     function _activateLocalView() {
         if (STATE.active) return;
+        const following = _isObservedController();
         STATE.active = true;
         STATE.exitReason = '';
         STATE.cameraIndex = _cameraIndex(STATE.cameraIndex);
@@ -248,11 +259,21 @@
         STATE.lastLookSentAt = 0;
         STATE.exitRequestedAt = 0;
         _clearPlayerCombatInput();
-        if (typeof window.closeWeaponPanel === 'function') window.closeWeaponPanel(false);
+        if (!following && typeof window.closeWeaponPanel === 'function') {
+            window.closeWeaponPanel(false);
+        }
         document.body.classList.add('security-camera-active');
-        if (document.pointerLockElement !== renderer.domElement
+        if (!following
+            && document.pointerLockElement !== renderer.domElement
             && typeof requestGamePointerLock === 'function') {
             requestGamePointerLock();
+        }
+        if (cameraHintEl) {
+            if (following) {
+                cameraHintEl.textContent = '正在跟随队友监控视角 · 左键切换观战队友';
+            } else if (cameraHintEl.dataset.defaultText) {
+                cameraHintEl.textContent = cameraHintEl.dataset.defaultText;
+            }
         }
     }
 
@@ -268,9 +289,12 @@
         _clearPlayerCombatInput();
         document.body.classList.remove('security-camera-active');
         _setPrompt('');
-        if (sendExit && _isLanTeam() && window.LANNET?.send) {
+        if (cameraHintEl?.dataset.defaultText) {
+            cameraHintEl.textContent = cameraHintEl.dataset.defaultText;
+        }
+        if (sendExit && !_isObservedController() && _isLanTeam() && window.LANNET?.send) {
             window.LANNET.send({ type: 'securityExit' });
-        } else if (sendExit && _isPeerOnline()) {
+        } else if (sendExit && !_isObservedController() && _isPeerOnline()) {
             if (_isPeerHost()) {
                 if (STATE.controllerId === PEER_HOST_CONTROLLER) {
                     STATE.controllerId = null;
@@ -293,6 +317,8 @@
 
         STATE.powered = powered;
         STATE.controllerId = controllerId;
+        const following = powered && !!STATE.spectateControllerId
+            && controllerId === STATE.spectateControllerId;
         if (controllerId !== _localControllerId()) STATE.exitRequestedAt = 0;
         STATE.cameraIndex = cameraIndex;
         if (!STATE.active || !_isSelfController() || cameraChanged || powerChanged) {
@@ -306,7 +332,9 @@
         }
         _setPowerVisuals(powered);
 
-        if (STATE.active && (!powered || STATE.controllerId !== _localControllerId())) {
+        if (STATE.active
+            && (!powered
+                || (STATE.controllerId !== _localControllerId() && !following))) {
             const reason = !powered
                 ? '配电室已切断监控供电'
                 : '监控操作已结束';
@@ -314,15 +342,15 @@
             _toast(reason, 2400);
         } else if (!STATE.active
             && powered
-            && STATE.controllerId === _localControllerId()
+            && (STATE.controllerId === _localControllerId() || following)
             && STATE.exitRequestedAt <= 0) {
             _activateLocalView();
         }
 
-        if (powerChanged && STATE.controllerId !== _localControllerId()) {
+        if (powerChanged && STATE.controllerId !== _localControllerId() && !following) {
             _toast(powered ? '监控供电已恢复' : '全区域监控供电已切断', 2200);
         } else if (controllerChanged && STATE.controllerId && STATE.controllerId !== _localControllerId()
-            && powered && _systemAvailable()) {
+            && !following && powered && _systemAvailable()) {
             _toast('监控终端已被队友占用', 1800);
         }
     }
@@ -432,6 +460,7 @@
 
     function _handleKeyDown(event) {
         if (STATE.active) {
+            if (_isObservedController()) return true;
             if (event.code === 'KeyF' && !event.repeat) {
                 _deactivateLocalView('', true);
             }
@@ -460,6 +489,7 @@
 
     function _handleMouseDown(event) {
         if (!STATE.active) return false;
+        if (_isObservedController()) return false;
         if (event.button === 0) _cycleCamera(1);
         return true;
     }
@@ -473,7 +503,9 @@
     }
 
     function _handleMouseMove(event) {
-        if (!STATE.active || document.pointerLockElement !== renderer.domElement) return false;
+        if (!STATE.active) return false;
+        if (_isObservedController()) return true;
+        if (document.pointerLockElement !== renderer.domElement) return false;
         if (!_isSelfController()) return true;
         const settings = window.SETTINGS_RT || {};
         const controls = window.SETTINGS && window.SETTINGS.sensitivity
@@ -659,7 +691,8 @@
     }
 
     function _getMinimapCameraInfo() {
-        if (!STATE.active || !STATE.powered || !_isSelfController()) return null;
+        if (!STATE.active || !STATE.powered
+            || (!_isSelfController() && !_isObservedController())) return null;
         const def = CAMERAS[STATE.cameraIndex] || CAMERAS[0];
         return {
             cameraIndex: STATE.cameraIndex,
@@ -679,14 +712,17 @@
         if (STATE.active) {
             const dead = typeof p1 !== 'undefined' && p1
                 && (p1.deadUntil === Infinity || now < (p1.deadUntil || 0));
-            if (!running || isOver() || !_isIndoorMap() || dead
+            const following = _isObservedController();
+            if (!running || isOver() || !_isIndoorMap() || (dead && !following)
                 || (_isLanTeam() && window.LAN.phase !== 'prep' && window.LAN.phase !== 'round')) {
                 _deactivateLocalView(dead ? '你已阵亡，监控连接已断开' : '监控连接已结束', true);
-            } else if (!_isSelfController()) {
+            } else if (!_isSelfController() && !following) {
                 _deactivateLocalView('监控操作已结束', false);
             } else {
-                _clearPlayerCombatInput();
-                _sendLookIfNeeded(now);
+                if (_isSelfController()) {
+                    _clearPlayerCombatInput();
+                    _sendLookIfNeeded(now);
+                }
                 _updateCameraView();
             }
         }
@@ -987,6 +1023,26 @@
         _applyState(state);
     }
 
+    function _setSpectateController(controllerId) {
+        const next = controllerId || null;
+        if (next === STATE.spectateControllerId) return;
+        const wasFollowing = STATE.active && _isObservedController();
+        STATE.spectateControllerId = next;
+        const canFollow = !!next
+            && STATE.powered
+            && STATE.controllerId === next
+            && _isIndoorMap()
+            && running
+            && !isOver();
+        if (canFollow && !STATE.active) {
+            _activateLocalView();
+        } else if (wasFollowing && !canFollow && STATE.active) {
+            _deactivateLocalView('', false);
+        } else if (canFollow && STATE.active) {
+            _updateCameraView();
+        }
+    }
+
     function _resetForRound() {
         if (!_isPeerOnline()) return;
         STATE.powered = true;
@@ -1023,6 +1079,7 @@
     window.SECURITY_HandleMouseMove = _handleMouseMove;
     window.SECURITY_HandleLANMessage = _handleLanMessage;
     window.SECURITY_HandlePeerMessage = _handlePeerMessage;
+    window.SECURITY_SetSpectateController = _setSpectateController;
     window.SECURITY_ApplyState = _applyState;
     window.SECURITY_ApplyPeerState = _applyPeerState;
     window.SECURITY_GetPeerState = _peerState;
