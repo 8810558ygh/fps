@@ -157,7 +157,7 @@ body:not(.in-game) #lanKillConfirm {
 .lan-kill-row {
     min-height: 40px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr);
     align-items: center;
     gap: 8px;
     padding: 5px 12px;
@@ -229,9 +229,13 @@ body:not(.in-game) #lanKillConfirm {
 .lan-kill-weapon::after { right: -2px; }
 
 .lan-kill-weapon svg {
-    width: 56px;
-    height: 22px;
-    fill: currentColor;
+    width: 72px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
     filter: drop-shadow(0 0 5px rgba(158, 224, 255, 0.26));
 }
 
@@ -318,9 +322,13 @@ body:not(.in-game) #lanKillConfirm {
 }
 
 .lan-kill-confirm-weapon svg {
-    width: 68px;
-    height: 27px;
-    fill: currentColor;
+    width: 80px;
+    height: 30px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
     filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.5));
 }
 
@@ -371,12 +379,12 @@ body.security-camera-active #lanKillFeed {
 
     .lan-kill-row {
         min-height: 34px;
-        grid-template-columns: minmax(0, 1fr) 58px minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) 68px minmax(0, 1fr);
         padding: 4px 9px;
     }
 
     .lan-kill-name { font-size: 11px; }
-    .lan-kill-weapon svg { width: 46px; height: 18px; }
+    .lan-kill-weapon svg { width: 58px; height: 20px; }
 
     #lanKillConfirm {
         bottom: 14vh;

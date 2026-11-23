@@ -218,6 +218,7 @@ function updatePlayer(p, dt, now) {
     const recoilYaw   = p.recoil ? p.recoil.offsetYaw   : 0;
     p.cam.rotation.y = p.yaw   + recoilYaw;
     p.cam.rotation.x = p.pitch + recoilPitch;
+    p.cam.rotation.z = 0;
 
     p.mesh.position.copy(p.pos);
     p.mesh.rotation.y = p.yaw;

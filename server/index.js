@@ -906,6 +906,7 @@ function resetRound(room) {
       hp: 100,
       armor: 50,
       spawnSlot: slot,
+      positionReady: false,
     });
     client.ready = !!client.isAI;
   }
@@ -1194,6 +1195,7 @@ function roomTick(room) {
       maxHp: state.maxHp || 100,
       armor: state.armor,
       spawnSlot: state.spawnSlot,
+      positionReady: state.positionReady !== false,
       kills: client.matchKills || 0,
       deaths: client.matchDeaths || 0,
       damage: client.matchDamage || 0,
@@ -2107,6 +2109,7 @@ wss.on('connection', ws => {
         state.x = x;
         state.y = y;
         state.z = z;
+        state.positionReady = true;
         state.yaw = Number(item.yaw) || 0;
         state.pitch = Number(item.pitch) || 0;
         state.height = Math.max(0.8, Math.min(2.2, Number(item.height) || 1.84));
@@ -2176,6 +2179,7 @@ wss.on('connection', ws => {
         if (horizontalSpeed > 20 || verticalSpeed > 45) return;
       }
       state.x = x; state.y = y; state.z = z;
+      state.positionReady = true;
       state.yaw = Number(msg.yaw) || 0;
       state.pitch = Number(msg.pitch) || 0;
       state.height = Math.max(0.8, Math.min(2.2, Number(msg.height) || 1.84));

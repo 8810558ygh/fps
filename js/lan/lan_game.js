@@ -987,21 +987,28 @@ function _lanSyncRemote(state) {
         ? performance.now() + state.stunRemain
         : 0;
     const now = performance.now();
-    if (player._netLastPacketAt && !player._netVelocity) {
-        player._netVelocity = new THREE.Vector3();
+    if (state.positionReady !== false) {
+        if (player._netLastPacketAt && !player._netVelocity) {
+            player._netVelocity = new THREE.Vector3();
+        }
+        if (player._netLastPacketAt && player._netVelocity) {
+            const elapsed = Math.max(0.016, Math.min(0.2, (now - player._netLastPacketAt) / 1000));
+            player._netVelocity.set(
+                (state.x - player._netTargetPos.x) / elapsed,
+                (state.y - player._netTargetPos.y) / elapsed,
+                (state.z - player._netTargetPos.z) / elapsed
+            );
+        }
+        player._netLastPacketAt = now;
+        player._netTargetPos.set(state.x, state.y, state.z);
+        player._netTargetYaw = state.yaw;
+        player._netTargetPitch = Number(state.pitch) || 0;
+    } else {
+        player._netLastPacketAt = 0;
+        player._netTargetPos.copy(player.pos);
+        player._netTargetYaw = player.yaw;
+        player._netTargetPitch = 0;
     }
-    if (player._netLastPacketAt && player._netVelocity) {
-        const elapsed = Math.max(0.016, Math.min(0.2, (now - player._netLastPacketAt) / 1000));
-        player._netVelocity.set(
-            (state.x - player._netTargetPos.x) / elapsed,
-            (state.y - player._netTargetPos.y) / elapsed,
-            (state.z - player._netTargetPos.z) / elapsed
-        );
-    }
-    player._netLastPacketAt = now;
-    player._netTargetPos.set(state.x, state.y, state.z);
-    player._netTargetYaw = state.yaw;
-    player._netTargetPitch = Number(state.pitch) || 0;
     player._netTargetHeight = state.height;
     player.aiming = state.weapon !== 'knife';
     const connected = state.connected !== false;

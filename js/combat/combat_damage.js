@@ -83,14 +83,14 @@ function damage(victim, dmg, from, hitMeta = null) {
             }
             return;
         }
-        kill(victim, from, now);
+        kill(victim, from, now, hitMeta);
     }
 }
 
 // ============================================================
 // kill
 // ============================================================
-function kill(victim, from, now) {
+function kill(victim, from, now, hitMeta = null) {
     const isSuicide = (from === victim);
 
     const scoringPlayer = isSuicide ? other(victim) : from;

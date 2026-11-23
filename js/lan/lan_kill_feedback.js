@@ -3,17 +3,49 @@
     'use strict';
 
     const ICONS = Object.freeze({
-        rifle: '<path d="M3 12h8l4-4h15l2 3h11v5H31l-3 3h-7l-2-3H3z"/><path d="M23 17h7l-2 7h-5zM45 8h10v3H45z"/>',
-        sniper: '<path d="M3 13h16l3-3h17l2 2h11v4H39l-2 3h-6l-2-3H3z"/><path d="M23 6h13v4H23zM28 10h3v9h-3zM26 18h8l-2 5h-4z"/>',
-        shotgun: '<path d="M3 11h14l3-3h19l2 3h9v5H39l-3 3h-7l-2-3H3z"/><path d="M18 16h7l3 7h-6zM42 8h9v3h-9z"/>',
-        odin: '<path d="M3 10h10l4-3h18l3 3h12v7H36l-3 3h-9l-2-3H12l-3 4H3z"/><path d="M25 20h12l3 5H27zM16 17h5v8h-5z"/>',
-        knife: '<path d="M8 18h15l4-4h20l-4 5H27l-8 7H8z"/><path d="M47 12h10l9 3-9 2H47z"/>',
-        melee: '<path d="M8 18h15l4-4h20l-4 5H27l-8 7H8z"/><path d="M47 12h10l9 3-9 2H47z"/>',
-        barrel: '<path d="M34 2l5 9 9-4-3 9 10 3-9 5 6 9-10-1v8l-8-6-5 7-2-9-9 4 4-9-9-4 10-4-5-8 10 3z"/>',
-        smoke: '<path d="M22 18h28l2 5H27z"/><circle cx="34" cy="11" r="7"/><path d="M48 5h9v5h-9z"/>',
-        flash: '<path d="M22 18h28l2 5H27z"/><circle cx="34" cy="11" r="7"/><path d="M49 3l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/>',
-        medkit: '<path d="M18 10h36v14H18z"/><path d="M32 12h8v4h4v7h-4v4h-8v-4h-4v-7h4z"/>',
-        default: '<path d="M4 12h10l4-4h16l2 3h33v5H36l-3 3h-8l-2-3H4z"/>',
+        rifle: [
+            '<path d="M3 14h12l5-5h18l3 3h13v5H51l-3 4h-9l-2-4H29l-4 7h-9l2-8H3z"/>',
+            '<path d="M25 17l3 10h8l3-10M32 9V5h10v4M53 7h6M72 13h21M54 19h12M17 17h7"/>',
+        ].join(''),
+        sniper: [
+            '<path d="M2 15h17l4-4h17l3 2h9v5H41l-3 4h-8l-2-4H26l-4 7h-8l2-8H2z"/>',
+            '<rect x="30" y="3" width="24" height="7" rx="2"/><path d="M39 10v5M45 10v5M56 8h7M75 12h19M20 21h10l3-6M28 9V5h8"/>',
+        ].join(''),
+        shotgun: [
+            '<path d="M2 15h17l4-4h17l3 3h13v5H52l-3 4h-9l-2-4H27l-4 7h-8l2-8H2z"/>',
+            '<path d="M53 11h30M53 15h30M27 17h19l-2 7H30zM38 11V7h9v4M18 17h8"/>',
+        ].join(''),
+        odin: [
+            '<path d="M2 13h11l5-4h21l3 3h11v7H50l-4 4H33l-3-4H19l-4 6H6l2-7H2z"/>',
+            '<path d="M54 10h7l3-3h9v4h19M29 7h20M29 29h16l4-12M35 4v3M58 19h12"/>',
+        ].join(''),
+        knife: [
+            '<path d="M8 20h16l8-6c7-5 14-7 24-8 8-1 14 0 20 3-9 2-17 6-23 11l-6 6H27l-6 4H7z"/>',
+            '<path d="M24 14v12M31 13v13M39 12v6M83 12l7 1-7 2M6 19h17"/>',
+        ].join(''),
+        melee: [
+            '<path d="M8 20h16l8-6c7-5 14-7 24-8 8-1 14 0 20 3-9 2-17 6-23 11l-6 6H27l-6 4H7z"/>',
+            '<path d="M24 14v12M31 13v13M39 12v6M83 12l7 1-7 2M6 19h17"/>',
+        ].join(''),
+        barrel: [
+            '<path d="M31 9h25l5 5v15l-5 5H31l-5-5V14zM26 14h40M26 24h40"/>',
+            '<path d="M46 3l3 7 7-4-2 8 7 3-8 2 2 7-6-4-4 7-1-8-8 3 4-7-7-4 8-1-3-7 6 4z"/>',
+        ].join(''),
+        smoke: [
+            '<path d="M37 7h22l3 4v15l-3 4H37l-3-4V11zM34 13h28M34 24h28"/>',
+            '<path d="M43 7V4h10v3M53 3h10l4-2M70 2l4 4-4 4-4-4z"/>',
+        ].join(''),
+        flash: [
+            '<path d="M37 7h22l3 4v15l-3 4H37l-3-4V11zM34 13h28M34 24h28"/>',
+            '<path d="M51 4h9M55 1v3M76 6l3 5 6 1-4 4 1 6-6-3-5 3 1-6-4-4 6-1z"/>',
+        ].join(''),
+        medkit: [
+            '<rect x="22" y="9" width="52" height="18" rx="3"/><path d="M38 9V5h20v4M43 13h10v4h5v5h-5v5H43v-5h-5v-5h5z"/>',
+        ].join(''),
+        default: [
+            '<path d="M3 14h12l5-5h18l3 3h13v5H51l-3 4h-9l-2-4H29l-4 7h-9l2-8H3z"/>',
+            '<path d="M25 17l3 10h8l3-10M32 9V5h10v4M72 13h21M54 19h12"/>',
+        ].join(''),
     });
 
     let feedEl = null;
@@ -26,7 +58,7 @@
 
     function _icon(key) {
         const paths = ICONS[key] || ICONS.default;
-        return `<svg viewBox="0 0 72 28" aria-hidden="true">${paths}</svg>`;
+        return `<svg viewBox="0 0 96 32" aria-hidden="true">${paths}</svg>`;
     }
 
     function _ensureDom() {

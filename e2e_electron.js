@@ -360,6 +360,62 @@ async function main() {
   if (!aiScoreboardUi.visible || aiScoreboardUi.rows.length !== 2 || aiScoreboardUi.containsHealth) {
     throw new Error('AI TAB scoreboard is not using the unified K/D layout');
   }
+  const aiActualKillTest = await host.evaluate(`(async () => {
+    let error = '';
+    gameMode = 'ai';
+    running = true;
+    gameState = 'combat';
+    p2.hp = 1;
+    p2.armor = 0;
+    p2.invulnUntil = 0;
+    p2.deadUntil = 0;
+    p2.baseVisible = true;
+    p2.mesh.visible = true;
+    KILL_FEED.reset();
+    const roundBefore = roundNumber;
+    try {
+      damage(p2, 100, p1, { weapon: 'sniper', headshot: true });
+    } catch (caught) {
+      error = caught?.stack || caught?.message || String(caught);
+    }
+    const killFeedback = {
+      rows: document.getElementById('lanKillFeed')?.children.length || 0,
+      confirmVisible: document.getElementById('lanKillConfirm')
+        ?.classList.contains('show') || false,
+      roundEnded: gameState === 'roundEnd',
+    };
+    if (gameState === 'roundEnd') stateEndTime = performance.now() - 1;
+    const advanced = await new Promise(resolve => {
+      const startedAt = performance.now();
+      const check = () => {
+        if (gameState !== 'roundEnd' && roundNumber > roundBefore) {
+          resolve(true);
+        } else if (performance.now() - startedAt > 1500) {
+          resolve(false);
+        } else {
+          requestAnimationFrame(check);
+        }
+      };
+      check();
+    });
+    const result = {
+      error,
+      killFeedback,
+      advanced,
+      roundBefore,
+      roundAfter: roundNumber,
+    };
+    KILL_FEED.reset();
+    resetMatch();
+    return result;
+  })()`);
+  if (aiActualKillTest.error
+      || aiActualKillTest.killFeedback.rows !== 1
+      || !aiActualKillTest.killFeedback.confirmVisible
+      || !aiActualKillTest.killFeedback.roundEnded
+      || !aiActualKillTest.advanced) {
+    throw new Error(`AI actual kill flow failed: ${JSON.stringify(aiActualKillTest)}`);
+  }
   await host.evaluate("setWeapon(p2, 'shotgun'); true");
   await sleep(500);
   const aiPerformanceAfterWeaponSwitch = await samplePerformance(host, 2500);
@@ -1346,6 +1402,33 @@ async function main() {
       || lanKatanaLod.spectatorSkin !== 'katana'
       || lanKatanaLod.spectatorMeshCount !== 40) {
     throw new Error(`LAN katana LOD failed: ${JSON.stringify(lanKatanaLod)}`);
+  }
+  const lanSpawnSyncTest = await host.evaluate(`(() => {
+    const remote = Array.from(LAN.models.values())
+      .find(player => player.team !== p1.team);
+    if (!remote) return { ok: false, reason: 'missing remote' };
+    const state = LAN.playerStates.get(remote.netId);
+    const positionBefore = remote.pos.clone();
+    _lanSyncRemote({
+      ...state,
+      x: 0,
+      y: 0,
+      z: 0,
+      positionReady: false,
+      yaw: 0,
+      pitch: 0,
+    });
+    const held = remote._netTargetPos.distanceTo(positionBefore) < 0.001;
+    _lanSyncRemote(state);
+    return {
+      ok: held,
+      held,
+      spawnSlot: state?.spawnSlot,
+      positionReady: state?.positionReady,
+    };
+  })()`);
+  if (!lanSpawnSyncTest.ok) {
+    throw new Error(`LAN spawn sync failed: ${JSON.stringify(lanSpawnSyncTest)}`);
   }
   const lanKillFeedbackTest = await host.evaluate(`(() => {
     LAN_KILL_FEED.reset();
@@ -2978,6 +3061,18 @@ async function main() {
       'joiner survival players placed'
     ),
   ]);
+  await Promise.all([
+    waitForPageExpression(host, `(() => {
+      const state = LAN.playerStates.get(LAN.selfId);
+      const spawn = _lanGetSpawn('blue', state?.spawnSlot || 0);
+      return Math.hypot(p1.pos.x - spawn.x, p1.pos.z - spawn.z) < 0.05;
+    })()`, 5000, 'host survival spawn position'),
+    waitForPageExpression(joiner, `(() => {
+      const state = LAN.playerStates.get(LAN.selfId);
+      const spawn = _lanGetSpawn('blue', state?.spawnSlot || 0);
+      return Math.hypot(p1.pos.x - spawn.x, p1.pos.z - spawn.z) < 0.05;
+    })()`, 5000, 'joiner survival spawn position'),
+  ]);
   const lanNewMatchReset = await Promise.all([
     host.evaluate(`(() => {
       const state = LAN.playerStates.get(LAN.selfId);
@@ -2989,7 +3084,8 @@ async function main() {
         reserve: p1.reserve,
         medkits: p1.medkits,
         atSpawn: Math.hypot(p1.pos.x - spawn.x, p1.pos.z - spawn.z) < 0.05,
-        pitch: p1.pitch
+        pitch: p1.pitch,
+        cameraRoll: p1.cam.rotation.z
       };
     })()`),
     joiner.evaluate(`(() => {
@@ -3002,7 +3098,8 @@ async function main() {
         reserve: p1.reserve,
         medkits: p1.medkits,
         atSpawn: Math.hypot(p1.pos.x - spawn.x, p1.pos.z - spawn.z) < 0.05,
-        pitch: p1.pitch
+        pitch: p1.pitch,
+        cameraRoll: p1.cam.rotation.z
       };
     })()`),
   ]);
@@ -3014,6 +3111,7 @@ async function main() {
     || state.medkits !== 0
     || !state.atSpawn
     || state.pitch !== 0
+    || Math.abs(state.cameraRoll) > 0.001
   )) {
     throw new Error(`LAN new match state leaked: ${JSON.stringify(lanNewMatchReset)}`);
   }
@@ -3937,6 +4035,7 @@ async function main() {
     smokeResultPositionError,
     lanWeaponModels,
     lanKatanaLod,
+    lanSpawnSyncTest,
     lanKillFeedbackTest,
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),

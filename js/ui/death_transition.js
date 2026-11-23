@@ -128,6 +128,7 @@
         state = null;
         clearTimeout(hideTimer);
         hideTimer = 0;
+        if (typeof p1 !== 'undefined' && p1?.cam) p1.cam.rotation.z = 0;
         document.body.classList.remove('death-transition-active');
         if (overlay) {
             overlay.style.transition = 'none';
