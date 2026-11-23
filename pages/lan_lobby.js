@@ -142,10 +142,20 @@ document.write(`
         </div>
     </div>
 
+    <div id="lanOutcomeOverlay" style="display:none;" aria-hidden="true">
+        <div class="lan-outcome-panel">
+            <div class="lan-outcome-emblem" aria-hidden="true"></div>
+            <div class="lan-outcome-title"></div>
+            <div class="lan-outcome-subtitle"></div>
+        </div>
+    </div>
+
     <div id="lanEndOverlay" style="display:none;">
         <div class="lan-end-card">
+            <div class="lan-summary-kicker">对局总结</div>
             <div id="lanEndTitle">比赛结束</div>
             <div id="lanEndScore">0 : 0</div>
+            <div id="lanSummaryList" class="lan-summary-list"></div>
             <button id="lanReturnRoomBtn">返回房间</button>
         </div>
     </div>

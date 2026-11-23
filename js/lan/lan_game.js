@@ -37,6 +37,8 @@ const LAN = {
     loadingActive: false,
     loadingReportTimer: 0,
     connectionLostTimer: 0,
+    matchEndSummaryTimer: 0,
+    lastMatchEndId: null,
     teamVision: { blue: [], red: [] },
 };
 
@@ -46,6 +48,8 @@ const LAN_TEAM_COLORS = {
     blue: 0x3a7bd5,
     red: 0xd54a3a,
 };
+
+const LAN_MATCH_OUTCOME_MS = 2200;
 
 const LAN_MAP_NAMES = Object.freeze({
     battlefield: '战场',
@@ -684,6 +688,12 @@ function _lanBindUI() {
         location.reload();
     });
     on('lanReturnRoomBtn', () => {
+        clearTimeout(LAN.matchEndSummaryTimer);
+        LAN.matchEndSummaryTimer = 0;
+        if (_lanEl('lanOutcomeOverlay')) {
+            _lanEl('lanOutcomeOverlay').style.display = 'none';
+            _lanEl('lanOutcomeOverlay').setAttribute('aria-hidden', 'true');
+        }
         LANNET.send({ type: 'returnLobby' });
         _lanEl('lanEndOverlay').style.display = 'none';
         lanShowLobby();
@@ -869,6 +879,7 @@ function _lanApplyRoundSpawn(players) {
     if (typeof clearDamageNumbers === 'function') clearDamageNumbers();
     if (typeof resetBarrels === 'function') resetBarrels();
     if (typeof window.DEATH_TRANSITION_reset === 'function') window.DEATH_TRANSITION_reset();
+    if (window.LAN_KILL_FEED) window.LAN_KILL_FEED.reset();
 
     const now = performance.now();
     for (const state of players) {
@@ -1105,6 +1116,9 @@ function _lanHandleSnapshot(msg) {
 }
 
 function lanStartMatch(mapId, mode = 'team') {
+    clearTimeout(LAN.matchEndSummaryTimer);
+    LAN.matchEndSummaryTimer = 0;
+    LAN.lastMatchEndId = null;
     if (typeof window.SECURITY_Exit === 'function') {
         window.SECURITY_Exit('正在开始新比赛');
     }
@@ -1128,6 +1142,10 @@ function lanStartMatch(mapId, mode = 'team') {
 
     _lanHideLobby();
     if (_lanEl('lanEndOverlay')) _lanEl('lanEndOverlay').style.display = 'none';
+    if (_lanEl('lanOutcomeOverlay')) {
+        _lanEl('lanOutcomeOverlay').style.display = 'none';
+        _lanEl('lanOutcomeOverlay').setAttribute('aria-hidden', 'true');
+    }
     if (_lanEl('lanMatchHud')) _lanEl('lanMatchHud').style.display = mode === 'survival' ? 'none' : 'grid';
     if (_lanEl('timer')) _lanEl('timer').style.display = mode === 'survival' ? 'block' : 'none';
     if (_lanEl('exitBtn')) _lanEl('exitBtn').style.display = 'none';
@@ -1201,7 +1219,97 @@ function _lanSaveMatchResult(msg) {
     }
 }
 
+function _lanMatchSummaryPlayers(msg) {
+    const fromMessage = Array.isArray(msg.players) ? msg.players : [];
+    const source = fromMessage.length
+        ? fromMessage
+        : Array.from(LAN.playerStates.values());
+    return source
+        .map(player => ({
+            id: player.id,
+            name: player.name || _lanPlayerName(player.id),
+            team: player.team === 'red' ? 'red' : 'blue',
+            kills: Math.max(0, Number(player.kills) || 0),
+            deaths: Math.max(0, Number(player.deaths) || 0),
+        }))
+        .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
+}
+
+function _lanRenderMatchSummary(msg) {
+    const list = _lanEl('lanSummaryList');
+    if (!list) return;
+    const players = _lanMatchSummaryPlayers(msg);
+    list.innerHTML = players.map((player, index) => {
+        const teamLabel = player.team === 'red' ? '红队' : '蓝队';
+        const selfClass = player.id === LAN.selfId ? ' self' : '';
+        return `
+            <div class="lan-summary-row ${player.team}${selfClass}" data-player-id="${_lanNameHtml(player.id)}">
+                <span class="lan-summary-rank">#${index + 1}</span>
+                <span class="lan-summary-team">${teamLabel}</span>
+                <span class="lan-summary-name">${_lanNameHtml(player.name)}</span>
+                <span class="lan-summary-stat"><b>${player.kills}</b><small>击杀</small></span>
+                <span class="lan-summary-stat"><b>${player.deaths}</b><small>死亡</small></span>
+            </div>
+        `;
+    }).join('');
+}
+
+function _lanShowMatchOutcome(msg) {
+    const overlay = _lanEl('lanOutcomeOverlay');
+    const summary = _lanEl('lanEndOverlay');
+    const returnButton = _lanEl('lanReturnRoomBtn');
+    if (!overlay || !summary) return;
+
+    const players = _lanMatchSummaryPlayers(msg);
+    const self = players.find(player => player.id === LAN.selfId) || null;
+    const draw = !msg.winnerTeam;
+    const won = !draw && self?.team === msg.winnerTeam;
+    const outcome = draw ? 'draw' : won ? 'victory' : 'defeat';
+    const teamName = msg.winnerTeam === 'red' ? '红队' : '蓝队';
+
+    overlay.classList.remove('victory', 'defeat', 'draw', 'winner-blue', 'winner-red');
+    overlay.classList.add(outcome);
+    if (msg.winnerTeam === 'blue' || msg.winnerTeam === 'red') {
+        overlay.classList.add(`winner-${msg.winnerTeam}`);
+    }
+    const title = overlay.querySelector('.lan-outcome-title');
+    const subtitle = overlay.querySelector('.lan-outcome-subtitle');
+    const emblem = overlay.querySelector('.lan-outcome-emblem');
+    if (emblem) emblem.textContent = draw ? '◆' : won ? 'V' : '×';
+    if (title) title.textContent = draw ? '平 局' : won ? '胜 利' : '失 败';
+    if (subtitle) {
+        subtitle.textContent = draw
+            ? `双方战平 · ${msg.blueScore} : ${msg.redScore}`
+            : `${teamName}获胜 · ${msg.blueScore} : ${msg.redScore}`;
+    }
+
+    summary.style.display = 'none';
+    overlay.style.display = 'flex';
+    overlay.setAttribute('aria-hidden', 'false');
+    if (returnButton) returnButton.disabled = true;
+
+    clearTimeout(LAN.matchEndSummaryTimer);
+    LAN.matchEndSummaryTimer = setTimeout(() => {
+        LAN.matchEndSummaryTimer = 0;
+        if (LAN.returnedToRoom) return;
+        overlay.style.display = 'none';
+        overlay.setAttribute('aria-hidden', 'true');
+        summary.style.display = 'flex';
+        if (returnButton) returnButton.disabled = false;
+    }, LAN_MATCH_OUTCOME_MS);
+
+    if (draw) {
+        if (typeof sPickup === 'function') sPickup(1);
+    } else if (won) {
+        if (typeof sWin === 'function') sWin();
+    } else if (typeof sDeath === 'function') {
+        sDeath();
+    }
+}
+
 function _lanMatchEnd(msg) {
+    if (msg.matchId && LAN.lastMatchEndId === msg.matchId) return;
+    LAN.lastMatchEndId = msg.matchId || null;
     _lanSaveMatchResult(msg);
     _lanHideRoundReport(true);
     if (typeof window.SECURITY_Exit === 'function') {
@@ -1225,15 +1333,19 @@ function _lanMatchEnd(msg) {
             : msg.winnerTeam === 'red' ? '#ff7568' : '#ffd24a';
     }
     if (_lanEl('lanEndScore')) _lanEl('lanEndScore').textContent = `${msg.blueScore} : ${msg.redScore}`;
+    _lanRenderMatchSummary(msg);
     if (_lanEl('lanReturnRoomBtn')) {
-        _lanEl('lanReturnRoomBtn').disabled = false;
+        _lanEl('lanReturnRoomBtn').disabled = true;
         _lanEl('lanReturnRoomBtn').textContent = '返回房间';
     }
-    if (_lanEl('lanEndOverlay')) _lanEl('lanEndOverlay').style.display = 'flex';
+    if (_lanEl('lanEndOverlay')) _lanEl('lanEndOverlay').style.display = 'none';
+    _lanShowMatchOutcome(msg);
     document.body.classList.remove('in-game');
 }
 
 function _lanHandleReturnedToLobby(msg) {
+    clearTimeout(LAN.matchEndSummaryTimer);
+    LAN.matchEndSummaryTimer = 0;
     running = false;
     gameState = 'idle';
     LAN.active = false;
@@ -1243,6 +1355,10 @@ function _lanHandleReturnedToLobby(msg) {
     if (msg.room) LAN.room = msg.room;
     if (document.pointerLockElement) document.exitPointerLock();
     if (_lanEl('lanEndOverlay')) _lanEl('lanEndOverlay').style.display = 'none';
+    if (_lanEl('lanOutcomeOverlay')) {
+        _lanEl('lanOutcomeOverlay').style.display = 'none';
+        _lanEl('lanOutcomeOverlay').setAttribute('aria-hidden', 'true');
+    }
     if (_lanEl('lanMatchHud')) _lanEl('lanMatchHud').style.display = 'none';
     if (_lanEl('lanScoreboard')) _lanEl('lanScoreboard').style.display = 'none';
     if (_lanEl('timer')) _lanEl('timer').style.display = '';
@@ -1428,6 +1544,10 @@ window.LAN_handleMessage = function (msg) {
             if (_lanEl('lanMatchHud')) _lanEl('lanMatchHud').style.display = 'none';
             if (_lanEl('timer')) _lanEl('timer').style.display = '';
             if (_lanEl('lanEndOverlay')) _lanEl('lanEndOverlay').style.display = 'none';
+            if (_lanEl('lanOutcomeOverlay')) {
+                _lanEl('lanOutcomeOverlay').style.display = 'none';
+                _lanEl('lanOutcomeOverlay').setAttribute('aria-hidden', 'true');
+            }
             _lanSetRoomMessage('');
             _lanShowRoom();
             _lanRenderLobby(msg.room);

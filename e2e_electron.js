@@ -1431,6 +1431,9 @@ async function main() {
     throw new Error(`LAN spawn sync failed: ${JSON.stringify(lanSpawnSyncTest)}`);
   }
   const lanKillFeedbackTest = await host.evaluate(`(() => {
+    const savedKillConfirm = window.sKillConfirm;
+    const killConfirmCalls = [];
+    window.sKillConfirm = options => killConfirmCalls.push(options);
     LAN_KILL_FEED.reset();
     LAN_KILL_FEED.handleKill({
       attackerId: LAN.selfId,
@@ -1452,6 +1455,21 @@ async function main() {
       weapon: 'knife',
       headshot: false,
     });
+    const selfName = document.querySelector('#lanKillFeed .lan-kill-name')?.textContent || 'test-player-a';
+    const selfVictimName = document.querySelector('#lanKillFeed .lan-kill-row')
+      ?.querySelectorAll('.lan-kill-name')[1]?.textContent || 'target';
+    for (let index = 3; index <= 5; index++) {
+      LAN_KILL_FEED.handleKill({
+        attackerId: LAN.selfId,
+        targetId: 'kill-feed-target-' + index,
+        attackerName: selfName,
+        targetName: selfVictimName,
+        attackerTeam: p1.team,
+        targetTeam: p1.team === 'blue' ? 'red' : 'blue',
+        weapon: 'rifle',
+        headshot: false,
+      });
+    }
 
     const feed = document.getElementById('lanKillFeed');
     const confirm = document.getElementById('lanKillConfirm');
@@ -1460,11 +1478,14 @@ async function main() {
       rows: feed?.children.length || 0,
       firstKiller: first?.querySelector('.lan-kill-name')?.textContent || '',
       firstVictim: first?.querySelectorAll('.lan-kill-name')[1]?.textContent || '',
+      streakBadges: [...(feed?.querySelectorAll('.lan-kill-streak') || [])]
+        .map(badge => badge.textContent),
       weaponSvg: first?.querySelector('.lan-kill-weapon svg') !== null,
       hasHeadshotRow: !!feed?.querySelector('.lan-kill-row.headshot'),
       confirmVisible: !!confirm?.classList.contains('show'),
       confirmWeaponSvg: !!confirm?.querySelector('.lan-kill-confirm-weapon svg'),
       confirmPips: confirm?.querySelectorAll('.lan-kill-confirm-pips i').length || 0,
+      soundCalls: killConfirmCalls.map(call => ({ ...call })),
       feedRight: feed?.getBoundingClientRect().right || 0,
       viewportWidth: innerWidth,
     };
@@ -1484,11 +1505,35 @@ async function main() {
       rows: feed?.children.length || 0,
       confirmVisible: !!confirm?.classList.contains('show'),
       hasWeaponSvg: !!feed?.querySelector('.lan-kill-weapon svg'),
+      soundCount: killConfirmCalls.length,
     };
+    const iconCoverage = {};
+    for (const weapon of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'barrel', 'smoke', 'flash', 'medkit']) {
+      LAN_KILL_FEED.reset();
+      LAN_KILL_FEED.handleKill({
+        attackerId: LAN.selfId,
+        targetId: 'icon-target-' + weapon,
+        attackerName: 'icon-test',
+        targetName: 'icon-victim',
+        attackerTeam: p1.team,
+        targetTeam: p1.team === 'blue' ? 'red' : 'blue',
+        weapon,
+        headshot: false,
+      });
+      const svg = document.querySelector('#lanKillFeed .lan-kill-weapon svg');
+      const rect = svg?.getBoundingClientRect();
+      iconCoverage[weapon] = {
+        paths: svg?.querySelectorAll('path').length || 0,
+        width: rect?.width || 0,
+        height: rect?.height || 0,
+      };
+    }
+    window.sKillConfirm = savedKillConfirm;
     LAN_KILL_FEED.reset();
-    return { localResult, remoteResult };
+    return { localResult, remoteResult, iconCoverage };
   })()`);
-  if (lanKillFeedbackTest.localResult.rows !== 2
+  if (lanKillFeedbackTest.localResult.rows !== 5
+      || lanKillFeedbackTest.localResult.streakBadges.join(',') !== 'V,IV,III'
       || lanKillFeedbackTest.localResult.firstKiller !== '测试玩家A'
       || lanKillFeedbackTest.localResult.firstVictim !== '测试玩家C'
       || !lanKillFeedbackTest.localResult.weaponSvg
@@ -1496,12 +1541,29 @@ async function main() {
       || !lanKillFeedbackTest.localResult.confirmVisible
       || !lanKillFeedbackTest.localResult.confirmWeaponSvg
       || lanKillFeedbackTest.localResult.confirmPips < 1
+      || lanKillFeedbackTest.localResult.soundCalls.length !== 5
+      || !lanKillFeedbackTest.localResult.soundCalls[0].headshot
+      || lanKillFeedbackTest.localResult.soundCalls[0].streak !== 1
+      || lanKillFeedbackTest.localResult.soundCalls[1].streak !== 2
       || lanKillFeedbackTest.localResult.feedRight > lanKillFeedbackTest.localResult.viewportWidth - 12
       || lanKillFeedbackTest.remoteResult.rows !== 1
+      || lanKillFeedbackTest.remoteResult.soundCount !== 5
       || lanKillFeedbackTest.remoteResult.confirmVisible
-      || !lanKillFeedbackTest.remoteResult.hasWeaponSvg) {
+      || !lanKillFeedbackTest.remoteResult.hasWeaponSvg
+      || Object.values(lanKillFeedbackTest.iconCoverage)
+        .some(icon => icon.paths < 2 || icon.width <= 0 || icon.height <= 0)) {
     throw new Error(`LAN kill feedback failed: ${JSON.stringify(lanKillFeedbackTest)}`);
   }
+  const killConfirmAudioTest = await host.evaluate(`(() => {
+    const ac = audio();
+    const silent = ac.createGain();
+    silent.gain.value = 0.0001;
+    silent.connect(ac.destination);
+    sKillConfirm({ weapon: 'rifle', headshot: false, streak: 1, destination: silent });
+    sKillConfirm({ weapon: 'sniper', headshot: true, streak: 3, destination: silent });
+    return true;
+  })()`);
+  if (!killConfirmAudioTest) throw new Error('Kill confirmation audio failed');
   await waitForPageExpression(
     host,
     'LAN.playerStates.size === 2 && [...LAN.playerStates.values()].every(player => Number.isFinite(player.kills))',
@@ -2394,6 +2456,94 @@ async function main() {
     host.evaluate(`LAN_handleMessage(${JSON.stringify(matchEndPayload)}); true`),
     joiner.evaluate(`LAN_handleMessage(${JSON.stringify(matchEndPayload)}); true`),
   ]);
+  const outcomeUi = await Promise.all([
+    host.evaluate(`(() => {
+      const overlay = document.getElementById('lanOutcomeOverlay');
+      return {
+        visible: overlay.style.display === 'flex',
+        victory: overlay.classList.contains('victory'),
+        defeat: overlay.classList.contains('defeat'),
+        summaryVisible: document.getElementById('lanEndOverlay').style.display !== 'none'
+      };
+    })()`),
+    joiner.evaluate(`(() => {
+      const overlay = document.getElementById('lanOutcomeOverlay');
+      return {
+        visible: overlay.style.display === 'flex',
+        victory: overlay.classList.contains('victory'),
+        defeat: overlay.classList.contains('defeat'),
+        summaryVisible: document.getElementById('lanEndOverlay').style.display !== 'none'
+      };
+    })()`),
+  ]);
+  if (!outcomeUi[0].visible || !outcomeUi[0].victory || outcomeUi[0].defeat
+      || !outcomeUi[1].visible || outcomeUi[1].victory || !outcomeUi[1].defeat
+      || outcomeUi[0].summaryVisible || outcomeUi[1].summaryVisible) {
+    throw new Error(`LAN match outcome animation is invalid: ${JSON.stringify(outcomeUi)}`);
+  }
+  await Promise.all([
+    waitForPageExpression(
+      host,
+      'document.getElementById("lanEndOverlay").style.display === "flex" && !document.getElementById("lanReturnRoomBtn").disabled',
+      6000,
+      'host match summary'
+    ),
+    waitForPageExpression(
+      joiner,
+      'document.getElementById("lanEndOverlay").style.display === "flex" && !document.getElementById("lanReturnRoomBtn").disabled',
+      6000,
+      'joiner match summary'
+    ),
+  ]);
+  const summaryUi = await Promise.all([
+    host.evaluate(`(() => {
+      const overlay = document.getElementById('lanEndOverlay');
+      const rect = overlay.getBoundingClientRect();
+      const rows = [...document.querySelectorAll('#lanSummaryList .lan-summary-row')].map(row => ({
+        team: row.classList.contains('red') ? 'red' : 'blue',
+        name: row.querySelector('.lan-summary-name')?.textContent || '',
+        kills: Number(row.querySelectorAll('.lan-summary-stat b')[0]?.textContent || 0),
+        deaths: Number(row.querySelectorAll('.lan-summary-stat b')[1]?.textContent || 0),
+        color: getComputedStyle(row).color,
+        border: getComputedStyle(row).borderLeftColor
+      }));
+      return {
+        title: document.getElementById('lanEndTitle').textContent,
+        score: document.getElementById('lanEndScore').textContent,
+        rows,
+        fullscreen: rect.width >= innerWidth - 2 && rect.height >= innerHeight - 2,
+        outcomeHidden: document.getElementById('lanOutcomeOverlay').style.display === 'none'
+      };
+    })()`),
+    joiner.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('#lanSummaryList .lan-summary-row')];
+      return {
+        rowCount: rows.length,
+        title: document.getElementById('lanEndTitle').textContent,
+        score: document.getElementById('lanEndScore').textContent
+      };
+    })()`),
+  ]);
+  const summarySorted = summaryUi[0].rows.every((row, index, rows) => {
+    if (index === 0) return true;
+    const previous = rows[index - 1];
+    return previous.kills > row.kills
+      || (previous.kills === row.kills && previous.deaths <= row.deaths);
+  });
+  const expectedWinnerText = hostTeam === 'blue' ? '蓝队获胜' : '红队获胜';
+  if (!summaryUi[0].fullscreen || !summaryUi[0].outcomeHidden
+      || summaryUi[0].title !== expectedWinnerText
+      || summaryUi[0].score !== '10 : 4'
+      || summaryUi[0].rows.length !== statsPlayers.length
+      || !summarySorted
+      || summaryUi[1].rowCount !== statsPlayers.length
+      || summaryUi[1].title !== expectedWinnerText
+      || summaryUi[1].score !== '10 : 4'
+      || summaryUi[0].rows.some(row => row.team === 'blue'
+        ? row.color !== 'rgb(109, 179, 255)' || row.border !== 'rgb(109, 179, 255)'
+        : row.color !== 'rgb(255, 117, 104)' || row.border !== 'rgb(255, 117, 104)')) {
+    throw new Error(`LAN match summary is invalid: ${JSON.stringify(summaryUi)}`);
+  }
   const returnButtonUi = await Promise.all([
     host.evaluate(`({
       text: document.getElementById('lanReturnRoomBtn').textContent,
@@ -2763,6 +2913,7 @@ async function main() {
       p1.mesh.updateMatrixWorld(true);
       p1.yaw = 0;
       p1.pitch = 0;
+      p1.lastShotTime = performance.now();
       p1.deadUntil = 0;
       p1.baseVisible = true;
       const packets = [];
@@ -2779,6 +2930,10 @@ async function main() {
       let prepNoAimOrTarget = false;
       let prepNoShot = false;
       let perceptionMemory = false;
+      let tacticalRoute = false;
+      let tacticalRoutePath = false;
+      let roleWeaponStable = false;
+      let hostShotHeard = false;
       try {
         const now = performance.now();
         LAN.phase = 'prep';
@@ -2811,6 +2966,14 @@ async function main() {
         const unit = LAN_AI.units.get(aiId);
         statePacket = packets.some(packet => packet.type === 'lanAIStates');
         if (!unit) return { ok: false, reason: 'AI unit missing', statePacket };
+        tacticalRoute = Array.isArray(unit.route) && unit.route.length >= 3;
+        tacticalRoutePath = tacticalRoute
+          && (LAN_AI_NAV.findPath(unit.player.pos, unit.route[0]) || []).length > 0;
+        roleWeaponStable = unit.role === 'entry'
+          && unit.player.weaponKey === 'rifle';
+        const hostState = _lanAICombatantsFor(unit)
+          .find(candidate => candidate.id === LAN.selfId)?.state;
+        hostShotHeard = Number(hostState?.shotAgeMs) <= 120;
 
         const savedVisibilityCheck = _lanAICanSee;
         try {
@@ -2821,7 +2984,8 @@ async function main() {
           const visibleContact = _lanAISelectTarget(unit, now + 100);
           const knownX = visibleContact?.lastKnownPos?.x;
           const knownZ = visibleContact?.lastKnownPos?.z;
-          p1.pos.set(8, 0, 8);
+          p1.lastShotTime = 0;
+          p1.pos.set(14, 0, 14);
           p1.mesh.position.copy(p1.pos);
           _lanAICanSee = () => false;
           unit.lastPerceptionAt = 0;
@@ -2887,6 +3051,10 @@ async function main() {
         prepNoAimOrTarget,
         prepNoShot,
         perceptionMemory,
+        tacticalRoute,
+        tacticalRoutePath,
+        roleWeaponStable,
+        hostShotHeard,
         shotWeapon: shotPacket?.weapon || null,
         hitCount: shotPacket?.hits?.length || 0
       };
@@ -2898,6 +3066,10 @@ async function main() {
       || !aiBehaviorTest.prepNoAimOrTarget
       || !aiBehaviorTest.prepNoShot
       || !aiBehaviorTest.perceptionMemory
+      || !aiBehaviorTest.tacticalRoute
+      || !aiBehaviorTest.tacticalRoutePath
+      || !aiBehaviorTest.roleWeaponStable
+      || !aiBehaviorTest.hostShotHeard
       || aiBehaviorTest.hitCount < 1) {
     throw new Error(`LAN AI behavior test failed: ${JSON.stringify(aiBehaviorTest)}`);
   }
@@ -4067,6 +4239,8 @@ async function main() {
     performanceWithoutRemotes,
     performanceUnoptimized,
     storedMatch,
+    outcomeUi,
+    summaryUi,
     returnButtonUi,
     returnedRoomUi,
     lanSecurityTest,

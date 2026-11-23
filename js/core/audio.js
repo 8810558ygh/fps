@@ -1,6 +1,7 @@
 // ===== js/audio.js – 程序化音效（支持空间音频输出） =====
 let AC = null;
 let noiseBuf = null;
+let killConfirmBus = null;
 const masterGain = {};
 const masterPan = { 1: -0.6, 2: 0.6 };
 
@@ -16,6 +17,16 @@ function audio() {
             p.connect(AC.destination);
             masterGain[id] = g;
         });
+        killConfirmBus = AC.createGain();
+        killConfirmBus.gain.value = 0.82;
+        const limiter = AC.createDynamicsCompressor();
+        limiter.threshold.value = -16;
+        limiter.knee.value = 8;
+        limiter.ratio.value = 5;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.12;
+        killConfirmBus.connect(limiter);
+        limiter.connect(AC.destination);
         noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.3, AC.sampleRate);
         const d = noiseBuf.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -260,6 +271,110 @@ function sKill(dest) {
         o.start(t + i * 0.07);
         o.stop(t + i * 0.07 + 0.13);
     });
+}
+
+function _killConfirmTone(ac, dst, start, duration, peak, type, from, to) {
+    const osc = ac.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, start);
+    if (to !== from) {
+        osc.frequency.exponentialRampToValueAtTime(to, start + duration * 0.82);
+    }
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain);
+    gain.connect(dst);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+}
+
+// 击杀确认音固定在屏幕中央，只给击杀者本人播放。
+function sKillConfirm(options = {}) {
+    const ac = audio();
+    const dst = options.destination && typeof options.destination.connect === 'function'
+        ? options.destination
+        : killConfirmBus;
+    if (!dst) return;
+
+    const start = ac.currentTime + 0.008;
+    const streak = Math.max(1, Math.min(5, Number(options.streak) || 1));
+    const headshot = !!options.headshot;
+    const melee = ['knife', 'katana', 'melee'].includes(String(options.weapon || ''));
+    const shift = Math.pow(2, (streak - 1) / 18);
+
+    const click = ac.createBufferSource();
+    click.buffer = noiseBuf;
+    const clickFilter = ac.createBiquadFilter();
+    clickFilter.type = 'highpass';
+    clickFilter.frequency.value = headshot ? 3600 : 2900;
+    clickFilter.Q.value = 0.8;
+    const clickGain = ac.createGain();
+    clickGain.gain.setValueAtTime(headshot ? 0.09 : 0.065, start);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.032);
+    click.connect(clickFilter);
+    clickFilter.connect(clickGain);
+    clickGain.connect(dst);
+    click.start(start);
+    click.stop(start + 0.035);
+
+    _killConfirmTone(ac, dst, start, 0.075, streak >= 2 ? 0.07 : 0.052,
+        'sine', 185 * shift, 72);
+
+    if (melee) {
+        _killConfirmTone(ac, dst, start + 0.006, 0.12, 0.09,
+            'triangle', 2450 * shift, 1050 * shift);
+        _killConfirmTone(ac, dst, start + 0.052, 0.095, 0.05,
+            'sine', 1580 * shift, 790 * shift);
+        return;
+    }
+
+    const notes = streak === 1
+        ? [920, 1380]
+        : streak === 2
+            ? [920, 1380, 1840]
+            : [980, 1470, 1960, 2450];
+
+    notes.forEach((frequency, index) => {
+        const noteStart = start + 0.038 + index * 0.043;
+        _killConfirmTone(
+            ac,
+            dst,
+            noteStart,
+            0.105,
+            index === 0 ? 0.085 : 0.062,
+            index === 0 ? 'sine' : 'triangle',
+            frequency * shift,
+            frequency * shift * 1.02
+        );
+    });
+
+    if (headshot) {
+        _killConfirmTone(
+            ac,
+            dst,
+            start + 0.074,
+            0.095,
+            0.048,
+            'sine',
+            2180 * shift,
+            2460 * shift
+        );
+    }
+
+    if (streak >= 2) {
+        _killConfirmTone(
+            ac,
+            dst,
+            start + 0.012,
+            0.13,
+            Math.min(0.065, 0.035 + streak * 0.006),
+            'triangle',
+            330 * shift,
+            165 * shift
+        );
+    }
 }
 
 function sDeath(dest) {

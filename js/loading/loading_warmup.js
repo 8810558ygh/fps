@@ -88,6 +88,12 @@
                 ['sMelee-heavy',   () => sMelee(silent, true)],
                 ['sHit',           () => sHit(silent)],
                 ['sKill',          () => sKill(silent)],
+                ['sKillConfirm',   () => sKillConfirm({
+                    streak: 1,
+                    weapon: 'rifle',
+                    headshot: false,
+                    destination: silent,
+                })],
                 ['sDeath',         () => sDeath(silent)],
                 ['sReload',        () => sReload(silent)],
                 ['sEmpty',         () => sEmpty(silent)],

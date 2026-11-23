@@ -191,6 +191,7 @@ function startRound(now) {
     };
 
     roundNumber++;
+    if (window.KILL_FEED) window.KILL_FEED.reset();
     clearAllSmokes();
     clearAllFlashes();
     clearAllBulletHoles();

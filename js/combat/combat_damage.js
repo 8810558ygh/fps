@@ -174,7 +174,9 @@ function kill(victim, from, now, hitMeta = null) {
     const _vEyeY = victim.pos.y + victim.eyeH;
     emitWorldSound('death', victim.pos.x, _vEyeY, victim.pos.z, victim.id === 1);
     const _kEyeY = scoringPlayer.pos.y + scoringPlayer.eyeH;
-    emitWorldSound('kill', scoringPlayer.pos.x, _kEyeY, scoringPlayer.pos.z, scoringPlayer.id === 1);
+    if (!(gameMode === 'ai' && scoringPlayer.id === 1)) {
+        emitWorldSound('kill', scoringPlayer.pos.x, _kEyeY, scoringPlayer.pos.z, scoringPlayer.id === 1);
+    }
 
     if (gameMode === 'ai' && !isSuicide) {
         if (from.id === 2 && typeof aiTaunt === 'function') aiTaunt();
