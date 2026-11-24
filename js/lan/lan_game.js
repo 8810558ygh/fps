@@ -37,6 +37,7 @@ const LAN = {
     loadingActive: false,
     loadingReportTimer: 0,
     connectionLostTimer: 0,
+    spawnReady: false,
     matchEndSummaryTimer: 0,
     lastMatchEndId: null,
     teamVision: { blue: [], red: [] },
@@ -929,6 +930,7 @@ function _lanApplyRoundSpawn(players) {
         }
     }
 
+    LAN.spawnReady = true;
     gameState = 'prep';
     lanNotify('回合准备');
 }
@@ -1093,6 +1095,10 @@ function _lanHandleSnapshot(msg) {
 
     const previousPhase = LAN.phase;
     const players = Array.isArray(msg.players) ? msg.players : [];
+    if (msg.phase === 'prep'
+        && (LAN.round !== msg.round || LAN.phase !== 'prep')) {
+        LAN.spawnReady = false;
+    }
     for (const state of players) {
         if (state.id === LAN.selfId) _lanSyncSelf(state, players);
         else _lanSyncRemote(state);
@@ -1143,6 +1149,7 @@ function lanStartMatch(mapId, mode = 'team') {
         resetPlayerForNewMatch(p1);
     }
     LAN.active = true;
+    LAN.spawnReady = false;
     LAN.mode = mode;
     LAN.mapId = mapId || LAN.mapId;
     _lanClearRemotes();
@@ -1655,7 +1662,7 @@ window.LAN_handleMessage = function (msg) {
 
 function LAN_mainTick(dt, now) {
     if (!LAN.active || !running) return;
-    if (now - LAN.lastStateSentAt >= 33) {
+    if (LAN.spawnReady && now - LAN.lastStateSentAt >= 33) {
         LAN.lastStateSentAt = now;
         LANNET.send({
             type: 'state',
@@ -1677,6 +1684,7 @@ function LAN_mainTick(dt, now) {
             meleeRemain: Math.max(0, p1.meleeEnd - now),
             meleeHeavy: !!p1.meleeIsHeavy,
             crouching: p1.height < HEIGHT_STAND - 0.1,
+            spawnReady: LAN.spawnReady,
         });
     }
     if (!p1.downed

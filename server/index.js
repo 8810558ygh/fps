@@ -2218,6 +2218,7 @@ wss.on('connection', ws => {
       const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z);
       if (![x, y, z].every(Number.isFinite)) return;
       if (Math.abs(x) > 180 || Math.abs(y) > 80 || Math.abs(z) > 180) return;
+      if (room.phase === 'prep' && msg.spawnReady !== true) return;
       if (room.phase === 'round' && client.lastStateAt > 0) {
         const elapsed = Math.max(0.016, (now - client._prevStateServerAt) / 1000);
         const horizontalSpeed = Math.hypot(x - state.x, z - state.z) / elapsed;

@@ -290,20 +290,10 @@ function _killConfirmTone(ac, dst, start, duration, peak, type, from, to) {
     osc.stop(start + duration + 0.02);
 }
 
-// 击杀确认音固定在屏幕中央，只给击杀者本人播放。
-function sKillConfirm(options = {}) {
-    const ac = audio();
-    const dst = options.destination && typeof options.destination.connect === 'function'
-        ? options.destination
-        : killConfirmBus;
-    if (!dst) return;
-
-    const start = ac.currentTime + 0.008;
-    const streak = Math.max(1, Math.min(5, Number(options.streak) || 1));
-    const headshot = !!options.headshot;
-    const melee = ['knife', 'katana', 'melee'].includes(String(options.weapon || ''));
-    const shift = streak >= 5 ? 1 : Math.pow(2, (streak - 1) / 18);
-
+function _scheduleKillConfirmCue(ac, dst, start, tier, headshot, weapon) {
+    const safeTier = Math.max(1, Math.min(4, Number(tier) || 1));
+    const melee = ['knife', 'katana', 'melee'].includes(String(weapon || ''));
+    const shift = Math.pow(2, (safeTier - 1) / 24);
     const click = ac.createBufferSource();
     click.buffer = noiseBuf;
     const clickFilter = ac.createBiquadFilter();
@@ -319,7 +309,7 @@ function sKillConfirm(options = {}) {
     click.start(start);
     click.stop(start + 0.035);
 
-    _killConfirmTone(ac, dst, start, 0.075, streak >= 2 ? 0.07 : 0.052,
+    _killConfirmTone(ac, dst, start, 0.075, safeTier >= 2 ? 0.07 : 0.052,
         'sine', 185 * shift, 72);
 
     if (melee) {
@@ -330,29 +320,29 @@ function sKillConfirm(options = {}) {
         return;
     }
 
-    const notes = streak >= 5
-        ? [523.25, 587.33, 659.25, 698.46]
-        : streak === 1
-            ? [920, 1380]
-            : streak === 2
-                ? [920, 1380, 1840]
-                : [980, 1470, 1960, 2450];
+    const notes = safeTier === 1
+        ? [880, 1320]
+        : safeTier === 2
+            ? [1046, 1318, 1568]
+            : safeTier === 3
+                ? [1175, 1482, 1760]
+                : [1318, 1568, 1976, 2349];
 
     notes.forEach((frequency, index) => {
-        const noteStart = start + 0.038 + index * 0.043;
+        const noteStart = start + 0.036 + index * 0.033;
         _killConfirmTone(
             ac,
             dst,
             noteStart,
-            0.105,
+            0.09,
             index === 0 ? 0.085 : 0.062,
             index === 0 ? 'sine' : 'triangle',
             frequency * shift,
-            frequency * shift * (streak >= 5 ? 1 : 1.02)
+            frequency * shift * 1.018
         );
     });
 
-    if (headshot && streak < 5) {
+    if (headshot) {
         _killConfirmTone(
             ac,
             dst,
@@ -365,18 +355,53 @@ function sKillConfirm(options = {}) {
         );
     }
 
-    if (streak >= 2) {
+    if (safeTier >= 2) {
         _killConfirmTone(
             ac,
             dst,
             start + 0.012,
             0.13,
-            Math.min(0.065, 0.035 + streak * 0.006),
+            Math.min(0.065, 0.035 + safeTier * 0.006),
             'triangle',
             330 * shift,
             165 * shift
         );
     }
+}
+
+// 击杀确认音固定在屏幕中央，只给击杀者本人播放。
+function sKillConfirm(options = {}) {
+    const ac = audio();
+    const dst = options.destination && typeof options.destination.connect === 'function'
+        ? options.destination
+        : killConfirmBus;
+    if (!dst) return;
+
+    const start = ac.currentTime + 0.008;
+    const streak = Math.max(1, Math.min(5, Number(options.streak) || 1));
+    const weapon = String(options.weapon || '');
+    if (streak >= 5) {
+        const cueGap = 0.16;
+        for (let tier = 1; tier <= 4; tier++) {
+            _scheduleKillConfirmCue(
+                ac,
+                dst,
+                start + (tier - 1) * cueGap,
+                tier,
+                false,
+                weapon
+            );
+        }
+        return;
+    }
+    _scheduleKillConfirmCue(
+        ac,
+        dst,
+        start,
+        streak,
+        !!options.headshot,
+        weapon
+    );
 }
 
 function sDeath(dest) {

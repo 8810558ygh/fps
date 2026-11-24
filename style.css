@@ -38,6 +38,52 @@ canvas {
     background: #1c1f24;
 }
 
+#minimapLargeOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 14px;
+    padding: 28px;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at 50% 42%, rgba(63, 112, 145, 0.26), transparent 42%),
+        rgba(3, 8, 13, 0.9);
+    backdrop-filter: blur(7px);
+}
+
+.minimap-large-head {
+    width: min(78vw, 920px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #7f9aae;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 3px;
+}
+
+.minimap-large-head strong {
+    color: #dcecf7;
+    font-size: 14px;
+    letter-spacing: 4px;
+}
+
+#minimapLargeOverlay #minimap {
+    position: relative !important;
+    top: auto;
+    left: auto;
+    z-index: 71;
+    border: 1px solid rgba(121, 178, 211, 0.42);
+    border-radius: 14px;
+    box-shadow:
+        0 28px 90px rgba(0, 0, 0, 0.72),
+        0 0 35px rgba(74, 143, 184, 0.16);
+}
+
 /* ---------- 狙击镜覆盖层 ---------- */
 .scope { position: absolute; inset: 0; display: none; z-index: 2; }
 .scope .ring {
@@ -431,6 +477,9 @@ canvas {
     .wtag  { font-size: 11px; bottom: 55px; }
     .bottom { left: 12px; right: 12px; bottom: 12px; }
     #minimap { top: 10px; left: 10px; border-radius: 8px; }
+    #minimapLargeOverlay { padding: 14px; gap: 9px; }
+    .minimap-large-head { width: min(88vw, 760px); font-size: 9px; }
+    .minimap-large-head strong { font-size: 12px; }
     .throw-countdown {
         top: 38px;
         font-size: 13px;

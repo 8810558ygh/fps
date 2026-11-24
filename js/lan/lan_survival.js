@@ -192,6 +192,7 @@
             }
         }
         S.playersPlaced = true;
+        LAN.spawnReady = true;
     }
 
     function begin(mapId) {
@@ -202,6 +203,7 @@
         S.mapIndex = Math.max(0, MAPS.indexOf(S.mapId));
         S.isHost = !!(LAN.room && LAN.room.ownerId === LAN.selfId);
         S.playersPlaced = false;
+        LAN.spawnReady = false;
         S.waveQueue = [];
         S.nextSpawnAt = 0;
         S.lastZombieSnapshotAt = 0;
@@ -238,6 +240,7 @@
             placePlayers(initialPlayers);
         } else {
             S.playersPlaced = false;
+            LAN.spawnReady = false;
         }
     }
 
@@ -866,6 +869,7 @@
             S.mapId = mapId;
             S.mapIndex = Math.max(0, MAPS.indexOf(mapId));
             S.playersPlaced = false;
+            LAN.spawnReady = false;
             if (typeof LANNET !== 'undefined') LANNET.send({ type: 'survivalMapReady' });
         };
         if (typeof beginMapSwitchLoading === 'function') {
@@ -1144,6 +1148,7 @@
             S.wave = 0;
             S.hostWaveStarted = -1;
             S.playersPlaced = false;
+            LAN.spawnReady = false;
             S.activeRescue = null;
             running = true;
             gameState = 'combat';

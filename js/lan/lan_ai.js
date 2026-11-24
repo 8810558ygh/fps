@@ -5,8 +5,8 @@ const LAN_AI_CFG = Object.freeze({
     pitchSpeed: 6,
     aimErrorMax: 0.045,
     fireAngle: 0.11,
-    reactionMin: 180,
-    reactionMax: 340,
+    reactionMin: 140,
+    reactionMax: 280,
     moveInterval: 1400,
     jumpCooldown: 3500,
     stanceInterval: 3000,
@@ -21,7 +21,6 @@ const LAN_AI_CFG = Object.freeze({
     gunshotHearingRange: 45,
     pathRefreshMs: 700,
     stuckWindowMs: 850,
-    omniscientTargeting: true,
 });
 
 const LAN_AI_WEAPON_POOL = ['rifle', 'rifle', 'sniper', 'shotgun', 'odin'];
@@ -74,6 +73,9 @@ function _lanAICombatantsFor(unit) {
                 height: p1.height,
                 alive: true,
                 connected: true,
+                hp: p1.hp,
+                armor: p1.armor,
+                shotAgeMs: Math.max(0, performance.now() - (p1.lastShotTime || 0)),
             },
         });
     }
@@ -293,29 +295,7 @@ function _lanAISelectTarget(unit, now) {
         unit.target = null;
         return null;
     }
-    const contacts = LAN_AI_CFG.omniscientTargeting
-        ? candidates.map(candidate => {
-            const dx = candidate.player.pos.x - unit.player.pos.x;
-            const dz = candidate.player.pos.z - unit.player.pos.z;
-            return {
-                id: candidate.id,
-                player: candidate.player,
-                state: candidate.state,
-                visible: true,
-                distance: Math.hypot(dx, dz),
-                lastKnownPos: {
-                    x: candidate.player.pos.x,
-                    y: candidate.player.pos.y,
-                    z: candidate.player.pos.z,
-                },
-                lastContactAt: now,
-            };
-        })
-        : _lanAIUpdatePerception(unit, candidates, now);
-    if (LAN_AI_CFG.omniscientTargeting) {
-        unit.memory.clear();
-        unit.perception = contacts;
-    }
+    const contacts = _lanAIUpdatePerception(unit, candidates, now);
     let best = null;
     let bestScore = -Infinity;
     for (const contact of contacts) {
@@ -386,7 +366,9 @@ function _lanAISetWeapon(unit, key, now) {
     player.isFlash = false;
     player.isMedkit = false;
     player.ammo = config.mag;
-    player.reserve = config.startReserve;
+    player.reserve = LAN.mode === 'survival'
+        ? Infinity
+        : config.startReserve;
     player.reloadEnd = 0;
     player.nextShot = now;
     player.boltEnd = 0;
@@ -815,16 +797,26 @@ function _lanAIPrepTick(unit, dt, now) {
 
 function _lanAIPatrolGoal(unit, now) {
     if (unit.patrolGoal && now < unit.nextPatrolGoalAt
-        && Math.hypot(unit.player.pos.x - unit.patrolGoal.x, unit.player.pos.z - unit.patrolGoal.z) > 1.2) {
+        && Math.hypot(unit.player.pos.x - unit.patrolGoal.x, unit.player.pos.z - unit.patrolGoal.z) > 1.4) {
         return unit.patrolGoal;
     }
-    unit.patrolGoal = window.LAN_AI_NAV?.randomPointNear(
+    const spawns = window.currentMapSpawns || {};
+    const enemySpawn = unit.team === 'blue' ? spawns.p2 : spawns.p1;
+    unit.patrolGoal = window.LAN_AI_NAV?.randomMapPoint?.(
         unit.player.pos.x,
         unit.player.pos.z,
-        12,
-        3
+        {
+            minDistance: LAN.mode === 'survival' ? 7 : 14,
+            towardX: enemySpawn?.x,
+            towardZ: enemySpawn?.z,
+        }
+    ) || window.LAN_AI_NAV?.randomPointNear(
+        unit.player.pos.x,
+        unit.player.pos.z,
+        18,
+        7
     ) || null;
-    unit.nextPatrolGoalAt = now + 2800 + Math.random() * 2600;
+    unit.nextPatrolGoalAt = now + 5600 + Math.random() * 3400;
     return unit.patrolGoal;
 }
 
@@ -876,7 +868,8 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
             _lanAIReload(unit, now);
         }
         const goal = _lanAIPatrolGoal(unit, now);
-        const speed = SPEED * (player.weapon?.speedMul || 1);
+        const speed = SPEED * (player.weapon?.speedMul || 1)
+            * (LAN.mode === 'team' ? 1.12 : 1);
         _lanAIMoveTowardGoal(unit, goal, dt, speed, now, true);
         player.pitch += (0 - player.pitch) * Math.min(1, dt * 4);
         player.height += (HEIGHT_STAND - player.height) * Math.min(1, dt * 8);
@@ -920,7 +913,7 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         : player.weapon?.key === 'shotgun' ? 4
         : player.weapon?.key === 'odin' ? 12 : 10;
     const wantsReloadCover = player.reloadEnd > now;
-    const wantsLowHpCover = player.hp <= 35 && now >= unit.nextLowHpCoverAt;
+    const wantsLowHpCover = player.hp <= 28 && now >= unit.nextLowHpCoverAt;
     if ((wantsReloadCover || wantsLowHpCover) && !unit.coverGoal) {
         unit.coverGoal = window.LAN_AI_NAV?.findCover(player.pos, aimPos, 10) || null;
         unit.coverUntil = now + (wantsLowHpCover ? 1800 : 2200);
@@ -940,17 +933,17 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         unit.brainState = 'engage';
         if (now >= unit.nextStrafeAt) {
             unit.strafeDir *= -1;
-            unit.nextStrafeAt = now + 650 + Math.random() * 850;
+            unit.nextStrafeAt = now + 420 + Math.random() * 520;
         }
         const nx = distH > 0.001 ? dx / distH : 0;
         const nz = distH > 0.001 ? dz / distH : 0;
         const tx = -nz * unit.strafeDir;
         const tz = nx * unit.strafeDir;
-        const keepDistance = Math.max(3, Math.min(26, preferred));
+        const keepDistance = Math.max(2.4, Math.min(24, preferred - 4.5));
         goal = {
-            x: target.player.pos.x - nx * keepDistance + tx * 2.5,
+            x: target.player.pos.x - nx * keepDistance + tx * 1.8,
             y: target.player.pos.y,
-            z: target.player.pos.z - nz * keepDistance + tz * 2.5,
+            z: target.player.pos.z - nz * keepDistance + tz * 1.8,
         };
         if (!window.LAN_AI_NAV?.isWalkable(goal.x, goal.z, 0.45)) {
             goal = window.LAN_AI_NAV?.randomPointNear(player.pos.x, player.pos.z, 5, 2) || null;
@@ -963,7 +956,8 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         goal = _lanAIPatrolGoal(unit, now);
     }
 
-    let speed = SPEED * (player.weapon?.speedMul || 1);
+    const aggression = LAN.mode === 'team' ? 1.12 : 1;
+    let speed = SPEED * (player.weapon?.speedMul || 1) * aggression;
     if (crouch) speed = SPEED_CROUCH * (player.weapon?.speedMul || 1);
     if (goal) _lanAIMoveTowardGoal(unit, goal, dt, speed, now, false);
 

@@ -13,6 +13,9 @@ let minimapVisible = false;
 function syncMinimapVisibility() {
     if (!minimapEl) return;
     const shouldShow = running && !isOver();
+    if (!shouldShow && typeof window.MINIMAP_CloseLarge === 'function') {
+        window.MINIMAP_CloseLarge();
+    }
     if (shouldShow !== minimapVisible) {
         minimapVisible = shouldShow;
         minimapEl.style.display = shouldShow ? 'block' : 'none';

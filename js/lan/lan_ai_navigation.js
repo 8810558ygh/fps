@@ -261,6 +261,39 @@
         return null;
     }
 
+    function randomMapPoint(x, z, options = {}) {
+        const graph = _graph();
+        const passable = graph.nodes.filter(node => node.passable);
+        if (!passable.length) return null;
+        const minDistance = Math.max(0, Number(options.minDistance) || 0);
+        const towardX = Number(options.towardX);
+        const towardZ = Number(options.towardZ);
+        const hasTarget = Number.isFinite(towardX) && Number.isFinite(towardZ);
+        const diagonal = Math.max(1, Math.hypot(
+            graph.def.maxX - graph.def.minX,
+            graph.def.maxZ - graph.def.minZ
+        ));
+        let best = null;
+        let bestScore = -Infinity;
+        for (let attempt = 0; attempt < 120; attempt++) {
+            const node = passable[Math.floor(Math.random() * passable.length)];
+            const fromDistance = Math.hypot(node.x - x, node.z - z);
+            if (fromDistance < minDistance) continue;
+            const targetDistance = hasTarget
+                ? Math.hypot(node.x - towardX, node.z - towardZ)
+                : diagonal * 0.5;
+            const targetBias = hasTarget ? 1 - Math.min(1, targetDistance / diagonal) : 0;
+            const score = Math.min(52, fromDistance) * 0.8
+                + targetBias * 26
+                + Math.random() * 14;
+            if (score > bestScore) {
+                bestScore = score;
+                best = { x: node.x, y: node.y, z: node.z };
+            }
+        }
+        return best;
+    }
+
     function findCover(origin, threat, radius = 9) {
         if (!origin || !threat) return null;
         const graph = _graph();
@@ -287,6 +320,7 @@
         findCover,
         isWalkable,
         randomPointNear,
+        randomMapPoint,
         clearLine: _lineClear,
         getGraphInfo: () => {
             const graph = _graph();

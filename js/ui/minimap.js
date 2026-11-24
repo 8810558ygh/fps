@@ -11,21 +11,67 @@
 
     let mapSize = 320;
     let dpr = 1;
+    let expanded = false;
+    let largeOverlay = null;
+    let largeTitle = null;
 
     // ★ 新增：视野扇形径向渐变的缓存
     let _viewFovGrad = null;
     let _viewFovGradRadius = -1;
 
     // ★ 新增：取得当前地图的活动半径（半宽）
-    function _getArenaHalf() {
-        return (typeof window.currentArenaHalf === 'number')
-            ? window.currentArenaHalf
-            : ((typeof ARENA !== 'undefined') ? ARENA : 26);
+    function _mapBounds() {
+        const mapId = typeof getCurrentMapId === 'function'
+            ? getCurrentMapId()
+            : 'battlefield';
+        if (mapId === 'desert') {
+            return { minX: -55, maxX: 55, minZ: -55, maxZ: 55 };
+        }
+        if (mapId === 'indoor_complex') {
+            return { minX: -44, maxX: 44, minZ: -36, maxZ: 36 };
+        }
+        return { minX: -24, maxX: 24, minZ: -24, maxZ: 24 };
+    }
+
+    function _projection(size) {
+        const bounds = _mapBounds();
+        const padding = Math.max(8, size * 0.035);
+        const width = Math.max(1, bounds.maxX - bounds.minX);
+        const height = Math.max(1, bounds.maxZ - bounds.minZ);
+        const scale = Math.min(
+            (size - padding * 2) / width,
+            (size - padding * 2) / height
+        );
+        return {
+            bounds,
+            scale,
+            offsetX: (size - width * scale) / 2 - bounds.minX * scale,
+            offsetY: (size - height * scale) / 2 - bounds.minZ * scale,
+            drawWidth: width * scale,
+            drawHeight: height * scale,
+            padding,
+        };
+    }
+
+    function _project(x, z, projection) {
+        return {
+            x: projection.offsetX + x * projection.scale,
+            y: projection.offsetY + z * projection.scale,
+        };
+    }
+
+    function _targetMapSize() {
+        if (!expanded) {
+            return window.matchMedia('(pointer: coarse)').matches ? 210 : 320;
+        }
+        return Math.max(
+            320,
+            Math.floor(Math.min(window.innerWidth * 0.76, window.innerHeight * 0.78, 920))
+        );
     }
 
     function resize() {
-        const isTouch = window.matchMedia('(pointer: coarse)').matches;
-        mapSize = isTouch ? 210 : 320;
+        mapSize = _targetMapSize();
         dpr = Math.min(window.devicePixelRatio || 1, 2);
 
         canvas.width = mapSize * dpr;
@@ -51,24 +97,38 @@
     // ============================================================
     function drawStatic() {
         const s = mapSize;
+        const projection = _projection(s);
         staticCtx.clearRect(0, 0, s, s);
 
         // ---- 底色 ----
-        staticCtx.fillStyle = '#1c1f24';
+        const mapBg = staticCtx.createLinearGradient(0, 0, s, s);
+        mapBg.addColorStop(0, '#0b1822');
+        mapBg.addColorStop(0.55, '#102431');
+        mapBg.addColorStop(1, '#071017');
+        staticCtx.fillStyle = mapBg;
         staticCtx.fillRect(0, 0, s, s);
+        staticCtx.fillStyle = 'rgba(74, 117, 143, 0.08)';
+        staticCtx.fillRect(
+            projection.offsetX,
+            projection.offsetY,
+            projection.drawWidth,
+            projection.drawHeight
+        );
 
         // ---- 网格 ----
-        staticCtx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+        staticCtx.strokeStyle = 'rgba(137, 184, 211, 0.08)';
         staticCtx.lineWidth = 1;
-        const step = s / 4;
-        for (let i = 1; i < 4; i++) {
+        const step = Math.max(18, projection.scale * 10);
+        for (let x = projection.offsetX; x <= projection.offsetX + projection.drawWidth; x += step) {
             staticCtx.beginPath();
-            staticCtx.moveTo(i * step, 0);
-            staticCtx.lineTo(i * step, s);
+            staticCtx.moveTo(x, projection.offsetY);
+            staticCtx.lineTo(x, projection.offsetY + projection.drawHeight);
             staticCtx.stroke();
+        }
+        for (let y = projection.offsetY; y <= projection.offsetY + projection.drawHeight; y += step) {
             staticCtx.beginPath();
-            staticCtx.moveTo(0, i * step);
-            staticCtx.lineTo(s, i * step);
+            staticCtx.moveTo(projection.offsetX, y);
+            staticCtx.lineTo(projection.offsetX + projection.drawWidth, y);
             staticCtx.stroke();
         }
 
@@ -81,35 +141,42 @@
         }
 
         // ★ 修改：动态半宽
-        const half  = _getArenaHalf();
-        const scale = s / (half * 2);
-
-        const wallFill = '#d8d2c6';
-        const wallEdge = 'rgba(30, 30, 34, 0.85)';
-        staticCtx.lineWidth = 0.8;
+        const wallEdge = '#6f9db8';
+        const lowCoverEdge = '#4e758c';
+        staticCtx.lineWidth = 1;
 
         for (const c of colliders) {
             const w = c.x1 - c.x0;
             const h = c.z1 - c.z0;
             // ★ 修改：超大地图物体跳过阈值改用 half
-            if (w > half * 1.5 || h > half * 1.5) continue;
+            if (w > projection.drawWidth / projection.scale * 1.5
+                || h > projection.drawHeight / projection.scale * 1.5) continue;
 
             // ★ 修改：偏移量用 half
-            const x = (c.x0 + half) * scale;
-            const y = (c.z0 + half) * scale;
-            const rectW = Math.max(w * scale, 2);
-            const rectH = Math.max(h * scale, 2);
+            const projected = _project(c.x0, c.z0, projection);
+            const x = projected.x;
+            const y = projected.y;
+            const rectW = Math.max(w * projection.scale, 2);
+            const rectH = Math.max(h * projection.scale, 2);
+            const lowCover = (Number(c.top) || 0) <= 1.45;
 
-            staticCtx.fillStyle = wallFill;
+            staticCtx.fillStyle = lowCover
+                ? 'rgba(39, 70, 86, 0.72)'
+                : 'rgba(28, 51, 66, 0.96)';
             staticCtx.fillRect(x, y, rectW, rectH);
-            staticCtx.strokeStyle = wallEdge;
+            staticCtx.strokeStyle = lowCover ? lowCoverEdge : wallEdge;
             staticCtx.strokeRect(x, y, rectW, rectH);
         }
 
         // ---- 地图边界 ----
-        staticCtx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-        staticCtx.lineWidth = 1.5;
-        staticCtx.strokeRect(0.75, 0.75, s - 1.5, s - 1.5);
+        staticCtx.strokeStyle = 'rgba(127, 180, 210, 0.58)';
+        staticCtx.lineWidth = 1.4;
+        staticCtx.strokeRect(
+            projection.offsetX + 0.5,
+            projection.offsetY + 0.5,
+            projection.drawWidth - 1,
+            projection.drawHeight - 1
+        );
     }
 
     // 复用的临时向量（避免每帧 new）
@@ -307,8 +374,7 @@
         const s = mapSize;
 
         // ★ 修改：动态半宽
-        const half  = _getArenaHalf();
-        const scale = s / (half * 2);
+        const projection = _projection(s);
 
         // 静态层
         ctx.clearRect(0, 0, s, s);
@@ -327,8 +393,9 @@
             yaw: p1.yaw,
             fov: p1.cam.fov,
         };
-        const px = (marker.x + half) * scale;
-        const py = (marker.z + half) * scale;
+        const projectedMarker = _project(marker.x, marker.z, projection);
+        const px = projectedMarker.x;
+        const py = projectedMarker.y;
         const markerColor = cameraMarker ? '#58ff91' : colors.teammate;
         const markerRgb = cameraMarker ? '88,255,145' : colors.teammateRgb;
 
@@ -383,8 +450,9 @@
 
         // ---- 摄像头操作者本人仍以普通队友点显示 ----
         if (cameraMarker) {
-            const ox = (p1.pos.x + half) * scale;
-            const oy = (p1.pos.z + half) * scale;
+            const operator = _project(p1.pos.x, p1.pos.z, projection);
+            const ox = operator.x;
+            const oy = operator.y;
             ctx.beginPath();
             ctx.arc(ox, oy, 4.4, 0, Math.PI * 2);
             ctx.fillStyle = colors.teammate;
@@ -397,8 +465,9 @@
         // ---- 队友始终显示 ----
         const teammates = getMinimapTeammates();
         for (const teammate of teammates) {
-            const tx = (teammate.pos.x + half) * scale;
-            const ty = (teammate.pos.z + half) * scale;
+            const teammatePos = _project(teammate.pos.x, teammate.pos.z, projection);
+            const tx = teammatePos.x;
+            const ty = teammatePos.y;
             ctx.beginPath();
             ctx.arc(tx, ty, 4.4, 0, Math.PI * 2);
             ctx.fillStyle = colors.teammate;
@@ -413,8 +482,9 @@
         for (const enemy of enemies) {
             if (!enemyVisible(enemy)) continue;
             // ★ 修改：坐标换算用 half
-            const ex = (enemy.pos.x + half) * scale;
-            const ey = (enemy.pos.z + half) * scale;
+            const enemyPos = _project(enemy.pos.x, enemy.pos.z, projection);
+            const ex = enemyPos.x;
+            const ey = enemyPos.y;
 
             // 呼吸脉冲
             const t = performance.now() / 450;
@@ -435,6 +505,79 @@
             ctx.stroke();
         }
     }
+
+    function _mapDisplayName() {
+        try {
+            const maps = typeof getAvailableMaps === 'function' ? getAvailableMaps() : [];
+            return maps.find(map => map.id === getCurrentMapId())?.name
+                || '战术地图';
+        } catch {
+            return '战术地图';
+        }
+    }
+
+    function _ensureLargeOverlay() {
+        if (largeOverlay) return;
+        largeOverlay = document.createElement('div');
+        largeOverlay.id = 'minimapLargeOverlay';
+        largeOverlay.setAttribute('aria-hidden', 'true');
+        largeOverlay.innerHTML = [
+            '<div class="minimap-large-head">',
+            '  <strong id="minimapLargeTitle">战术地图</strong>',
+            '  <span>按 M 关闭</span>',
+            '</div>',
+        ].join('');
+        document.body.appendChild(largeOverlay);
+        largeTitle = largeOverlay.querySelector('#minimapLargeTitle');
+    }
+
+    function openLargeMap() {
+        if (expanded || typeof running === 'undefined' || !running || isOver()) return;
+        _ensureLargeOverlay();
+        expanded = true;
+        if (largeTitle) largeTitle.textContent = `${_mapDisplayName()} · 战术地图`;
+        largeOverlay.appendChild(canvas);
+        largeOverlay.style.display = 'flex';
+        largeOverlay.setAttribute('aria-hidden', 'false');
+        canvas.classList.add('minimap-expanded');
+        document.body.classList.add('minimap-large-open');
+        resize();
+        draw();
+    }
+
+    function closeLargeMap() {
+        if (!expanded) return;
+        expanded = false;
+        document.body.classList.remove('minimap-large-open');
+        canvas.classList.remove('minimap-expanded');
+        if (largeOverlay) {
+            largeOverlay.style.display = 'none';
+            largeOverlay.setAttribute('aria-hidden', 'true');
+        }
+        document.body.appendChild(canvas);
+        resize();
+    }
+
+    function toggleLargeMap() {
+        if (expanded) closeLargeMap();
+        else openLargeMap();
+    }
+
+    document.addEventListener('keydown', event => {
+        if (event.code !== 'KeyM' || event.repeat) return;
+        const target = event.target;
+        if (target instanceof HTMLElement
+            && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+        if (typeof isChatOpen === 'function' && isChatOpen()) return;
+        if (typeof running === 'undefined' || !running || isOver()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggleLargeMap();
+    }, true);
+
+    window.MINIMAP_ToggleLarge = toggleLargeMap;
+    window.MINIMAP_CloseLarge = closeLargeMap;
+    window.MINIMAP_IsLarge = () => expanded;
 
     resize();
     window.addEventListener('resize', resize);

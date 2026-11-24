@@ -1345,6 +1345,35 @@ async function main() {
       joinerVisionState,
     })}`);
   }
+  const minimapLargeTest = await host.evaluate(`(() => {
+    MINIMAP_ToggleLarge();
+    const overlay = document.getElementById('minimapLargeOverlay');
+    const map = document.getElementById('minimap');
+    const large = {
+      open: MINIMAP_IsLarge(),
+      overlayVisible: overlay?.style.display === 'flex',
+      canvasWidth: map.width,
+      parentId: map.parentElement?.id || '',
+      title: document.getElementById('minimapLargeTitle')?.textContent || ''
+    };
+    MINIMAP_ToggleLarge();
+    return {
+      large,
+      closed: !MINIMAP_IsLarge(),
+      overlayHidden: overlay?.style.display === 'none',
+      returnedToBody: map.parentElement === document.body,
+      smallWidth: map.width
+    };
+  })()`);
+  if (!minimapLargeTest.large.open
+      || !minimapLargeTest.large.overlayVisible
+      || minimapLargeTest.large.parentId !== 'minimapLargeOverlay'
+      || minimapLargeTest.large.canvasWidth <= minimapLargeTest.smallWidth
+      || !minimapLargeTest.closed
+      || !minimapLargeTest.overlayHidden
+      || !minimapLargeTest.returnedToBody) {
+    throw new Error(`Minimap large map failed: ${JSON.stringify(minimapLargeTest)}`);
+  }
   await host.evaluate(`
     window.dispatchEvent(new KeyboardEvent('keydown', {
       code: 'KeyB', key: 'b', bubbles: true, cancelable: true
@@ -2330,7 +2359,8 @@ async function main() {
       height: p1.height,
       weapon: 'rifle',
       aiming: false,
-      crouching: false
+      crouching: false,
+      spawnReady: true
     });
     running = false;
     await new Promise(resolve => setTimeout(resolve, 350));
@@ -2693,7 +2723,8 @@ async function main() {
         type: 'state',
         x: p1.pos.x, y: p1.pos.y, z: p1.pos.z,
         yaw: p1.yaw, pitch: p1.pitch, height: p1.height,
-        weapon: 'rifle', aiming: false, crouching: false
+        weapon: 'rifle', aiming: false, crouching: false,
+        spawnReady: true
       });
       return true;
     })()`),
@@ -2704,7 +2735,8 @@ async function main() {
         type: 'state',
         x: p1.pos.x, y: p1.pos.y, z: p1.pos.z,
         yaw: p1.yaw, pitch: p1.pitch, height: p1.height,
-        weapon: 'rifle', aiming: false, crouching: false
+        weapon: 'rifle', aiming: false, crouching: false,
+        spawnReady: true
       });
       return true;
     })()`),
@@ -3047,7 +3079,8 @@ async function main() {
       let prepMoved = false;
       let prepNoAimOrTarget = false;
       let prepNoShot = false;
-      let omniscientTracking = false;
+      let enemyInference = false;
+      let widePatrol = false;
       try {
         const now = performance.now();
         LAN.phase = 'prep';
@@ -3087,16 +3120,24 @@ async function main() {
           unit.memory.clear();
           unit.lastPerceptionAt = 0;
           unit.targetId = null;
-          _lanAISelectTarget(unit, now + 100);
-          p1.pos.set(8, 0, 8);
+          const visibleContact = _lanAISelectTarget(unit, now + 100);
+          const knownX = visibleContact?.lastKnownPos?.x;
+          const knownZ = visibleContact?.lastKnownPos?.z;
+          p1.lastShotTime = 0;
+          p1.pos.set(14, 0, 14);
           p1.mesh.position.copy(p1.pos);
           _lanAICanSee = () => false;
           unit.lastPerceptionAt = 0;
           const memoryContact = _lanAISelectTarget(unit, now + 220);
-          omniscientTracking = !!memoryContact
-            && memoryContact.visible
-            && Math.abs(memoryContact.lastKnownPos?.x - 8) < 0.05
-            && Math.abs(memoryContact.lastKnownPos?.z - 8) < 0.05;
+          enemyInference = !!memoryContact
+            && !memoryContact.visible
+            && Math.abs(memoryContact.lastKnownPos?.x - knownX) < 0.05
+            && Math.abs(memoryContact.lastKnownPos?.z - knownZ) < 0.05;
+          unit.patrolGoal = null;
+          unit.nextPatrolGoalAt = 0;
+          const patrol = _lanAIPatrolGoal(unit, now + 300);
+          widePatrol = !!patrol
+            && Math.hypot(patrol.x - unit.player.pos.x, patrol.z - unit.player.pos.z) >= 12;
         } finally {
           _lanAICanSee = savedVisibilityCheck;
           p1.pos.set(0, 0, 0);
@@ -3153,7 +3194,8 @@ async function main() {
         prepMoved,
         prepNoAimOrTarget,
         prepNoShot,
-        omniscientTracking,
+        enemyInference,
+        widePatrol,
         shotWeapon: shotPacket?.weapon || null,
         hitCount: shotPacket?.hits?.length || 0
       };
@@ -3164,7 +3206,8 @@ async function main() {
       || !aiBehaviorTest.prepMoved
       || !aiBehaviorTest.prepNoAimOrTarget
       || !aiBehaviorTest.prepNoShot
-      || !aiBehaviorTest.omniscientTracking
+      || !aiBehaviorTest.enemyInference
+      || !aiBehaviorTest.widePatrol
       || aiBehaviorTest.hitCount < 1) {
     throw new Error(`LAN AI behavior test failed: ${JSON.stringify(aiBehaviorTest)}`);
   }
@@ -3392,6 +3435,35 @@ async function main() {
     || Math.abs(state.cameraRoll) > 0.001
   )) {
     throw new Error(`LAN new match state leaked: ${JSON.stringify(lanNewMatchReset)}`);
+  }
+  await waitForPageExpression(
+    host,
+    `LAN_AI.units.has(${JSON.stringify(survivalAiId)})`,
+    5000,
+    'survival AI ammo unit'
+  );
+  const survivalAmmoTest = await host.evaluate(`(() => {
+    const unit = LAN_AI.units.get(${JSON.stringify(survivalAiId)});
+    if (!unit) return { ok: false };
+    const now = performance.now();
+    const mag = unit.player.weapon.mag;
+    unit.player.ammo = 0;
+    unit.player.reloadEnd = 0;
+    _lanAIReload(unit, now);
+    const reloadStarted = unit.player.reloadEnd > now;
+    unit.player.reloadEnd = now - 1;
+    _lanAICompleteReload(unit, now);
+    return {
+      ok: unit.player.reserve === Infinity && reloadStarted,
+      infiniteReserve: unit.player.reserve === Infinity,
+      reloadStarted,
+      reloadedAmmo: unit.player.ammo,
+      magazineSize: mag
+    };
+  })()`);
+  if (!survivalAmmoTest.ok
+      || survivalAmmoTest.reloadedAmmo !== survivalAmmoTest.magazineSize) {
+    throw new Error(`Survival AI ammo rules failed: ${JSON.stringify(survivalAmmoTest)}`);
   }
   await host.evaluate('LAN_AI.enabled = false; true');
   const hostDamageFlashVisual = await host.evaluate(`new Promise(resolve => {
@@ -4300,6 +4372,7 @@ async function main() {
     spawnSideInvariant,
     minimapSharedVision,
     hostMinimapState,
+    minimapLargeTest,
     prepMoved,
     prepJumped,
     prepFireBlocked,
@@ -4356,6 +4429,7 @@ async function main() {
     aiSeatTest,
     aiBehaviorTest,
     lanNewMatchReset,
+    survivalAmmoTest,
     hostDamageFlashVisual,
     joinerDamageFlashVisual,
     remoteDamageAudioCount,
