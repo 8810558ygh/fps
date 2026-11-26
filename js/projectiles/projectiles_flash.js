@@ -139,6 +139,9 @@ function spawnFlashProjectile(pos, vel, fuseMs, now, serverId, waitForLanResult 
         fuseEnd: now + fuseMs,
         state: 'flying',
         body,
+        _sweepPrevX: pos.x,
+        _sweepPrevY: pos.y,
+        _sweepPrevZ: pos.z,
         _waitUntil: 0,
         _clientSide: isClientSide,
         _waitForLanResult: waitForResult,
@@ -313,6 +316,9 @@ function updateFlashes(dt, now) {
                     s.pos.copy(m);
                 }
             } else if (s.body) {
+                if (typeof resolveProjectileWorld === 'function') {
+                    resolveProjectileWorld(s);
+                }
                 s.pos.set(s.body.position.x, s.body.position.y, s.body.position.z);
                 s.mesh.position.copy(s.pos);
                 _projQuat.set(

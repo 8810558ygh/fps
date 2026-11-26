@@ -124,6 +124,9 @@ function spawnSmokeProjectile(pos, vel, fuseMs, now, serverId, team, waitForLanR
         cloudMesh: null,
         team: (team === 'red') ? 'red' : 'blue',
         body,
+        _sweepPrevX: pos.x,
+        _sweepPrevY: pos.y,
+        _sweepPrevZ: pos.z,
         _waitUntil: 0,
         _clientSide: isClientSide,
         _waitForLanResult: waitForResult,
@@ -161,6 +164,9 @@ function updateSmokes(dt, now) {
                 }
             } else if (s.body) {
                 // 房主 / 单机：物理驱动（含旋转）
+                if (typeof resolveProjectileWorld === 'function') {
+                    resolveProjectileWorld(s);
+                }
                 s.pos.set(s.body.position.x, s.body.position.y, s.body.position.z);
                 s.mesh.position.copy(s.pos);
                 _projQuat.set(

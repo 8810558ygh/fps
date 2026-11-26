@@ -152,6 +152,13 @@ function updatePlayer(p, dt, now) {
     }
 
     if (p.isMedkit) {
+        const lanSurvivalSelf = p.id === 1
+            && typeof gameMode !== 'undefined'
+            && gameMode === 'lan'
+            && window.LAN?.mode === 'survival';
+        if (lanSurvivalSelf) {
+            p.input.fire = false;
+        } else {
         const holding = !!p.input.fire;
         const _maxHp = p.maxHp || HP_MAX;
 
@@ -201,6 +208,7 @@ function updatePlayer(p, dt, now) {
                 const backKey = p.primaryWeaponKey || 'rifle';
                 setWeapon(p, backKey);
             }
+        }
         }
     } else if (p.input.fire && !_stunned) {
         if (p.isMelee) tryMelee(p, now, false);

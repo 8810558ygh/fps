@@ -780,9 +780,10 @@ function cancelSurvivalHeal(room, healerId, reason = 'cancelled') {
   if (!heal) return;
   room.survival.activeHeals.delete(healerId);
   broadcastRoom(room, {
-    type: 'survivalHealCancel',
+    type: heal.self ? 'survivalSelfHealCancel' : 'survivalHealCancel',
     healerId,
     targetId: heal.targetId,
+    playerId: heal.self ? heal.targetId : undefined,
     reason,
   });
 }
@@ -801,11 +802,11 @@ function processSurvivalHeals(room, now) {
       cancelSurvivalHeal(room, healerId, 'invalid-target');
       continue;
     }
-    const distance = Math.hypot(
+    const distance = heal.self ? 0 : Math.hypot(
       healerState.x - targetState.x,
       healerState.z - targetState.z
     );
-    if (distance > SURVIVAL_HEAL_RANGE) {
+    if (!heal.self && distance > SURVIVAL_HEAL_RANGE) {
       cancelSurvivalHeal(room, healerId, 'out-of-range');
       continue;
     }
@@ -816,9 +817,10 @@ function processSurvivalHeals(room, now) {
     const healed = Math.max(0, Math.round(targetState.hp - before));
     survival.activeHeals.delete(healerId);
     broadcastRoom(room, {
-      type: 'survivalHealComplete',
+      type: heal.self ? 'survivalSelfHealComplete' : 'survivalHealComplete',
       healerId,
       targetId: target.id,
+      playerId: heal.self ? target.id : undefined,
       hp: targetState.hp,
       amount: healed,
     });
@@ -1995,6 +1997,36 @@ wss.on('connection', ws => {
     if (msg.type === 'survivalRescueCancel') {
       if (room.mode === 'survival' && room.survival?.activeRescue?.rescuerId === client.id) {
         cancelSurvivalRescue(room, 'released');
+      }
+      return;
+    }
+
+    if (msg.type === 'survivalSelfHealStart') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      const state = room.states.get(client.id);
+      if (!state?.alive || state.downed) return;
+      const maxHp = Math.max(100, Number(state.maxHp) || 100);
+      if (state.hp >= maxHp) return;
+      if (room.survival.activeHeals.has(client.id)) return;
+      const now = Date.now();
+      room.survival.activeHeals.set(client.id, {
+        targetId: client.id,
+        self: true,
+        startAt: now,
+        endAt: now + SURVIVAL_HEAL_MS,
+      });
+      broadcastRoom(room, {
+        type: 'survivalSelfHealStart',
+        playerId: client.id,
+        durationMs: SURVIVAL_HEAL_MS,
+      });
+      return;
+    }
+
+    if (msg.type === 'survivalSelfHealCancel') {
+      if (room.mode === 'survival' && room.survival) {
+        cancelSurvivalHeal(room, client.id, 'released');
       }
       return;
     }

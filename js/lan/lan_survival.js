@@ -658,6 +658,24 @@
 
     function preUpdate(now) {
         if (!isSurvivalContext()) return;
+        if (p1.healing && !p1.healingTeammate) {
+            if (!mouse.leftDown || !p1.isMedkit || p1.downed
+                || p1.deadUntil === Infinity || now > p1.healEnd + 600) {
+                p1.healing = false;
+                p1.healStart = 0;
+                p1.healEnd = 0;
+                if (LANNET.connected) {
+                    LANNET.send({ type: 'survivalSelfHealCancel' });
+                }
+                setPrompt('');
+            } else {
+                p1.input.forward = 0;
+                p1.input.right = 0;
+                p1.input.jump = false;
+                p1.input.aim = false;
+            }
+            return;
+        }
         if (p1.healingTeammate) {
             const target = S.healTargetId ? LAN.models.get(S.healTargetId) : null;
             const state = target ? LAN.playerStates.get(target.netId) : null;
@@ -678,6 +696,26 @@
         if (!mouse.rightDown || !p1.isMedkit || p1.downed
             || p1.healing || p1.beingHealed || gameState !== 'combat') {
             setPrompt('');
+            if (!mouse.rightDown && mouse.leftDown && p1.isMedkit && !p1.downed
+                && !p1.healing && !p1.healingTeammate && !p1.beingHealed
+                && gameState === 'combat') {
+                if ((p1.medkits || 0) <= 0) {
+                    setPrompt('娌℃湁鍖荤枟鍖呬簡');
+                } else if (p1.hp >= (p1.maxHp || HP_MAX)) {
+                    setPrompt('HP 宸叉弧');
+                } else {
+                    p1.healing = true;
+                    p1.healStart = now;
+                    p1.healEnd = now + MEDKIT.useTimeMs;
+                    p1.input.fire = false;
+                    p1.input.forward = 0;
+                    p1.input.right = 0;
+                    p1.input.jump = false;
+                    p1.input.aim = false;
+                    setPrompt('');
+                    LANNET.send({ type: 'survivalSelfHealStart' });
+                }
+            }
             return;
         }
         if ((p1.medkits || 0) <= 0) {
@@ -967,6 +1005,44 @@
                 if (msg.killerId === LAN.selfId) {
                     p1.survivalKills = (p1.survivalKills || 0) + 1;
                     SurvivalState.coins = (SurvivalState.coins || 0) + (msg.coinReward || 0);
+                }
+            }
+            return;
+        }
+        if (msg.type === 'survivalSelfHealStart') {
+            const player = msg.playerId === LAN.selfId ? p1 : LAN.models.get(msg.playerId);
+            if (player) {
+                const start = performance.now();
+                const duration = Math.max(100, Number(msg.durationMs) || MEDKIT.useTimeMs);
+                player.healing = true;
+                player.healStart = start;
+                player.healEnd = start + duration;
+            }
+            return;
+        }
+        if (msg.type === 'survivalSelfHealCancel') {
+            const player = msg.playerId === LAN.selfId ? p1 : LAN.models.get(msg.playerId);
+            if (player) {
+                player.healing = false;
+                player.healStart = 0;
+                player.healEnd = 0;
+            }
+            return;
+        }
+        if (msg.type === 'survivalSelfHealComplete') {
+            const player = msg.playerId === LAN.selfId ? p1 : LAN.models.get(msg.playerId);
+            if (player) {
+                player.healing = false;
+                player.healStart = 0;
+                player.healEnd = 0;
+                player.hp = msg.hp;
+            }
+            if (msg.playerId === LAN.selfId) {
+                p1.medkits = Math.max(0, (p1.medkits || 0) - 1);
+                setWeapon(p1, p1.primaryWeaponKey || 'rifle');
+                if (typeof sPickup === 'function') sPickup(1);
+                if (typeof feed === 'function') {
+                    feed(p1, `✚ 使用医疗包 · HP <b style="color:#ff6b8a">+${msg.amount}</b>`);
                 }
             }
             return;

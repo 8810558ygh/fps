@@ -111,6 +111,18 @@ function _pushTrajPoint(pts, levels, x, y, z, bounceLevel) {
 }
 
 function _trajectoryWorldCollision(prev, pos, vel, radius) {
+    if (typeof window.PROJECTILE_SWEEP_WORLD === 'function') {
+        const hit = window.PROJECTILE_SWEEP_WORLD(prev, pos, radius);
+        if (!hit) return null;
+        pos.set(hit.x, hit.y, hit.z);
+        return {
+            nx: hit.nx,
+            ny: hit.ny,
+            nz: hit.nz,
+            kind: 'world',
+        };
+    }
+
     const nearby = _trajNearbyColliders(pos.x, pos.z);
     for (let i = 0; i < nearby.length; i++) {
         const c = nearby[i];

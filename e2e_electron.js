@@ -2710,6 +2710,77 @@ async function main() {
     ),
   ]);
 
+  const lanProjectileCollisionTest = await host.evaluate(`(() => {
+    const scenarios = [
+      { name: 'wall', x: 0, y: 1.5, z: 11.8, vz: 30, blockedAt: 12.51 },
+      { name: 'cover', x: -40, y: 1.0, z: 28.8, vz: 30, blockedAt: 29.91 },
+      { name: 'door', x: 6, y: 1.5, z: 11.8, vz: 30, mustPass: 14.0 },
+    ];
+
+    function runScenario(kind, scenario) {
+      const id = 'e2e-' + kind + '-' + scenario.name + '-' + Date.now();
+      const origin = new THREE.Vector3(scenario.x, scenario.y, scenario.z);
+      const velocity = new THREE.Vector3(0, 0, scenario.vz);
+      const proj = kind === 'smoke'
+        ? spawnSmokeProjectile(origin, velocity, 10000, performance.now(), id, 'blue', true)
+        : spawnFlashProjectile(origin, velocity, 10000, performance.now(), id, true);
+      const startedAt = performance.now();
+      for (let i = 0; i < 24; i++) {
+        PHYSICS.stepPhysics(1 / 60);
+        const now = startedAt + i * 16.67;
+        if (kind === 'smoke') updateSmokes(1 / 60, now);
+        else updateFlashes(1 / 60, now);
+      }
+
+      const result = {
+        x: proj.pos.x,
+        y: proj.pos.y,
+        z: proj.pos.z,
+      };
+      if (proj.body) PHYSICS.removeProjectileBody(proj.body);
+      if (proj.mesh) scene.remove(proj.mesh);
+      const list = kind === 'smoke' ? activeSmokes : activeFlashes;
+      const index = list.indexOf(proj);
+      if (index >= 0) list.splice(index, 1);
+      return result;
+    }
+
+    const results = {};
+    for (const kind of ['smoke', 'flash']) {
+      results[kind] = {};
+      for (const scenario of scenarios) {
+        results[kind][scenario.name] = runScenario(kind, scenario);
+      }
+    }
+
+    const wallSweep = sweepProjectileWorld(
+      new THREE.Vector3(0, 1.5, 11.8),
+      new THREE.Vector3(0, 1.5, 14),
+      0.09
+    );
+    const doorSweep = sweepProjectileWorld(
+      new THREE.Vector3(6, 1.5, 11.8),
+      new THREE.Vector3(6, 1.5, 14),
+      0.09
+    );
+    return {
+      results,
+      wallSweep,
+      doorSweep,
+      ok: ['smoke', 'flash'].every(kind => {
+        const rows = results[kind];
+        return rows.wall.z < 12.6
+          && rows.cover.z < 30.0
+          && rows.door.z > 14.0;
+      }) && !!wallSweep && !doorSweep,
+    };
+  })()`);
+  if (!lanProjectileCollisionTest.ok) {
+    throw new Error(
+      `Indoor projectile collision failed: ${JSON.stringify(lanProjectileCollisionTest)}`
+    );
+  }
+
   await Promise.all([
     host.evaluate('running = false; true'),
     joiner.evaluate('running = false; true'),
@@ -2810,6 +2881,12 @@ async function main() {
     'Math.abs(SECURITY_GetState().yaw - 2.72) < 0.05 && Math.abs(SECURITY_GetState().pitch - 0.23) < 0.05',
     5000,
     'joiner camera look sync'
+  );
+  await waitForPageExpression(
+    joiner,
+    'Math.abs((SECURITY_GetRenderCamera()?.position.z ?? 999) + 12) < 0.02',
+    5000,
+    'joiner camera render sync'
   );
   const lanSecurityCamera = {
     cameraIndex: await host.evaluate('SECURITY_GetState().cameraIndex'),
@@ -3875,6 +3952,49 @@ async function main() {
     throw new Error(`Remote players heard another player's zombie hit: ${remoteDamageAudioCount}`);
   }
   await host.evaluate(`(() => {
+    const target = LAN.playerStates.get(LAN.selfId);
+    const damage = Math.max(1, Math.min(100, target.armor + target.hp - 50));
+    LANNET.send({
+      type: 'survivalZombieAttack',
+      targetId: LAN.selfId,
+      damage
+    });
+    return true;
+  })()`);
+  await waitForPageExpression(
+    host,
+    'Math.abs(LAN.playerStates.get(LAN.selfId).hp - 50) <= 2',
+    4000,
+    'host wounded for self heal'
+  );
+  await host.evaluate(`
+    p1.medkits = 1;
+    setWeapon(p1, 'medkit');
+    mouse.leftDown = true;
+    true;
+  `);
+  await waitForPageExpression(
+    host,
+    'p1.healing === true',
+    3000,
+    'LAN self heal start'
+  );
+  await waitForPageExpression(
+    host,
+    'LAN.playerStates.get(LAN.selfId).hp >= 98 && p1.medkits === 0 && !p1.healing',
+    5000,
+    'LAN self heal complete'
+  );
+  await host.evaluate('mouse.leftDown = false; true');
+  const lanSelfHealTest = await host.evaluate(`({
+    hp: LAN.playerStates.get(LAN.selfId).hp,
+    medkits: p1.medkits,
+    healing: p1.healing
+  })`);
+  if (lanSelfHealTest.hp < 98 || lanSelfHealTest.medkits !== 0 || lanSelfHealTest.healing) {
+    throw new Error(`LAN self heal failed: ${JSON.stringify(lanSelfHealTest)}`);
+  }
+  await host.evaluate(`(() => {
     const target = LAN.playerStates.get(${JSON.stringify(joinerRoomId)});
     p1.medkits = 1;
     setWeapon(p1, 'medkit');
@@ -4268,6 +4388,7 @@ async function main() {
     remoteDamageNumbers,
     damageFlashAt: await joiner.evaluate('LAN_SURVIVAL_STATE.lastDamageFlashAt'),
     teammateHealTest,
+    selfHealTest: lanSelfHealTest,
     healRangeInterrupt,
     summary: survivalSummaryUi,
     ammoDropUi,
@@ -4425,6 +4546,7 @@ async function main() {
     returnButtonUi,
     returnedRoomUi,
     lanSecurityTest,
+    lanProjectileCollisionTest,
     securityCameraVision,
     aiSeatTest,
     aiBehaviorTest,
