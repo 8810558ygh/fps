@@ -318,6 +318,16 @@ function startReload(p, now) {
     if (p.input) p.input.aim = false;
     if (p.id === 1) mouse.aim = false;
     emitWorldSound('reload', p.pos.x, p.pos.y + p.eyeH, p.pos.z, p.id === 1);
+    if (p.id === 1
+        && typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && window.LAN?.mode === 'survival'
+        && typeof window.LANNET?.send === 'function') {
+        window.LANNET.send({
+            type: 'survivalReloadStart',
+            weapon: w.key,
+        });
+    }
 }
 
 // ===== 开镜切换 =====

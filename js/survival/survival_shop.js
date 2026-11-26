@@ -37,6 +37,20 @@
 
     let _open = false;
 
+    function isLanSurvival() {
+        return typeof gameMode !== 'undefined'
+            && gameMode === 'lan'
+            && window.LAN?.mode === 'survival'
+            && typeof window.IS_SURVIVAL_CONTEXT === 'function'
+            && window.IS_SURVIVAL_CONTEXT();
+    }
+
+    function requestServerPurchase(kind, key) {
+        if (!isLanSurvival() || typeof window.LANNET?.send !== 'function') return false;
+        window.LANNET.send({ type: 'survivalShopBuy', kind, key });
+        return true;
+    }
+
     // ============================================================
     // 是否允许打开
     // ============================================================
@@ -272,6 +286,8 @@
     function onMedkitClick() {
         if (typeof p1 === 'undefined' || !p1) return;
 
+        if (requestServerPurchase('medkit', '')) return;
+
         const cnt = p1.medkits || 0;
         if (cnt >= MEDKIT_MAX) {
             toast(`医疗包已满（${MEDKIT_MAX} 个）`);
@@ -353,6 +369,7 @@
         const unlocked = isUnlocked(key);
 
         if (!unlocked) {
+            if (requestServerPurchase('weapon', key)) return;
             const price = GUN_PRICE[key] || 50;
             if ((SurvivalState.coins || 0) < price) {
                 toast(`金币不足，需要 ${price} 💰`);
@@ -379,6 +396,7 @@
     // 点击：子弹
     // ============================================================
     function onAmmoClick(key) {
+        if (requestServerPurchase('ammo', key)) return;
         if (!isUnlocked(key)) {
             toast('请先解锁该武器');
             if (typeof sEmpty === 'function') sEmpty(1);

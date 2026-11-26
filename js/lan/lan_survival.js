@@ -38,6 +38,7 @@
         portalEl: null,
         endlessChoiceEl: null,
         lastEndAnimation: '',
+        nextShotId: 0,
     };
 
     function isSurvivalContext() {
@@ -51,6 +52,48 @@
 
     function ownState() {
         return LAN.playerStates.get(LAN.selfId);
+    }
+
+    function applySurvivalProfile(profile) {
+        if (!profile || typeof p1 === 'undefined' || !p1) return;
+        SurvivalState.coins = Math.max(0, Number(profile.coins) || 0);
+        if (profile.stats && typeof SurvivalStats !== 'undefined') {
+            SurvivalStats.hp = Math.max(1, Number(profile.stats.hp) || 1);
+            SurvivalStats.damage = Math.max(1, Number(profile.stats.damage) || 1);
+            SurvivalStats.crit = Math.max(1, Number(profile.stats.crit) || 1);
+        }
+        if (Array.isArray(profile.unlockedWeapons)) {
+            SurvivalState.unlockedWeapons = profile.unlockedWeapons.slice();
+        }
+        if (profile.weapons && typeof profile.weapons === 'object') {
+            if (!p1.weaponAmmo) p1.weaponAmmo = {};
+            for (const [key, slot] of Object.entries(profile.weapons)) {
+                p1.weaponAmmo[key] = {
+                    ammo: Math.max(0, Number(slot?.ammo) || 0),
+                    reserve: Math.max(0, Number(slot?.reserve) || 0),
+                };
+            }
+            const heldKey = p1.weapon?.key;
+            if (heldKey && p1.weaponAmmo[heldKey]) {
+                p1.ammo = p1.weaponAmmo[heldKey].ammo;
+                p1.reserve = p1.weaponAmmo[heldKey].reserve;
+            }
+        }
+        p1.medkits = Math.max(0, Number(profile.medkits) || 0);
+        p1.smokeCharges = Math.max(0, Number(profile.smokeCharges) || 0);
+        p1.flashCharges = Math.max(0, Number(profile.flashCharges) || 0);
+        p1.maxHp = Math.max(100, Number(profile.maxHp) || HP_MAX);
+        if (Number.isFinite(Number(profile.hp))) {
+            p1.hp = Math.max(0, Math.min(p1.maxHp, Number(profile.hp)));
+        }
+        const reloadRemain = Math.max(0, Number(profile.reloadRemain) || 0);
+        if (reloadRemain > 0) {
+            p1.reloadEnd = performance.now() + reloadRemain;
+        } else if (profile.reloadRemain === 0) {
+            p1.reloadEnd = 0;
+        }
+        if (window.Shop?.isOpen?.()) window.Shop.render();
+        if (window.StatsPanel?.refresh) window.StatsPanel.refresh();
     }
 
     function survivalPlayers() {
@@ -228,6 +271,9 @@
         if (typeof clearAllZombies === 'function') clearAllZombies();
         if (typeof PlayerZombie?.forceStopMusic === 'function') {
             PlayerZombie.forceStopMusic();
+        }
+        if (typeof LANNET?.send === 'function' && LANNET.connected) {
+            LANNET.send({ type: 'survivalProfileRequest' });
         }
         if (typeof despawnSurvivalPortal === 'function') despawnSurvivalPortal();
         if (typeof despawnAmmoDrop === 'function') despawnAmmoDrop();
@@ -411,6 +457,7 @@
                 y: zombie.pos.y,
                 z: zombie.pos.z,
                 yaw: zombie.yaw,
+                slowElapsedMs: Math.max(0, now - PlayerZombie.slowStartTime),
             });
         }
         LANNET.send({
@@ -452,6 +499,8 @@
                 zombie.mesh.position.copy(zombie.pos);
                 zombie.yaw = Number(item.yaw) || zombie.yaw;
                 zombie.mesh.rotation.y = zombie.yaw;
+                const elapsed = Math.max(0, Number(item.slowElapsedMs) || 0);
+                PlayerZombie.slowStartTime = performance.now() - elapsed;
             }
             zombie._netTargetPos.set(item.x, item.y, item.z);
             zombie._netTargetYaw = item.yaw;
@@ -964,9 +1013,25 @@
     }
 
     function handleMessage(msg) {
-        if (!S.active && msg.type !== 'survivalState') return;
+        if (!S.active
+            && msg.type !== 'survivalState'
+            && msg.type !== 'survivalProfile') return;
         if (msg.type === 'survivalState') {
             applyState(msg);
+            return;
+        }
+        if (msg.type === 'survivalProfile') {
+            applySurvivalProfile(msg);
+            return;
+        }
+        if (msg.type === 'survivalActionResult') {
+            if (!msg.ok && msg.message && typeof toast === 'function') {
+                toast(msg.message);
+            }
+            return;
+        }
+        if (msg.type === 'survivalShotRejected') {
+            if (typeof sEmpty === 'function') sEmpty(1);
             return;
         }
         if (msg.type === 'survivalSnapshot') {
@@ -998,13 +1063,23 @@
                     zombie.mesh.visible = false;
                 }
             }
+            if (msg.attackerId === LAN.selfId
+                && Number.isFinite(Number(msg.damage))
+                && typeof spawnDamageNumber === 'function') {
+                spawnDamageNumber(
+                    new THREE.Vector3(Number(msg.x) || zombie?.pos.x || 0,
+                        Number(msg.y) || zombie?.pos.y || 0,
+                        Number(msg.z) || zombie?.pos.z || 0),
+                    Number(msg.damage),
+                    !!msg.isCrit
+                );
+            }
             if (msg.killed) {
                 if (typeof feed === 'function') {
                     feed(p1, `<b>${msg.killerId === LAN.selfId ? '你' : _lanPlayerName(msg.killerId)}</b> 击杀了一只僵尸`);
                 }
                 if (msg.killerId === LAN.selfId) {
                     p1.survivalKills = (p1.survivalKills || 0) + 1;
-                    SurvivalState.coins = (SurvivalState.coins || 0) + (msg.coinReward || 0);
                 }
             }
             return;
@@ -1038,7 +1113,6 @@
                 player.hp = msg.hp;
             }
             if (msg.playerId === LAN.selfId) {
-                p1.medkits = Math.max(0, (p1.medkits || 0) - 1);
                 setWeapon(p1, p1.primaryWeaponKey || 'rifle');
                 if (typeof sPickup === 'function') sPickup(1);
                 if (typeof feed === 'function') {
@@ -1112,7 +1186,6 @@
                 S.healLockX = null;
                 S.healLockZ = null;
                 p1.healingTeammate = false;
-                p1.medkits = Math.max(0, (p1.medkits || 0) - 1);
                 setWeapon(p1, p1.primaryWeaponKey || 'rifle');
             }
             if (msg.targetId === LAN.selfId) {
@@ -1187,6 +1260,7 @@
             return;
         }
         if (msg.type === 'survivalAmmoDrop') {
+            window._lanActiveAmmoDropId = msg.id || '';
             if (typeof spawnAmmoDrop === 'function') {
                 spawnAmmoDrop(
                     Number(msg.x) || 0,
@@ -1304,29 +1378,50 @@
     window.LAN_SURVIVAL_tryPortalConfirm = tryPortalConfirm;
     window.LAN_SURVIVAL_debugHealTarget = teammateUnderCrosshair;
     window.LAN_SURVIVAL_debugWaveComposition = scaledWaveComposition;
-    window.LAN_SURVIVAL_handleZombieHit = function (zombie, damage, part, point, attackerId = null) {
+    window.LAN_SURVIVAL_sendShot = function (
+        weaponKey,
+        damageKind = 'light',
+        attackerId = null
+    ) {
+        if (!isSurvivalContext()) return null;
+        const shotId = `${LAN.selfId || 'local'}:${++S.nextShotId}:${Math.floor(performance.now())}`;
+        LANNET.send({
+            type: 'survivalShot',
+            shotId,
+            weapon: weaponKey,
+            damageKind,
+            attackerId,
+        });
+        return shotId;
+    };
+    window.LAN_SURVIVAL_handleZombieHit = function (
+        zombie,
+        damage,
+        part,
+        point,
+        attackerId = null,
+        shotId = null,
+        weaponKey = 'rifle',
+        distance = 0
+    ) {
         if (!zombie || !zombie.alive) return;
         if (!zombie.netId) {
             zombie.netId = zombie._isPlayerZombie
                 ? `m${++S.zombieCounter}`
                 : `z${++S.zombieCounter}`;
         }
-        if (zombie._isPlayerZombie && typeof PlayerZombie?.damage === 'function') {
-            PlayerZombie.damage(damage, null);
-        } else {
-            zombie.hp -= damage;
-            if (zombie.hp <= 0) {
-                zombie.hp = 0;
-                zombie.alive = false;
-                zombie.mesh.visible = false;
-            }
-        }
+        if (!shotId) return;
         LANNET.send({
             type: 'survivalZombieHit',
             zombieId: zombie.netId,
-            damage,
             part,
             attackerId,
+            shotId,
+            weapon: weaponKey,
+            distance: Number(distance) || 0,
+            x: point?.x,
+            y: point?.y,
+            z: point?.z,
         });
     };
     window.LAN_SURVIVAL_handleZombieAttack = function (target, damage) {

@@ -207,7 +207,7 @@
 
             const elapsed = now - this.slowStartTime;
             const steps = Math.floor(elapsed / SLOW_INTERVAL);
-            this.slowAmount = steps * SLOW_STEP;
+            this.slowAmount = Math.min(0.5, steps * SLOW_STEP);
 
             const p = this.active._parts;
             if (p && p.pivots) {

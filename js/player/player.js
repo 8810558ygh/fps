@@ -53,6 +53,15 @@ function setWeapon(p, key) {
         p.weaponAmmo[p.weaponKey] = { ammo: p.ammo, reserve: p.reserve };
     }
 
+    if (p.id === 1
+        && p.reloadEnd > performance.now()
+        && typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && window.LAN?.mode === 'survival'
+        && typeof window.LANNET?.send === 'function') {
+        window.LANNET.send({ type: 'survivalReloadCancel' });
+    }
+
     if (key === 'knife') {
         p.weaponKey = 'knife'; p.weapon = MELEE;
         p.isMelee = true; p.isSmoke = false; p.isFlash = false; p.isMedkit = false;

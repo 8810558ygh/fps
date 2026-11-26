@@ -151,6 +151,7 @@ function launch(name, port) {
       ...process.env,
       PORTABLE_EXECUTABLE_DIR: portableDirectory,
       HEROES_DUEL_DATA_DIR: playerData,
+      HEROES_DUEL_E2E: '1',
     },
     stdio: 'ignore',
     windowsHide: true,
@@ -3505,8 +3506,8 @@ async function main() {
   if (lanNewMatchReset.some(state =>
     state.weaponKey !== 'rifle'
     || state.primaryWeaponKey !== 'rifle'
-    || state.ammo !== 25
-    || state.reserve !== 50
+    || state.ammo !== 40
+    || state.reserve !== 100
     || state.medkits !== 0
     || !state.atSpawn
     || state.pitch !== 0
@@ -3700,6 +3701,7 @@ async function main() {
     PlayerZombie.resetWaveFlag();
     const musician = PlayerZombie.spawn(source.x + 3, source.z + 3);
     if (!musician) return false;
+    PlayerZombie.slowStartTime = performance.now() - 26000;
     musician.netId = 'musician-lan-test';
     musician.mesh.visible = true;
     return true;
@@ -3713,12 +3715,38 @@ async function main() {
     6000,
     'LAN musician snapshot'
   );
-  await joiner.evaluate(`LANNET.send({
-    type: 'survivalZombieHit',
-    zombieId: 'musician-lan-test',
-    damage: 999,
-    part: 'head'
-  }); true`);
+  await waitForPageExpression(
+    joiner,
+    'PlayerZombie.slowAmount >= 0.1',
+    5000,
+    'LAN musician authoritative slow sync'
+  );
+  const musicianSlowSync = await Promise.all([
+    host.evaluate('PlayerZombie.slowAmount'),
+    joiner.evaluate('PlayerZombie.slowAmount'),
+  ]);
+  await joiner.evaluate(`(async () => {
+    for (let i = 0; i < 2; i++) {
+      const shotId = 'e2e-musician-' + i + '-' + Date.now();
+      LANNET.send({
+        type: 'survivalShot',
+        shotId,
+        weapon: 'rifle',
+        damageKind: 'light'
+      });
+      await new Promise(resolve => setTimeout(resolve, 110));
+      LANNET.send({
+        type: 'survivalZombieHit',
+        zombieId: 'musician-lan-test',
+        part: 'head',
+        distance: 2,
+        shotId,
+        weapon: 'rifle'
+      });
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
+    return true;
+  })()`);
   await Promise.all([
     waitForPageExpression(host, '!PlayerZombie.active || PlayerZombie.active.dead', 5000, 'host musician death'),
     waitForPageExpression(joiner, '!PlayerZombie.active || PlayerZombie.active.dead', 5000, 'joiner musician death'),
@@ -3726,7 +3754,9 @@ async function main() {
   const survivalMusicZombieTest = {
     compositionIncludesMusician: musicianWaveComposition.includesMusician,
     syncedToJoiner: true,
-    killedOnBothClients: true
+    killedOnBothClients: true,
+    hostSlowAmount: musicianSlowSync[0],
+    joinerSlowAmount: musicianSlowSync[1]
   };
   const survivalAiKillsBefore = await host.evaluate(
     `LAN.playerStates.get(${JSON.stringify(survivalAiId)})?.survivalWaveKills || 0`
@@ -3822,18 +3852,95 @@ async function main() {
     );
     survivalKillZombieId = 'survival-kill-reward-test';
   }
-  await joiner.evaluate(`LANNET.send({
-    type: 'survivalZombieHit',
-    zombieId: ${JSON.stringify(survivalKillZombieId)},
-    damage: 999,
-    part: 'head'
-  }); true`);
+  await joiner.evaluate(`(async () => {
+    const shotId = 'e2e-reward-' + Date.now();
+    LANNET.send({
+      type: 'survivalShot',
+      shotId,
+      weapon: 'rifle',
+      damageKind: 'light'
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    LANNET.send({
+      type: 'survivalZombieHit',
+      zombieId: ${JSON.stringify(survivalKillZombieId)},
+      part: 'head',
+      distance: 2,
+      shotId,
+      weapon: 'rifle'
+    });
+    return true;
+  })()`);
   await waitForPageExpression(
     joiner,
     'SurvivalState.coins > 0 && p1.survivalKills > 0',
     5000,
     'survival zombie kill reward'
   );
+  await joiner.evaluate(
+    "LANNET.send({ type: 'survivalTestGrant', coins: 100 }); true"
+  );
+  await waitForPageExpression(
+    joiner,
+    'SurvivalState.coins >= 100',
+    3000,
+    'survival test coins'
+  );
+  const survivalAuthorityBefore = await joiner.evaluate(`({
+    hp: p1.hp,
+    maxHp: p1.maxHp,
+    ammo: p1.ammo,
+    coins: SurvivalState.coins,
+    medkits: p1.medkits
+  })`);
+  await joiner.evaluate("SurvivalStats.upgrade('hp'); true");
+  await waitForPageExpression(
+    joiner,
+    'p1.maxHp === 120 && LAN.playerStates.get(LAN.selfId)?.maxHp === 120',
+    4000,
+    'server authoritative hp upgrade'
+  );
+  await joiner.evaluate(
+    "LANNET.send({ type: 'survivalShopBuy', kind: 'medkit', key: '' }); true"
+  );
+  await waitForPageExpression(
+    joiner,
+    'p1.medkits === 1',
+    3000,
+    'server authoritative medkit purchase'
+  );
+  await joiner.evaluate(`(() => {
+    LANNET.send({
+      type: 'survivalShot',
+      shotId: 'e2e-ammo-authority-' + Date.now(),
+      weapon: 'rifle',
+      damageKind: 'light'
+    });
+    return true;
+  })()`);
+  await waitForPageExpression(
+    joiner,
+    `p1.ammo === ${survivalAuthorityBefore.ammo - 1}`,
+    3000,
+    'server authoritative ammo consumption'
+  );
+  const survivalAuthorityTest = await joiner.evaluate(`({
+    hpBefore: ${survivalAuthorityBefore.hp},
+    maxHpBefore: ${survivalAuthorityBefore.maxHp},
+    maxHpAfter: p1.maxHp,
+    ammoBefore: ${survivalAuthorityBefore.ammo},
+    ammoAfter: p1.ammo,
+    medkits: p1.medkits,
+    coins: SurvivalState.coins
+  })`);
+  if (survivalAuthorityTest.maxHpAfter !== 120
+      || survivalAuthorityTest.ammoAfter !== survivalAuthorityTest.ammoBefore - 1
+      || survivalAuthorityTest.medkits !== 1
+      || survivalAuthorityTest.coins >= survivalAuthorityBefore.coins + 100) {
+    throw new Error(`Survival server authority failed: ${JSON.stringify(
+      survivalAuthorityTest
+    )}`);
+  }
   await host.evaluate(`(() => {
     clearAllZombies();
     LAN_SURVIVAL_STATE.waveQueue = [];
@@ -3859,15 +3966,32 @@ async function main() {
     zombie.pos.set(p1.pos.x, p1.pos.y, p1.pos.z - 2);
     zombie.mesh.position.copy(zombie.pos);
     zombie.mesh.updateMatrixWorld(true);
-    LAN_tryFire(p1, performance.now() + 5000, WEAPONS.rifle);
     return {
       spawned: true,
-      numbers: document.querySelectorAll('#damageNumbers .dmg-number').length
+      numbers: 0
     };
   })()`);
-  if (!damageNumberTest.spawned || damageNumberTest.numbers < 1) {
+  if (!damageNumberTest.spawned) {
     throw new Error(`Local zombie damage number missing: ${JSON.stringify(damageNumberTest)}`);
   }
+  await waitForPageExpression(
+    joiner,
+    'getAllZombies().some(z => z.alive && z.netId === "local-damage-test")',
+    4000,
+    'local damage zombie server sync'
+  );
+  await host.evaluate(
+    'LAN_tryFire(p1, performance.now() + 5000, WEAPONS.rifle); true'
+  );
+  await waitForPageExpression(
+    host,
+    'document.querySelectorAll("#damageNumbers .dmg-number").length >= 1',
+    3000,
+    'local zombie damage number'
+  );
+  damageNumberTest.numbers = await host.evaluate(
+    'document.querySelectorAll("#damageNumbers .dmg-number").length'
+  );
   const remoteDamageNumbers = await joiner.evaluate(
     'document.querySelectorAll("#damageNumbers .dmg-number").length'
   );
@@ -3908,19 +4032,23 @@ async function main() {
     };
     return true;
   })()`);
-  await host.evaluate(`(() => {
-    const target = LAN.playerStates.get(${JSON.stringify(joinerRoomId)});
-    const damage = Math.max(1, Math.min(100, target.armor + target.hp - 50));
+  await host.evaluate(`(async () => {
     LANNET.send({
       type: 'survivalZombieAttack',
       targetId: ${JSON.stringify(joinerRoomId)},
-      damage
+      damage: 100
+    });
+    await new Promise(resolve => setTimeout(resolve, 120));
+    LANNET.send({
+      type: 'survivalZombieAttack',
+      targetId: ${JSON.stringify(joinerRoomId)},
+      damage: 20
     });
     return true;
   })()`);
   await waitForPageExpression(
     joiner,
-    'Math.abs(LAN.playerStates.get(LAN.selfId).hp - 50) <= 2',
+    'LAN.playerStates.get(LAN.selfId).hp <= 52',
     4000,
     'joiner wounded for heal'
   );
@@ -3968,8 +4096,9 @@ async function main() {
     4000,
     'host wounded for self heal'
   );
+  await host.evaluate("LANNET.send({ type: 'survivalTestGrant', medkits: 1 }); true");
+  await waitForPageExpression(host, 'p1.medkits === 1', 3000, 'host test medkit');
   await host.evaluate(`
-    p1.medkits = 1;
     setWeapon(p1, 'medkit');
     mouse.leftDown = true;
     true;
@@ -3997,7 +4126,7 @@ async function main() {
   }
   await host.evaluate(`(() => {
     const target = LAN.playerStates.get(${JSON.stringify(joinerRoomId)});
-    p1.medkits = 1;
+    LANNET.send({ type: 'survivalTestGrant', medkits: 1 });
     setWeapon(p1, 'medkit');
     p1.pos.set(target.x + 1.4, target.y, target.z);
     const dx = target.x - p1.pos.x;
@@ -4085,7 +4214,7 @@ async function main() {
   );
   await host.evaluate(`(() => {
     const target = LAN.playerStates.get(${JSON.stringify(joinerRoomId)});
-    p1.medkits = 1;
+    LANNET.send({ type: 'survivalTestGrant', medkits: 1 });
     setWeapon(p1, 'medkit');
     p1.pos.set(target.x + 1.4, target.y, target.z);
     const dx = target.x - p1.pos.x;
@@ -4553,6 +4682,7 @@ async function main() {
     aiBehaviorTest,
     lanNewMatchReset,
     survivalAmmoTest,
+    survivalAuthorityTest,
     hostDamageFlashVisual,
     joinerDamageFlashVisual,
     remoteDamageAudioCount,

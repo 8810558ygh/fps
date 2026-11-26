@@ -307,6 +307,15 @@ function updateAmmoDrop(dt, now) {
                 p1.reloadEnd = 0;
             }
 
+            if (typeof gameMode !== 'undefined'
+                && gameMode === 'lan'
+                && window.LAN?.mode === 'survival'
+                && typeof window.LANNET?.send === 'function') {
+                window.LANNET.send({
+                    type: 'survivalAmmoPickup',
+                    dropId: window._lanActiveAmmoDropId || '',
+                });
+            }
             if (typeof sPickup === 'function') sPickup(1);
             if (typeof feed === 'function') feed(p1, `💛 补充 <b style="color:#ffd24a">${w.name}</b> 弹药`);
 

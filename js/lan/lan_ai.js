@@ -357,6 +357,14 @@ function _lanAISetWeapon(unit, key, now) {
     const weapon = WEAPONS[key] ? key : 'rifle';
     const config = WEAPONS[weapon];
     const player = unit.player;
+    if (player.reloadEnd > now
+        && LAN.mode === 'survival'
+        && typeof window.LANNET?.send === 'function') {
+        window.LANNET.send({
+            type: 'survivalReloadCancel',
+            attackerId: unit.id,
+        });
+    }
     _lanInstallSimpleWeapon(player, weapon);
     player.weaponKey = weapon;
     player.primaryWeaponKey = weapon;
@@ -469,6 +477,13 @@ function _lanAIReload(unit, now) {
         return;
     }
     player.reloadEnd = now + weapon.reloadMs;
+    if (LAN.mode === 'survival' && typeof window.LANNET?.send === 'function') {
+        window.LANNET.send({
+            type: 'survivalReloadStart',
+            weapon: weapon.key,
+            attackerId: unit.id,
+        });
+    }
 }
 
 function _lanAICompleteReload(unit, now) {
@@ -479,6 +494,13 @@ function _lanAICompleteReload(unit, now) {
     player.ammo += amount;
     player.reserve -= amount;
     player.reloadEnd = 0;
+    if (LAN.mode === 'survival' && typeof window.LANNET?.send === 'function') {
+        window.LANNET.send({
+            type: 'survivalReloadComplete',
+            weapon: weapon.key,
+            attackerId: unit.id,
+        });
+    }
 }
 
 function _lanAIFire(unit, now) {
@@ -513,6 +535,10 @@ function _lanAIFire(unit, now) {
     _lanAIDir.set(0, 0, -1).applyEuler(_lanAIEuler);
     const pellets = Math.max(1, weapon.pellets || 1);
     const spread = weapon.spread || 0;
+    const survivalShotId = LAN.mode === 'survival'
+        && typeof window.LAN_SURVIVAL_sendShot === 'function'
+        ? window.LAN_SURVIVAL_sendShot(weapon.key, 'light', unit.id)
+        : null;
     const targets = prepareShotTargets();
     const meshToPlayer = new Map();
     const meshToZombie = new Map();
@@ -597,23 +623,10 @@ function _lanAIFire(unit, now) {
                 const rawPart = hit.object.userData.part || '';
                 const part = rawPart.includes('head') ? 'head'
                     : rawPart.includes('leg') ? 'leg' : 'body';
-                let damage = typeof _resolveDamage === 'function'
-                    ? _resolveDamage(weapon, part, hit.distance)
-                    : (part === 'head' ? weapon.dmgHead
-                        : part === 'leg' ? weapon.dmgLeg : weapon.dmgBody);
-                let isCrit = false;
-                if (typeof SurvivalStats !== 'undefined'
-                    && typeof SurvivalStats.rollDamage === 'function') {
-                    const roll = SurvivalStats.rollDamage(damage || 0);
-                    damage = roll.dmg;
-                    isCrit = !!roll.isCrit;
-                }
-                if (typeof spawnDamageNumber === 'function') {
-                    spawnDamageNumber(hit.point, damage, isCrit);
-                }
                 if (typeof window.LAN_SURVIVAL_handleZombieHit === 'function') {
                     window.LAN_SURVIVAL_handleZombieHit(
-                        zombie, damage, part, hit.point, unit.id
+                        zombie, 0, part, hit.point, unit.id,
+                        survivalShotId, weapon.key, hit.distance
                     );
                 }
                 if (typeof spawnSparks === 'function') {

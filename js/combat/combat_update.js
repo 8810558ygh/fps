@@ -77,6 +77,16 @@ function updatePlayer(p, dt, now) {
             const w = p.weapon, need = w.mag - p.ammo, take = Math.min(need, p.reserve);
             p.ammo += take; p.reserve -= take;
             p.reloadEnd = 0;
+            if (p.id === 1
+                && typeof gameMode !== 'undefined'
+                && gameMode === 'lan'
+                && window.LAN?.mode === 'survival'
+                && typeof window.LANNET?.send === 'function') {
+                window.LANNET.send({
+                    type: 'survivalReloadComplete',
+                    weapon: w.key,
+                });
+            }
         }
         if (p.boltEnd > 0 && now >= p.boltEnd) p.boltEnd = 0;
     }

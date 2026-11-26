@@ -64,6 +64,15 @@
 
         upgrade(stat) {
             if (!this.canUpgrade(stat)) return false;
+            const lanSurvival = typeof gameMode !== 'undefined'
+                && gameMode === 'lan'
+                && window.LAN?.mode === 'survival'
+                && typeof window.IS_SURVIVAL_CONTEXT === 'function'
+                && window.IS_SURVIVAL_CONTEXT();
+            if (lanSurvival && typeof window.LANNET?.send === 'function') {
+                window.LANNET.send({ type: 'survivalStatUpgrade', stat });
+                return true;
+            }
             const cost = this.getUpgradeCost(stat);
             if (typeof SurvivalState !== 'undefined' && SurvivalState) {
                 SurvivalState.coins = (SurvivalState.coins || 0) - cost;
@@ -342,5 +351,6 @@
         toggle,
         canOpen,
         isOpen: () => _open,
+        refresh: _render,
     };
 })();

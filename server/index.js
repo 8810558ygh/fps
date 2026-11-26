@@ -64,6 +64,38 @@ const SURVIVAL_REVIVE_RANGE = 2.5;
 const SURVIVAL_HEAL_MS = 1500;
 const SURVIVAL_HEAL_RANGE = 3.2;
 const SURVIVAL_HEAL_AMOUNT = 50;
+const SURVIVAL_MEDKIT_MAX = 1;
+const SURVIVAL_MEDKIT_PRICE = 30;
+const SURVIVAL_STAT_MAX_LEVEL = 5;
+const SURVIVAL_STAT_COSTS = [10, 30, 50, 100];
+const SURVIVAL_HP_BONUS = [0, 20, 50, 90, 150];
+const SURVIVAL_DAMAGE_MUL = [1, 1.25, 1.5, 1.75, 2];
+const SURVIVAL_CRIT_RATE = [0, 0.2, 0.4, 0.6, 0.8];
+const SURVIVAL_WEAPONS = Object.freeze({
+  rifle: {
+    mag: 40, reserveMax: 150, startReserve: 100,
+    reloadMs: 2500, price: 50, pellets: 1, pierce: 0,
+    fireMs: 103, packAmount: 40, packCost: 40,
+  },
+  sniper: {
+    mag: 15, reserveMax: 30, startReserve: 30,
+    reloadMs: 3700, price: 50, pellets: 1, pierce: 1,
+    fireMs: 850, packAmount: 15, packCost: 30,
+  },
+  shotgun: {
+    mag: 10, reserveMax: 50, startReserve: 50,
+    reloadMs: 2400, price: 40, pellets: 12, pierce: 0,
+    fireMs: 350, packAmount: 15, packCost: 30,
+  },
+  odin: {
+    mag: 150, reserveMax: 300, startReserve: 200,
+    reloadMs: 5000, price: 60, pellets: 1, pierce: 0,
+    fireMs: 65, packAmount: 50, packCost: 50,
+  },
+});
+const SURVIVAL_MELEE = Object.freeze({
+  fireMs: 400, lightFireMs: 400, heavyFireMs: 900, maxHits: 8,
+});
 const SECURITY_TERMINAL = { x: -35, z: 26, radius: 2.7 };
 const SECURITY_POWER_PANEL = { x: 35, z: -26, radius: 2.7 };
 const SECURITY_CAMERA_YAWS = [
@@ -83,6 +115,119 @@ const SECURITY_BASE_PITCH = -0.17;
 const SECURITY_PITCH_MIN = -1.0;
 const SECURITY_PITCH_MAX = 0.55;
 const SECURITY_POWER_COOLDOWN_MS = 900;
+
+function createSurvivalProfile(isAI = false) {
+  const weapons = {};
+  for (const [key, def] of Object.entries(SURVIVAL_WEAPONS)) {
+    weapons[key] = {
+      ammo: def.mag,
+      reserve: isAI ? def.reserveMax : def.startReserve,
+    };
+  }
+  return {
+    coins: 0,
+    stats: { hp: 1, damage: 1, crit: 1 },
+    unlockedWeapons: isAI ? Object.keys(SURVIVAL_WEAPONS) : ['rifle'],
+    weapons,
+    medkits: 0,
+    smokeCharges: 0,
+    flashCharges: 0,
+    selectedWeapon: 'rifle',
+    reloadEnd: 0,
+    lastShot: null,
+    infiniteAmmo: !!isAI,
+  };
+}
+
+function ensureSurvivalProfile(client) {
+  if (!client.survivalProfile) {
+    client.survivalProfile = createSurvivalProfile(!!client.isAI);
+  }
+  return client.survivalProfile;
+}
+
+function survivalMaxHp(profile) {
+  const level = Math.max(1, Math.min(SURVIVAL_STAT_MAX_LEVEL, profile.stats.hp || 1));
+  return 100 + (SURVIVAL_HP_BONUS[level - 1] || 0);
+}
+
+function settleSurvivalReload(client, now = Date.now()) {
+  const profile = ensureSurvivalProfile(client);
+  if (!profile.reloadEnd || now < profile.reloadEnd) return false;
+  const key = profile.selectedWeapon;
+  const def = SURVIVAL_WEAPONS[key];
+  const slot = profile.weapons[key];
+  if (def && slot) {
+    const take = Math.min(def.mag - slot.ammo, slot.reserve);
+    slot.ammo += Math.max(0, take);
+    slot.reserve = profile.infiniteAmmo
+      ? def.reserveMax
+      : Math.max(0, slot.reserve - Math.max(0, take));
+  }
+  profile.reloadEnd = 0;
+  return true;
+}
+
+function survivalProfilePayload(client) {
+  const profile = ensureSurvivalProfile(client);
+  const room = client.roomId ? rooms.get(client.roomId) : null;
+  const state = room?.states?.get(client.id);
+  const weapons = {};
+  for (const [key, slot] of Object.entries(profile.weapons)) {
+    weapons[key] = { ammo: slot.ammo, reserve: slot.reserve };
+  }
+  return {
+    type: 'survivalProfile',
+    coins: profile.coins,
+    stats: { ...profile.stats },
+    unlockedWeapons: profile.unlockedWeapons.slice(),
+    weapons,
+    medkits: profile.medkits,
+    smokeCharges: profile.smokeCharges,
+    flashCharges: profile.flashCharges,
+    selectedWeapon: profile.selectedWeapon,
+    maxHp: survivalMaxHp(profile),
+    hp: state?.hp,
+    reloadRemain: Math.max(0, profile.reloadEnd - Date.now()),
+  };
+}
+
+function sendSurvivalProfile(client) {
+  if (!client?.ws) return;
+  send(client.ws, survivalProfilePayload(client));
+}
+
+function survivalZombieDamage(client, weaponKey, part, distance, damageKind) {
+  const profile = ensureSurvivalProfile(client);
+  const normalizedPart = ['head', 'leg', 'body'].includes(part) ? part : 'body';
+  let base = 1;
+  if (weaponKey === 'knife') {
+    base = damageKind === 'heavy' ? 75 : 50;
+  } else {
+    const weapon = WEAPON_DAMAGE[weaponKey];
+    if (!weapon) return null;
+    base = weapon[normalizedPart] || weapon.body;
+    if (weaponKey === 'odin' && Number(distance) > 30) {
+      base = Math.max(1, base * 0.82);
+    }
+  }
+  const damageLevel = Math.max(1, Math.min(
+    SURVIVAL_STAT_MAX_LEVEL,
+    profile.stats.damage || 1
+  ));
+  const critLevel = Math.max(1, Math.min(
+    SURVIVAL_STAT_MAX_LEVEL,
+    profile.stats.crit || 1
+  ));
+  let damage = base * (SURVIVAL_DAMAGE_MUL[damageLevel - 1] || 1);
+  const isCrit = Math.random() < (SURVIVAL_CRIT_RATE[critLevel - 1] || 0);
+  if (isCrit) damage *= 2;
+  return {
+    damage: Math.max(1, Math.min(500, Math.round(damage))),
+    isCrit,
+    part: normalizedPart,
+  };
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -515,6 +660,7 @@ function tryMatchReconnect(room, newClient) {
   newClient.survivalKills = oldClient.survivalKills || 0;
   newClient.survivalWaveKills = oldClient.survivalWaveKills || 0;
   newClient.survivalCoins = oldClient.survivalCoins || 0;
+  newClient.survivalProfile = oldClient.survivalProfile || createSurvivalProfile(!!newClient.isAI);
   newClient.roundStats = oldClient.roundStats || createRoundStats();
   newClient.lastShotAt = oldClient.lastShotAt || 0;
   newClient.lastStateAt = oldClient.lastStateAt || 0;
@@ -530,7 +676,10 @@ function tryMatchReconnect(room, newClient) {
     id: newId,
     room: roomLobby(room),
   });
-  if (room.survival) broadcastSurvivalState(room);
+  if (room.survival) {
+    sendSurvivalProfile(newClient);
+    broadcastSurvivalState(room);
+  }
   if (room.security) broadcastSecurityState(room);
   return { ok: true, oldId, newId };
 }
@@ -611,6 +760,7 @@ function addAIClient(room, team) {
     matchKills: 0,
     matchDeaths: 0,
     matchDamage: 0,
+    survivalProfile: null,
     roundStats: createRoundStats(),
   };
   clients.set(id, aiClient);
@@ -651,6 +801,8 @@ function resetSurvivalRoundState(room) {
   for (const id of room.memberIds) {
     const client = clients.get(id);
     if (!client) continue;
+    const profile = ensureSurvivalProfile(client);
+    const maxHp = survivalMaxHp(profile);
     client.survivalWaveKills = 0;
     client.survivalKills = client.survivalKills || 0;
     room.states.set(id, {
@@ -664,8 +816,8 @@ function resetSurvivalRoundState(room) {
       crouching: false,
       alive: true,
       downed: false,
-      hp: 100,
-      maxHp: 100,
+      hp: maxHp,
+      maxHp,
       armor: 50,
       spawnSlot: slot++,
       aimStage: 0,
@@ -766,6 +918,7 @@ function finishSurvivalMapLoad(room, now) {
   survival.deadZombies.clear();
   survival.activeHeals.clear();
   survival.activeRescue = null;
+  survival.activeAmmoDrop = null;
   prepareSurvivalMapState(room);
   broadcastRoom(room, {
     type: 'survivalMapLoaded',
@@ -811,11 +964,18 @@ function processSurvivalHeals(room, now) {
       continue;
     }
     if (now < heal.endAt) continue;
+    const healerProfile = ensureSurvivalProfile(healer);
+    if (healerProfile.medkits <= 0) {
+      cancelSurvivalHeal(room, healerId, 'no-medkit');
+      continue;
+    }
     const maxHp = Math.max(100, Number(targetState.maxHp) || 100);
     const before = targetState.hp;
     targetState.hp = Math.min(maxHp, targetState.hp + SURVIVAL_HEAL_AMOUNT);
     const healed = Math.max(0, Math.round(targetState.hp - before));
+    healerProfile.medkits = Math.max(0, healerProfile.medkits - 1);
     survival.activeHeals.delete(healerId);
+    sendSurvivalProfile(healer);
     broadcastRoom(room, {
       type: heal.self ? 'survivalSelfHealComplete' : 'survivalHealComplete',
       healerId,
@@ -984,6 +1144,7 @@ function startSurvivalMatch(room) {
     client.survivalKills = 0;
     client.survivalWaveKills = 0;
     client.survivalCoins = 0;
+    client.survivalProfile = createSurvivalProfile(!!client.isAI);
   }
   room.phase = 'survival';
   room.security = null;
@@ -1012,6 +1173,7 @@ function startSurvivalMatch(room) {
     activeRescue: null,
     lastZombieDeath: null,
     lastAmmoDropKey: '',
+    activeAmmoDrop: null,
   };
   resetSurvivalRoundState(room);
   broadcastRoom(room, {
@@ -1019,6 +1181,10 @@ function startSurvivalMatch(room) {
     mode: 'survival',
     mapId,
   });
+  for (const id of room.memberIds) {
+    const member = clients.get(id);
+    if (member) sendSurvivalProfile(member);
+  }
   broadcastSurvivalState(room);
 }
 
@@ -1153,6 +1319,7 @@ function roomTick(room) {
       survival.wave++;
       survival.phase = 'wave';
       survival.phaseEnd = 0;
+      survival.activeAmmoDrop = null;
       for (const id of room.memberIds) {
         const client = clients.get(id);
         if (client) client.survivalWaveKills = 0;
@@ -1216,6 +1383,11 @@ function roomTick(room) {
     const client = clients.get(id);
     const state = room.states.get(id);
     if (!client || !state) continue;
+    const survivalProfile = survivalMode ? ensureSurvivalProfile(client) : null;
+    if (survivalProfile) {
+      state.maxHp = survivalMaxHp(survivalProfile);
+      state.hp = Math.min(state.hp, state.maxHp);
+    }
     players.push({
       id,
       name: client.name,
@@ -1250,7 +1422,9 @@ function roomTick(room) {
       shotAgeMs: Math.max(0, now - (client.lastShotAt || 0)),
       survivalKills: client.survivalKills || 0,
       survivalWaveKills: client.survivalWaveKills || 0,
-      survivalCoins: client.survivalCoins || 0,
+      survivalCoins: survivalProfile
+        ? survivalProfile.coins
+        : (client.survivalCoins || 0),
       skins: client.skins || {},
     });
   }
@@ -1803,6 +1977,10 @@ wss.on('connection', ws => {
           maxHp: Math.max(1, Math.min(10000, Math.round(Number(item.maxHp) || 1))),
           x, y, z,
           yaw: Number(item.yaw) || 0,
+          slowStartedAt: item.type === 'musician'
+            ? (Number(room.survival.zombies.get(netId)?.slowStartedAt)
+              || Date.now() - Math.max(0, Math.min(3600000, Number(item.slowElapsedMs) || 0)))
+            : 0,
         });
       }
       room.survival.zombies = nextZombies;
@@ -1810,9 +1988,268 @@ wss.on('connection', ws => {
       broadcastRoom(room, {
         type: 'survivalSnapshot',
         serverTime: Date.now(),
-        zombies: Array.from(nextZombies.values()),
+        zombies: Array.from(nextZombies.values()).map(zombie => ({
+          ...zombie,
+          slowElapsedMs: zombie.slowStartedAt
+            ? Math.max(0, Date.now() - zombie.slowStartedAt)
+            : 0,
+        })),
         queueRemaining: room.survival.queueRemaining,
       }, client);
+      return;
+    }
+
+    if (msg.type === 'survivalProfileRequest') {
+      if (room.mode === 'survival' && room.survival) {
+        settleSurvivalReload(client, Date.now());
+        sendSurvivalProfile(client);
+      }
+      return;
+    }
+
+    if (msg.type === 'survivalTestGrant'
+        && process.env.HEROES_DUEL_E2E === '1') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      const profile = ensureSurvivalProfile(client);
+      profile.coins += Math.max(0, Math.min(1000, Number(msg.coins) || 0));
+      if (msg.medkits != null) {
+        profile.medkits = Math.max(0, Math.min(5, Number(msg.medkits) || 0));
+      }
+      client.survivalCoins = profile.coins;
+      sendSurvivalProfile(client);
+      return;
+    }
+
+    if (msg.type === 'survivalStatUpgrade') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      const state = room.states.get(client.id);
+      if (!state?.alive || state.downed) return;
+      const profile = ensureSurvivalProfile(client);
+      const stat = String(msg.stat || '');
+      if (!['hp', 'damage', 'crit'].includes(stat)) return;
+      const level = Math.max(1, Math.min(
+        SURVIVAL_STAT_MAX_LEVEL,
+        Number(profile.stats[stat]) || 1
+      ));
+      if (level >= SURVIVAL_STAT_MAX_LEVEL) return;
+      const cost = SURVIVAL_STAT_COSTS[level - 1];
+      if (profile.coins < cost) {
+        send(ws, { type: 'survivalActionResult', ok: false, message: '金币不足' });
+        sendSurvivalProfile(client);
+        return;
+      }
+      profile.coins -= cost;
+      client.survivalCoins = profile.coins;
+      profile.stats[stat] = level + 1;
+      if (stat === 'hp') {
+        const oldMax = state.maxHp || survivalMaxHp(profile);
+        const newMax = survivalMaxHp(profile);
+        state.maxHp = newMax;
+        state.hp = Math.min(newMax, state.hp + Math.max(0, newMax - oldMax));
+      }
+      send(ws, { type: 'survivalActionResult', ok: true, action: 'stat', stat });
+      sendSurvivalProfile(client);
+      return;
+    }
+
+    if (msg.type === 'survivalShopBuy') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      const state = room.states.get(client.id);
+      if (!state?.alive || state.downed) return;
+      const profile = ensureSurvivalProfile(client);
+      const kind = String(msg.kind || '');
+      const key = String(msg.key || '');
+      const reject = message => {
+        send(ws, { type: 'survivalActionResult', ok: false, message });
+        sendSurvivalProfile(client);
+      };
+
+      if (kind === 'weapon') {
+        const def = SURVIVAL_WEAPONS[key];
+        if (!def) return reject('未知武器');
+        if (profile.unlockedWeapons.includes(key)) return reject('武器已解锁');
+        if (profile.coins < def.price) return reject('金币不足');
+        profile.coins -= def.price;
+        profile.unlockedWeapons.push(key);
+        profile.weapons[key] = { ammo: def.mag, reserve: def.startReserve };
+        profile.selectedWeapon = key;
+      } else if (kind === 'ammo') {
+        const def = SURVIVAL_WEAPONS[key];
+        const slot = profile.weapons[key];
+        if (!def || !slot) return reject('未知武器');
+        if (!profile.unlockedWeapons.includes(key)) return reject('武器尚未解锁');
+        const space = Math.max(0, def.reserveMax - slot.reserve);
+        if (space <= 0) return reject('备弹已满');
+        const amount = Math.min(def.packAmount, space);
+        const cost = Math.max(1, Math.round(amount * def.packCost / def.packAmount));
+        if (profile.coins < cost) return reject('金币不足');
+        profile.coins -= cost;
+        slot.reserve += amount;
+      } else if (kind === 'medkit') {
+        if (profile.medkits >= SURVIVAL_MEDKIT_MAX) return reject('医疗包已满');
+        if (profile.coins < SURVIVAL_MEDKIT_PRICE) return reject('金币不足');
+        profile.coins -= SURVIVAL_MEDKIT_PRICE;
+        profile.medkits += 1;
+      } else {
+        return;
+      }
+      client.survivalCoins = profile.coins;
+      send(ws, { type: 'survivalActionResult', ok: true, action: kind, key });
+      sendSurvivalProfile(client);
+      return;
+    }
+
+    if (msg.type === 'survivalAmmoPickup') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      const drop = room.survival.activeAmmoDrop;
+      if (!drop) {
+        sendSurvivalProfile(client);
+        return;
+      }
+      if (drop.pickedBy?.has(client.id)) {
+        sendSurvivalProfile(client);
+        return;
+      }
+      const state = room.states.get(client.id);
+      if (!state?.alive || state.downed) {
+        sendSurvivalProfile(client);
+        return;
+      }
+      if (Math.hypot(state.x - drop.x, state.z - drop.z) > 3.5) {
+        send(ws, { type: 'survivalActionResult', ok: false, message: '距离弹药箱太远' });
+        sendSurvivalProfile(client);
+        return;
+      }
+      const profile = ensureSurvivalProfile(client);
+      for (const [key, def] of Object.entries(SURVIVAL_WEAPONS)) {
+        if (!profile.unlockedWeapons.includes(key)) continue;
+        profile.weapons[key] = {
+          ammo: def.mag,
+          reserve: def.reserveMax,
+        };
+      }
+      drop.pickedBy?.add(client.id);
+      send(ws, { type: 'survivalActionResult', ok: true, action: 'ammoDrop' });
+      sendSurvivalProfile(client);
+      return;
+    }
+
+    if (msg.type === 'survivalShot') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      let shooter = client;
+      if (msg.attackerId != null) {
+        if (room.ownerId !== client.id) return;
+        const requested = clients.get(String(msg.attackerId));
+        if (!requested?.isAI || requested.roomId !== room.code) return;
+        shooter = requested;
+      }
+      const shooterState = room.states.get(shooter.id);
+      if (!shooterState?.alive || shooterState.downed) return;
+      const profile = ensureSurvivalProfile(shooter);
+      settleSurvivalReload(shooter, Date.now());
+      const weaponKey = String(msg.weapon || '').slice(0, 16);
+      const shotId = safeText(msg.shotId, 80);
+      if (!shotId) return;
+      if (profile.lastShot?.id === shotId) return;
+      const now = Date.now();
+      const isMelee = weaponKey === 'knife';
+      const def = SURVIVAL_WEAPONS[weaponKey];
+      if (!isMelee && !def) return;
+      if (!isMelee && !profile.unlockedWeapons.includes(weaponKey)) {
+        send(ws, { type: 'survivalShotRejected', reason: 'locked' });
+        sendSurvivalProfile(shooter);
+        return;
+      }
+      if (profile.reloadEnd > now) {
+        send(ws, { type: 'survivalShotRejected', reason: 'reload' });
+        return;
+      }
+      const cooldown = isMelee
+        ? (msg.damageKind === 'heavy' ? 900 : SURVIVAL_MELEE.fireMs)
+        : def.fireMs;
+      if (now - (shooter.lastSurvivalShotAt || 0) < cooldown * 0.7) return;
+      if (!isMelee) {
+        if (profile.infiniteAmmo) profile.weapons[weaponKey].reserve = def.reserveMax;
+        const slot = profile.weapons[weaponKey];
+        if (!slot || slot.ammo <= 0) {
+          send(ws, { type: 'survivalShotRejected', reason: 'empty' });
+          sendSurvivalProfile(shooter);
+          return;
+        }
+        slot.ammo -= 1;
+      }
+      shooter.lastSurvivalShotAt = now;
+      profile.selectedWeapon = isMelee ? profile.selectedWeapon : weaponKey;
+      const maxHits = isMelee
+        ? SURVIVAL_MELEE.maxHits
+        : Math.max(1, def.pellets * (1 + def.pierce));
+      profile.lastShot = {
+        id: shotId,
+        weapon: weaponKey,
+        damageKind: msg.damageKind === 'heavy' ? 'heavy' : 'light',
+        remainingHits: maxHits,
+        expiresAt: now + 2500,
+      };
+      sendSurvivalProfile(shooter);
+      return;
+    }
+
+    if (msg.type === 'survivalReloadStart') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      let shooter = client;
+      if (msg.attackerId != null) {
+        if (room.ownerId !== client.id) return;
+        const requested = clients.get(String(msg.attackerId));
+        if (!requested?.isAI || requested.roomId !== room.code) return;
+        shooter = requested;
+      }
+      const profile = ensureSurvivalProfile(shooter);
+      settleSurvivalReload(shooter, Date.now());
+      const key = String(msg.weapon || profile.selectedWeapon || '');
+      const def = SURVIVAL_WEAPONS[key];
+      const slot = profile.weapons[key];
+      if (!def || !slot || !profile.unlockedWeapons.includes(key)) return;
+      if (slot.ammo >= def.mag || slot.reserve <= 0) return;
+      profile.selectedWeapon = key;
+      profile.reloadEnd = Date.now() + def.reloadMs;
+      sendSurvivalProfile(shooter);
+      return;
+    }
+
+    if (msg.type === 'survivalReloadComplete') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      let shooter = client;
+      if (msg.attackerId != null) {
+        if (room.ownerId !== client.id) return;
+        const requested = clients.get(String(msg.attackerId));
+        if (!requested?.isAI || requested.roomId !== room.code) return;
+        shooter = requested;
+      }
+      const profile = ensureSurvivalProfile(shooter);
+      if (!profile.reloadEnd) return;
+      if (Date.now() + 80 < profile.reloadEnd) return;
+      profile.reloadEnd = Date.now();
+      settleSurvivalReload(shooter, Date.now());
+      sendSurvivalProfile(shooter);
+      return;
+    }
+
+    if (msg.type === 'survivalReloadCancel') {
+      if (room.mode !== 'survival' || !room.survival) return;
+      let shooter = client;
+      if (msg.attackerId != null) {
+        if (room.ownerId !== client.id) return;
+        const requested = clients.get(String(msg.attackerId));
+        if (!requested?.isAI || requested.roomId !== room.code) return;
+        shooter = requested;
+      }
+      const profile = ensureSurvivalProfile(shooter);
+      if (!profile.reloadEnd) return;
+      profile.reloadEnd = 0;
+      sendSurvivalProfile(shooter);
       return;
     }
 
@@ -1827,7 +2264,23 @@ wss.on('connection', ws => {
         if (!requestedAttacker?.isAI || requestedAttacker.roomId !== room.code) return;
         attacker = requestedAttacker;
       }
-      const damage = Math.max(1, Math.min(500, Math.round(Number(msg.damage) || 0)));
+      const profile = ensureSurvivalProfile(attacker);
+      const shot = profile.lastShot;
+      const shotId = safeText(msg.shotId, 80);
+      if (!shot || shot.id !== shotId || shot.remainingHits <= 0
+          || shot.expiresAt < Date.now()) {
+        return;
+      }
+      const resolved = survivalZombieDamage(
+        attacker,
+        shot.weapon,
+        msg.part,
+        msg.distance,
+        shot.damageKind
+      );
+      if (!resolved) return;
+      const damage = resolved.damage;
+      shot.remainingHits -= 1;
       zombie.hp = Math.max(0, zombie.hp - damage);
       let killed = false;
       let coinReward = 0;
@@ -1842,12 +2295,22 @@ wss.on('connection', ws => {
         attacker.survivalKills = (attacker.survivalKills || 0) + 1;
         attacker.survivalWaveKills = (attacker.survivalWaveKills || 0) + 1;
         coinReward = (zombie.type === 'big' || zombie.type === 'musician') ? 2 : 1;
-        attacker.survivalCoins = (attacker.survivalCoins || 0) + coinReward;
+        const profile = ensureSurvivalProfile(attacker);
+        profile.coins += coinReward;
+        attacker.survivalCoins = profile.coins;
+        sendSurvivalProfile(attacker);
       }
       broadcastRoom(room, {
         type: 'survivalZombieDamaged',
         zombieId: zombie.netId,
         hp: zombie.hp,
+        attackerId: attacker.id,
+        part: resolved.part,
+        damage,
+        isCrit: resolved.isCrit,
+        x: Number.isFinite(Number(msg.x)) ? Number(msg.x) : zombie.x,
+        y: Number.isFinite(Number(msg.y)) ? Number(msg.y) : zombie.y,
+        z: Number.isFinite(Number(msg.z)) ? Number(msg.z) : zombie.z,
         killed,
         killerId: killed ? attacker.id : null,
         coinReward,
@@ -1902,12 +2365,22 @@ wss.on('connection', ws => {
           room.survival.lastAmmoDropKey = dropKey;
           const death = room.survival.lastZombieDeath;
           const center = survivalPortalCenter(room.survival.mapId);
-          broadcastRoom(room, {
-            type: 'survivalAmmoDrop',
-            wave: clearedWave,
+          const drop = {
+            id: dropKey,
+            key: dropKey,
             x: Number.isFinite(death?.x) ? death.x : center.x,
             y: Number.isFinite(death?.y) ? death.y : 0,
             z: Number.isFinite(death?.z) ? death.z : center.z,
+            pickedBy: new Set(),
+          };
+          room.survival.activeAmmoDrop = drop;
+          broadcastRoom(room, {
+            type: 'survivalAmmoDrop',
+            id: drop.id,
+            wave: clearedWave,
+            x: drop.x,
+            y: drop.y,
+            z: drop.z,
           });
         }
       }
@@ -2006,6 +2479,16 @@ wss.on('connection', ws => {
       if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
       const state = room.states.get(client.id);
       if (!state?.alive || state.downed) return;
+      const profile = ensureSurvivalProfile(client);
+      if (profile.medkits <= 0) {
+        send(ws, { type: 'survivalActionResult', ok: false, message: '没有医疗包' });
+        send(ws, {
+          type: 'survivalSelfHealCancel',
+          playerId: client.id,
+          reason: 'no-medkit',
+        });
+        return;
+      }
       const maxHp = Math.max(100, Number(state.maxHp) || 100);
       if (state.hp >= maxHp) return;
       if (room.survival.activeHeals.has(client.id)) return;
@@ -2040,6 +2523,17 @@ wss.on('connection', ws => {
       const targetState = room.states.get(target.id);
       if (!healerState?.alive || healerState.downed
           || !targetState?.alive || targetState.downed) return;
+      const healerProfile = ensureSurvivalProfile(client);
+      if (healerProfile.medkits <= 0) {
+        send(ws, { type: 'survivalActionResult', ok: false, message: '没有医疗包' });
+        send(ws, {
+          type: 'survivalHealCancel',
+          healerId: client.id,
+          targetId: target.id,
+          reason: 'no-medkit',
+        });
+        return;
+      }
       const distance = Math.hypot(
         healerState.x - targetState.x,
         healerState.z - targetState.z
@@ -2090,6 +2584,7 @@ wss.on('connection', ws => {
         room.survival.deadZombies.clear();
         room.survival.activeHeals.clear();
         room.survival.activeRescue = null;
+        room.survival.activeAmmoDrop = null;
         broadcastSurvivalState(room);
         broadcastRoom(room, {
           type: 'survivalMapChange',
@@ -2262,8 +2757,19 @@ wss.on('connection', ws => {
       state.yaw = Number(msg.yaw) || 0;
       state.pitch = Number(msg.pitch) || 0;
       state.height = Math.max(0.8, Math.min(2.2, Number(msg.height) || 1.84));
-      state.maxHp = Math.max(100, Math.min(300, Number(msg.maxHp) || 100));
-      state.weapon = String(msg.weapon || 'rifle').slice(0, 16);
+      if (room.mode === 'survival') {
+        const profile = ensureSurvivalProfile(client);
+        state.maxHp = survivalMaxHp(profile);
+        const requestedWeapon = String(msg.weapon || 'rifle').slice(0, 16);
+        if (SURVIVAL_WEAPONS[requestedWeapon]
+            && profile.unlockedWeapons.includes(requestedWeapon)) {
+          profile.selectedWeapon = requestedWeapon;
+        }
+        state.weapon = requestedWeapon;
+      } else {
+        state.maxHp = Math.max(100, Math.min(300, Number(msg.maxHp) || 100));
+        state.weapon = String(msg.weapon || 'rifle').slice(0, 16);
+      }
       state.crouching = !!msg.crouching;
       state.aiming = !!msg.aiming;
       state.aimStage = Math.max(0, Math.min(2, Number(msg.aimStage) || 0));
@@ -2394,7 +2900,10 @@ wss.on('connection', ws => {
             client.survivalKills = (client.survivalKills || 0) + 1;
             client.survivalWaveKills = (client.survivalWaveKills || 0) + 1;
             coinReward = (zombie.type === 'big' || zombie.type === 'musician') ? 2 : 1;
-            client.survivalCoins = (client.survivalCoins || 0) + coinReward;
+            const profile = ensureSurvivalProfile(client);
+            profile.coins += coinReward;
+            client.survivalCoins = profile.coins;
+            sendSurvivalProfile(client);
           }
           broadcastRoom(room, {
             type: 'survivalZombieDamaged',
