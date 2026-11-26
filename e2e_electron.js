@@ -150,6 +150,7 @@ function launch(name, port) {
     env: {
       ...process.env,
       PORTABLE_EXECUTABLE_DIR: portableDirectory,
+      HEROES_DUEL_DATA_DIR: playerData,
     },
     stdio: 'ignore',
     windowsHide: true,

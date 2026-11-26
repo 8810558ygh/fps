@@ -23,7 +23,6 @@ let broadcastSocket = null;
 let broadcastTimer = null;
 let shuttingDown = false;
 let playerDataDirectory = '';
-let playerDataBackupDirectory = '';
 let profileRecord = null;
 let matchHistoryRecord = null;
 let settingsRecord = null;
@@ -35,18 +34,6 @@ function writeJsonAtomic(filePath, value) {
   const temporaryPath = `${filePath}.tmp`;
   fs.writeFileSync(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   fs.renameSync(temporaryPath, filePath);
-  if (playerDataBackupDirectory
-      && path.dirname(filePath) === playerDataDirectory) {
-    try {
-      fs.mkdirSync(playerDataBackupDirectory, { recursive: true });
-      fs.copyFileSync(filePath, path.join(
-        playerDataBackupDirectory,
-        path.basename(filePath)
-      ));
-    } catch (error) {
-      console.warn('[profile] failed to update data backup:', error.message);
-    }
-  }
 }
 
 function readJsonFile(filePath, fallback) {
@@ -79,23 +66,24 @@ function sanitizeSkins(value) {
 }
 
 function executableDataDirectory() {
-  if (process.env.PORTABLE_EXECUTABLE_DIR) {
-    return path.resolve(process.env.PORTABLE_EXECUTABLE_DIR, '双雄对决资料');
+  if (process.env.HEROES_DUEL_DATA_DIR) {
+    return path.resolve(process.env.HEROES_DUEL_DATA_DIR);
   }
-  if (app.isPackaged) {
-    return path.join(path.dirname(process.execPath), '双雄对决资料');
-  }
-  return path.join(path.resolve(__dirname, '..'), '双雄对决资料');
+  return path.join(app.getPath('documents'), '双雄对决资料');
 }
 
 function restoreLegacyPlayerData(preferredDirectory) {
   const preferredProfile = path.join(preferredDirectory, 'profile.json');
   if (fs.existsSync(preferredProfile)) return preferredDirectory;
 
+  const executableDirectory = path.dirname(process.execPath);
+  const executableParent = path.dirname(executableDirectory);
   const candidates = [
+    path.join(executableDirectory, '双雄对决资料'),
+    path.join(executableParent, '双雄对决资料'),
+    path.join(path.resolve(__dirname, '..'), '双雄对决资料'),
+    path.join(os.homedir(), '双雄对决资料'),
     path.join(os.tmpdir(), 'heroes-duel-data-preserve'),
-    path.join(path.dirname(path.dirname(preferredDirectory)), '双雄对决资料备份'),
-    path.join(path.dirname(path.dirname(preferredDirectory)), '双雄对决资料'),
     path.join(app.getPath('userData'), '双雄对决资料'),
   ];
   const valid = candidates
@@ -127,9 +115,6 @@ function initializePlayerData() {
   try {
     fs.mkdirSync(preferredDirectory, { recursive: true });
     playerDataDirectory = preferredDirectory;
-    playerDataBackupDirectory = app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR
-      ? path.join(path.dirname(path.dirname(preferredDirectory)), '双雄对决资料备份')
-      : '';
   } catch (error) {
     throw new Error(`无法在游戏目录创建资料文件夹：${preferredDirectory}`);
   }
@@ -193,6 +178,20 @@ function initializePlayerData() {
     '移动游戏时请连“双雄对决资料”文件夹一起移动。',
     '卸载游戏前请先备份这个文件夹，避免被安装程序删除。',
     '游戏内可在“设置 → 玩家资料”修改 ID 并查看战绩。',
+    '关闭游戏后再手动编辑 JSON 文件，避免写入冲突。',
+    '',
+  ].join('\r\n'), 'utf8');
+
+  fs.writeFileSync(readmePath, [
+    '《双雄对决》玩家资料文件夹',
+    '',
+    'profile.json：玩家 ID、武器皮肤等个人资料。',
+    'matches.json：最近的联机比赛战绩，最多保留 500 场。',
+    'settings.json：游戏设置。',
+    '',
+    '正式安装版固定从 Windows 用户“文档”目录读取资料。',
+    '游戏升级、覆盖安装或重新安装不会删除这里的资料。',
+    '这是个人资料唯一使用的目录，不再额外生成备份副本。',
     '关闭游戏后再手动编辑 JSON 文件，避免写入冲突。',
     '',
   ].join('\r\n'), 'utf8');
