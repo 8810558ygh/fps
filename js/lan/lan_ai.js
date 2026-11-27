@@ -31,6 +31,8 @@ const LAN_AI = {
     lastStateSentAt: 0,
     lastVisionSentAt: 0,
     roundKey: '',
+    rescueAssignments: new Map(),
+    rescueAssignmentsAt: 0,
 };
 window.LAN_AI = LAN_AI;
 
@@ -434,6 +436,10 @@ function _lanAIResetUnit(unit, state, now) {
     unit.coverUntil = 0;
     unit.nextLowHpCoverAt = 0;
     unit.brainState = 'patrol';
+    unit.rescueTargetId = null;
+    unit.rescueCommitted = false;
+    unit.rescueNextStartAt = 0;
+    unit.rescueTarget = null;
     unit.nextMoveChange = now + 500;
     unit.nextJumpAt = now + 3000;
     unit.nextJitterAt = now;
@@ -503,6 +509,144 @@ function _lanAICompleteReload(unit, now) {
     }
 }
 
+function _lanAIPlayerById(id) {
+    if (id === LAN.selfId) return typeof p1 !== 'undefined' ? p1 : null;
+    return LAN.models.get(id) || null;
+}
+
+function _lanAIRescuePathDistance(unit, target) {
+    if (!unit || !target) return Infinity;
+    const path = window.LAN_AI_NAV?.findPath?.(
+        { x: unit.player.pos.x, z: unit.player.pos.z },
+        { x: target.pos.x, z: target.pos.z }
+    );
+    if (Array.isArray(path) && path.length > 0) {
+        let total = 0;
+        let previous = { x: unit.player.pos.x, z: unit.player.pos.z };
+        for (const point of path) {
+            total += Math.hypot(point.x - previous.x, point.z - previous.z);
+            previous = point;
+        }
+        return total + Math.hypot(target.pos.x - previous.x, target.pos.z - previous.z);
+    }
+    return Math.hypot(target.pos.x - unit.player.pos.x, target.pos.z - unit.player.pos.z);
+}
+
+function _lanAIRefreshRescueAssignments(now) {
+    const assignments = LAN_AI.rescueAssignments;
+    if (LAN.mode !== 'survival'
+        || window.LAN_SURVIVAL_STATE?.phase !== 'prep') {
+        assignments.clear();
+        return;
+    }
+
+    const humanActiveTargets = new Set();
+    const activeRescue = window.LAN_SURVIVAL_STATE?.activeRescue;
+    if (activeRescue && activeRescue.rescuerId === LAN.selfId) {
+        humanActiveTargets.add(activeRescue.targetId);
+    }
+    for (const rescue of window.LAN_SURVIVAL_STATE?.remoteRescues?.values?.() || []) {
+        if (!LAN.playerStates.get(rescue.rescuerId)?.isAI) {
+            humanActiveTargets.add(rescue.targetId);
+        }
+    }
+    const liveTargets = new Set();
+    for (const [id, state] of LAN.playerStates) {
+        if (state?.downed && state.connected !== false) liveTargets.add(id);
+    }
+
+    const usedTargets = new Set();
+    const usedUnits = new Set();
+    for (const [unitId, targetId] of Array.from(assignments.entries())) {
+        const unit = LAN_AI.units.get(unitId);
+        const unitState = LAN.playerStates.get(unitId);
+        if (!unit || !unitState?.alive || unitState.downed
+            || !liveTargets.has(targetId)
+            || humanActiveTargets.has(targetId)
+            || usedTargets.has(targetId)) {
+            assignments.delete(unitId);
+            continue;
+        }
+        usedTargets.add(targetId);
+        usedUnits.add(unitId);
+    }
+
+    const pairs = [];
+    for (const [unitId, unit] of LAN_AI.units) {
+        const unitState = LAN.playerStates.get(unitId);
+        if (!unit || !unitState?.alive || unitState.downed || usedUnits.has(unitId)) continue;
+        for (const targetId of liveTargets) {
+            if (targetId === unitId || usedTargets.has(targetId)
+                || humanActiveTargets.has(targetId)) continue;
+            const target = _lanAIPlayerById(targetId);
+            if (!target) continue;
+            pairs.push({
+                unitId,
+                targetId,
+                distance: _lanAIRescuePathDistance(unit, target),
+            });
+        }
+    }
+    pairs.sort((a, b) => a.distance - b.distance);
+    for (const pair of pairs) {
+        if (usedUnits.has(pair.unitId) || usedTargets.has(pair.targetId)) continue;
+        assignments.set(pair.unitId, pair.targetId);
+        usedUnits.add(pair.unitId);
+        usedTargets.add(pair.targetId);
+    }
+}
+
+function _lanAIRescueTargetForUnit(unit) {
+    const targetId = LAN_AI.rescueAssignments.get(unit.id);
+    if (!targetId) return null;
+    const state = LAN.playerStates.get(targetId);
+    const player = _lanAIPlayerById(targetId);
+    if (!state?.downed || state.connected === false || !player) {
+        LAN_AI.rescueAssignments.delete(unit.id);
+        return null;
+    }
+    return { id: targetId, state, player };
+}
+
+function _lanAIActiveRescue(unit) {
+    if (!unit) return null;
+    const remote = window.LAN_SURVIVAL_STATE?.remoteRescues?.get?.(unit.id);
+    if (remote) return remote;
+    const local = window.LAN_SURVIVAL_STATE?.activeRescue;
+    return local?.rescuerId === unit.id ? local : null;
+}
+
+function _lanAICancelRescue(unit, notifyServer = true) {
+    if (!unit) return;
+    const hadRescue = !!unit.rescueCommitted;
+    if (hadRescue && notifyServer
+        && LAN.mode === 'survival'
+        && window.LANNET?.connected
+        && typeof window.LANNET?.send === 'function') {
+        window.LANNET.send({
+            type: 'survivalRescueCancel',
+            rescuerId: unit.id,
+        });
+    }
+    unit.rescueCommitted = false;
+    unit.rescueTargetId = null;
+    unit.rescueTarget = null;
+    unit.rescueNextStartAt = 0;
+    LAN_AI.rescueAssignments.delete(unit.id);
+}
+
+function _lanAIStartRescue(unit, target, now) {
+    unit.rescueCommitted = true;
+    unit.rescueTargetId = target.id;
+    unit.rescueTarget = target;
+    unit.rescueNextStartAt = now + 1200;
+    window.LANNET?.send?.({
+        type: 'survivalRescueStart',
+        targetId: target.id,
+        rescuerId: unit.id,
+    });
+}
+
 function _lanAIFire(unit, now) {
     const player = unit.player;
     const target = unit.target;
@@ -570,6 +714,7 @@ function _lanAIFire(unit, now) {
     }
 
     const hitsToSend = [];
+    const impactsToSend = [];
     const pierced = new Set();
     let firstEnd = null;
 
@@ -646,7 +791,16 @@ function _lanAIFire(unit, now) {
             if (typeof spawnSparks === 'function') spawnSparks(hit.point, 0xffd28a);
             if (typeof spawnBulletHole === 'function'
                 && typeof getHitWorldNormal === 'function') {
-                spawnBulletHole(hit.point, getHitWorldNormal(hit));
+                const normal = getHitWorldNormal(hit);
+                spawnBulletHole(hit.point, normal);
+                impactsToSend.push({
+                    x: hit.point.x,
+                    y: hit.point.y,
+                    z: hit.point.z,
+                    nx: normal.x,
+                    ny: normal.y,
+                    nz: normal.z,
+                });
             }
             break;
         }
@@ -664,6 +818,7 @@ function _lanAIFire(unit, now) {
         attackerId: unit.id,
         weapon: weapon.key,
         hits: hitsToSend.slice(0, 16),
+        impacts: impactsToSend.slice(0, 24),
         visual: firstEnd ? {
             sx: _lanAIEye.x, sy: _lanAIEye.y, sz: _lanAIEye.z,
             ex: firstEnd.x, ey: firstEnd.y, ez: firstEnd.z,
@@ -790,6 +945,65 @@ function _lanAIPrepTick(unit, dt, now) {
     unit.perception.length = 0;
     unit.brainState = 'prep-patrol';
 
+    if (now - LAN_AI.rescueAssignmentsAt >= 250) {
+        LAN_AI.rescueAssignmentsAt = now;
+        _lanAIRefreshRescueAssignments(now);
+    }
+    const rescueTarget = _lanAIRescueTargetForUnit(unit);
+    if (rescueTarget) {
+        unit.brainState = 'prep-rescue';
+        const dx = rescueTarget.player.pos.x - player.pos.x;
+        const dz = rescueTarget.player.pos.z - player.pos.z;
+        const distance = Math.hypot(dx, dz);
+        const verticalDistance = Math.abs(rescueTarget.player.pos.y - player.pos.y);
+        const rescueReach = 1.9;
+
+        if (distance > rescueReach) {
+            if (unit.rescueCommitted) _lanAICancelRescue(unit);
+            const speed = SPEED * (player.weapon?.speedMul || 1) * 1.05;
+            _lanAIMoveTowardGoal(unit, rescueTarget.player.pos, dt, speed, now, true);
+            const standK = Math.min(1, dt * 10);
+            player.height += (HEIGHT_STAND - player.height) * standK;
+            player.eyeH += (stanceEye(HEIGHT_STAND) - player.eyeH) * standK;
+            player.pitch += (0 - player.pitch) * Math.min(1, dt * 5);
+            _lanAIApplyPhysics(unit, dt);
+            _lanAISyncVisual(unit);
+            return;
+        }
+
+        unit.navGoal = null;
+        unit.navPath = [];
+        unit.navPathIndex = 0;
+        unit.nextPathRefreshAt = 0;
+
+        const wantYaw = distance > 0.05 ? Math.atan2(-dx, -dz) : player.yaw;
+        const yawDiff = _lanAINormalizeAngle(wantYaw - player.yaw);
+        const maxTurn = LAN_AI_CFG.aimTurnSpeed * dt;
+        player.yaw += Math.max(-maxTurn, Math.min(maxTurn, yawDiff));
+        player.pitch += (0.16 - player.pitch) * Math.min(1, dt * 6);
+        const crouchK = Math.min(1, dt * 10);
+        player.height += (HEIGHT_CROUCH - player.height) * crouchK;
+        player.eyeH += (stanceEye(HEIGHT_CROUCH) - player.eyeH) * crouchK;
+        player.aiming = false;
+        player.aimStage = 0;
+
+        const activeRescue = _lanAIActiveRescue(unit);
+        if (!activeRescue
+            && verticalDistance <= 1.2
+            && now >= (unit.rescueNextStartAt || 0)) {
+            _lanAIStartRescue(unit, rescueTarget, now);
+        } else if (activeRescue) {
+            unit.rescueCommitted = true;
+            unit.rescueTargetId = rescueTarget.id;
+            unit.rescueTarget = rescueTarget;
+        }
+        _lanAIApplyPhysics(unit, dt);
+        _lanAISyncVisual(unit);
+        return;
+    }
+
+    if (unit.rescueCommitted) _lanAICancelRescue(unit);
+
     if (!unit.prepGoal || now >= unit.nextPrepGoalAt
         || Math.hypot(player.pos.x - unit.prepGoal.x, player.pos.z - unit.prepGoal.z) < 0.8) {
         const center = unit.spawn || player.pos;
@@ -803,6 +1017,9 @@ function _lanAIPrepTick(unit, dt, now) {
     if (!move.moved) {
         player.yaw += Math.sin(now * 0.0013 + unit.player.pos.x) * dt * 0.35;
     }
+    const standK = Math.min(1, dt * 8);
+    player.height += (HEIGHT_STAND - player.height) * standK;
+    player.eyeH += (stanceEye(HEIGHT_STAND) - player.eyeH) * standK;
     player.pitch += (0 - player.pitch) * Math.min(1, dt * 4);
     _lanAIApplyPhysics(unit, dt);
     _lanAISyncVisual(unit);
@@ -836,6 +1053,7 @@ function _lanAIPatrolGoal(unit, now) {
 function _lanAIUpdateUnit(unit, state, now, dt) {
     const player = unit.player;
     if (state.downed && state.connected !== false) {
+        _lanAICancelRescue(unit);
         player.downed = true;
         player.deadUntil = Infinity;
         player.baseVisible = true;
@@ -849,6 +1067,7 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         return;
     }
     if (!state.alive || state.connected === false) {
+        _lanAICancelRescue(unit);
         player.downed = false;
         player.deadUntil = Infinity;
         player.baseVisible = false;
@@ -868,6 +1087,7 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
         _lanAIPrepTick(unit, dt, now);
         return;
     }
+    if (unit.rescueCommitted) _lanAICancelRescue(unit);
 
     const target = _lanAISelectTarget(unit, now);
     if (!target) {
@@ -1060,6 +1280,7 @@ function _lanAISendStates(now, force = false) {
             aimStage: Math.max(0, Math.min(2, Number(player.aimStage) || 0)),
             crouching: player.height < HEIGHT_STAND - 0.1,
             reloadRemain: Math.max(0, player.reloadEnd - now),
+            rescuingTargetId: unit.rescueCommitted ? unit.rescueTargetId : null,
         });
     }
     if (states.length > 0) {
@@ -1112,9 +1333,11 @@ function LAN_AI_tick(dt, now) {
 
 function LAN_AI_reset() {
     LAN_AI.units.clear();
+    LAN_AI.rescueAssignments.clear();
     LAN_AI.lastStateSentAt = 0;
     LAN_AI.lastVisionSentAt = 0;
     LAN_AI.roundKey = '';
+    LAN_AI.rescueAssignmentsAt = 0;
 }
 
 window.LAN_AI_tick = LAN_AI_tick;

@@ -42,6 +42,7 @@ function LAN_tryFire(p, now, weaponCfg) {
         + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p) : 0);
     const muzzleStart = muzzleWorld(p, _rcMuzzle).clone();
     const hitsToSend = [];
+    const impactsToSend = [];
     let showedHitmark = false;
     let firstEnd = null;
 
@@ -136,6 +137,14 @@ function LAN_tryFire(p, now, weaponCfg) {
                 spawnSparks(hit.point, 0xffd28a);
                 const normal = getHitWorldNormal(hit);
                 spawnBulletHole(hit.point, normal);
+                impactsToSend.push({
+                    x: hit.point.x,
+                    y: hit.point.y,
+                    z: hit.point.z,
+                    nx: normal.x,
+                    ny: normal.y,
+                    nz: normal.z,
+                });
                 emitWorldSound('hit', hit.point.x, hit.point.y, hit.point.z, true);
                 break;
             }
@@ -153,7 +162,7 @@ function LAN_tryFire(p, now, weaponCfg) {
     LAN_onLocalShot(hitsToSend, w.key, firstEnd ? {
         sx: muzzleStart.x, sy: muzzleStart.y, sz: muzzleStart.z,
         ex: firstEnd.x, ey: firstEnd.y, ez: firstEnd.z,
-    } : null);
+    } : null, impactsToSend);
 }
 
 function LAN_tryMelee(p, now, isHeavy) {
@@ -238,9 +247,20 @@ function LAN_tryMelee(p, now, isHeavy) {
         if (!barrel) {
             spawnSparks(hit.point, 0xffd28a);
             const normal = getHitWorldNormal(hit);
+            const impact = {
+                x: hit.point.x,
+                y: hit.point.y,
+                z: hit.point.z,
+                nx: normal.x,
+                ny: normal.y,
+                nz: normal.z,
+                yaw: p.yaw,
+                isVertical: !!isHeavy,
+            };
             if (typeof spawnSlashMark === 'function') {
                 spawnSlashMark(hit.point, normal, p.yaw, isHeavy);
             }
+            LAN_onLocalMelee([], 0, impact);
         }
         return;
     }
@@ -266,7 +286,7 @@ function LAN_tryMelee(p, now, isHeavy) {
     emitWorldSound('hit', firstHitPoint.x, firstHitPoint.y, firstHitPoint.z, true);
     hitmark(p);
     sHit(1);
-    LAN_onLocalMelee(appliedTargets);
+    LAN_onLocalMelee(appliedTargets, 0, null);
 }
 
 window.LAN_tryFire = LAN_tryFire;

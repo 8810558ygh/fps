@@ -1038,7 +1038,8 @@ function _lanSyncRemote(state) {
         player._netTargetPitch = 0;
     }
     player._netTargetHeight = state.height;
-    player.aiming = state.weapon !== 'knife';
+    player.rescuingTargetId = state.rescuingTargetId || null;
+    player.aiming = !player.rescuingTargetId && state.weapon !== 'knife';
     const connected = state.connected !== false;
     player.downed = !!state.downed;
     player.baseVisible = (!!state.alive || !!state.downed) && connected;
@@ -1058,6 +1059,11 @@ function _lanSyncRemote(state) {
     player.isSmoke = state.weapon === 'smoke';
     player.isFlash = state.weapon === 'flash';
     player.isMedkit = state.weapon === 'medkit';
+    if (player.gunHolder) {
+        player.gunHolder.visible = player.baseVisible
+            && !!state.alive
+            && !player.rescuingTargetId;
+    }
 }
 
 function _lanUpdateHUD(msg) {
@@ -1502,6 +1508,39 @@ function _lanHandleEvent(msg) {
             );
         }
     }
+
+    if (msg.type === 'shotImpacts') {
+        const impacts = Array.isArray(msg.impacts) ? msg.impacts.slice(0, 24) : [];
+        for (const impact of impacts) {
+            if (![impact.x, impact.y, impact.z, impact.nx, impact.ny, impact.nz]
+                .every(Number.isFinite)) {
+                continue;
+            }
+            const point = new THREE.Vector3(impact.x, impact.y, impact.z);
+            const normal = new THREE.Vector3(impact.nx, impact.ny, impact.nz);
+            if (typeof spawnBulletHole === 'function') {
+                spawnBulletHole(point, normal);
+            }
+            if (typeof spawnSparks === 'function') {
+                spawnSparks(point, 0xffd28a);
+            }
+        }
+        return;
+    }
+
+    if (msg.type === 'slashMark'
+        && [msg.x, msg.y, msg.z, msg.nx, msg.ny, msg.nz].every(Number.isFinite)
+        && typeof spawnSlashMark === 'function') {
+        const point = new THREE.Vector3(msg.x, msg.y, msg.z);
+        spawnSlashMark(
+            point,
+            new THREE.Vector3(msg.nx, msg.ny, msg.nz),
+            Number(msg.yaw) || 0,
+            !!msg.isVertical
+        );
+        if (typeof spawnSparks === 'function') spawnSparks(point, 0xffd28a);
+        return;
+    }
 }
 
 window.LAN_handleMessage = function (msg) {
@@ -1610,7 +1649,8 @@ window.LAN_handleMessage = function (msg) {
     }
     if (msg.type === 'damage' || msg.type === 'kill' || msg.type === 'barrel'
         || msg.type === 'vulnerability'
-        || msg.type === 'fx' || msg.type === 'shotVisual') {
+        || msg.type === 'fx' || msg.type === 'shotVisual'
+        || msg.type === 'shotImpacts' || msg.type === 'slashMark') {
         _lanHandleEvent(msg);
         return;
     }
@@ -1892,26 +1932,28 @@ function LAN_updateSpectatorCamera(dt, now) {
 window.LAN_cycleSpectateTarget = LAN_cycleSpectateTarget;
 window.LAN_isSpectating = LAN_isSpectating;
 
-function LAN_onLocalShot(hits, weaponKey, visual) {
+function LAN_onLocalShot(hits, weaponKey, visual, impacts) {
     if (!LAN.active) return;
     LANNET.send({
         type: 'shot',
         weapon: weaponKey,
         hits: Array.isArray(hits) ? hits.slice(0, 16) : [],
         visual,
+        impacts: Array.isArray(impacts) ? impacts.slice(0, 24) : [],
     });
 }
 
-function LAN_onLocalMelee(targetsOrTarget, damage) {
+function LAN_onLocalMelee(targetsOrTarget, damage, impact = null) {
     const targets = Array.isArray(targetsOrTarget)
         ? targetsOrTarget
         : (targetsOrTarget && targetsOrTarget.netId
             ? [{ targetId: targetsOrTarget.netId, damage }]
             : []);
-    if (!LAN.active || targets.length === 0) return;
+    if (!LAN.active || (targets.length === 0 && !impact)) return;
     LANNET.send({
         type: 'melee',
         targets: targets.slice(0, 5),
+        impact,
     });
 }
 

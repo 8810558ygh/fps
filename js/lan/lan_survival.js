@@ -25,6 +25,7 @@
         portalReady: new Set(),
         portalRequired: [],
         activeRescue: null,
+        remoteRescues: new Map(),
         healTargetId: null,
         healStart: 0,
         healEnd: 0,
@@ -255,6 +256,7 @@
         S.portalReady.clear();
         S.portalRequired = [];
         S.activeRescue = null;
+        S.remoteRescues.clear();
         S.summaryTimer = 0;
 
         SurvivalState.active = true;
@@ -586,8 +588,10 @@
         const holding = !!(typeof keys !== 'undefined' && keys.KeyE);
 
         if (p1.downed) {
-            if (active?.targetId === LAN.selfId && active.rescuerId !== LAN.selfId) {
-                const progress = Math.max(0, Math.min(1, (now - active.startAt) / REVIVE_MS));
+            const incoming = Array.from(S.remoteRescues.values())
+                .find(rescue => rescue.targetId === LAN.selfId);
+            if (incoming) {
+                const progress = Math.max(0, Math.min(1, (now - incoming.startAt) / REVIVE_MS));
                 showRescue(null, progress, '队友正在救你');
             } else {
                 hideRescue();
@@ -606,34 +610,21 @@
             return;
         }
 
-        if (active) {
-            if (active.rescuerId === LAN.selfId) {
-                const target = LAN.models.get(active.targetId);
-                const state = LAN.playerStates.get(active.targetId);
-                const distance = target
-                    ? Math.hypot(target.pos.x - p1.pos.x, target.pos.z - p1.pos.z)
-                    : Infinity;
-                if (!holding || !target || !state?.downed || distance > REVIVE_RANGE) {
-                    LANNET.send({ type: 'survivalRescueCancel' });
-                    S.activeRescue = null;
-                    hideRescue();
-                    setPrompt('');
-                    return;
-                }
-                const progress = Math.max(0, Math.min(1, (now - active.startAt) / REVIVE_MS));
-                showRescue(target, progress);
-            } else {
-                const target = LAN.models.get(active.targetId);
-                const distance = target
-                    ? Math.hypot(target.pos.x - p1.pos.x, target.pos.z - p1.pos.z)
-                    : Infinity;
-                if (distance <= REVIVE_RANGE) {
-                    setPrompt(`队友正在救援 ${target?.name || '队友'}`);
-                } else {
-                    setPrompt('');
-                }
+        if (active?.rescuerId === LAN.selfId) {
+            const target = LAN.models.get(active.targetId);
+            const state = LAN.playerStates.get(active.targetId);
+            const distance = target
+                ? Math.hypot(target.pos.x - p1.pos.x, target.pos.z - p1.pos.z)
+                : Infinity;
+            if (!holding || !target || !state?.downed || distance > REVIVE_RANGE) {
+                LANNET.send({ type: 'survivalRescueCancel' });
+                S.activeRescue = null;
                 hideRescue();
+                setPrompt('');
+                return;
             }
+            const progress = Math.max(0, Math.min(1, (now - active.startAt) / REVIVE_MS));
+            showRescue(target, progress);
             return;
         }
 
@@ -641,6 +632,13 @@
         if (!target) {
             hideRescue();
             setPrompt('');
+            return;
+        }
+        const remoteRescue = Array.from(S.remoteRescues.values())
+            .find(rescue => rescue.targetId === target.netId);
+        if (remoteRescue) {
+            hideRescue();
+            setPrompt(`队友正在救援 ${target.name || '队友'}`);
             return;
         }
         if (!holding) {
@@ -1213,15 +1211,21 @@
         if (msg.type === 'survivalRescueStart') {
             const start = performance.now();
             const duration = Math.max(100, Number(msg.durationMs) || REVIVE_MS);
-            S.activeRescue = {
+            const rescue = {
                 rescuerId: msg.rescuerId,
                 targetId: msg.targetId,
                 startAt: start,
                 endAt: start + duration,
             };
+            if (msg.rescuerId === LAN.selfId) {
+                S.activeRescue = rescue;
+            } else {
+                S.remoteRescues.set(msg.rescuerId, rescue);
+            }
             return;
         }
         if (msg.type === 'survivalRescueCancel') {
+            S.remoteRescues.delete(msg.rescuerId);
             if (S.activeRescue?.targetId === msg.targetId
                 && S.activeRescue?.rescuerId === msg.rescuerId) {
                 S.activeRescue = null;
@@ -1243,6 +1247,10 @@
             return;
         }
         if (msg.type === 'survivalPlayerRevived') {
+            S.remoteRescues.delete(msg.rescuerId);
+            for (const [rescuerId, rescue] of Array.from(S.remoteRescues.entries())) {
+                if (rescue.targetId === msg.playerId) S.remoteRescues.delete(rescuerId);
+            }
             if (S.activeRescue?.targetId === msg.playerId) {
                 S.activeRescue = null;
             }
@@ -1300,6 +1308,7 @@
             S.playersPlaced = false;
             LAN.spawnReady = false;
             S.activeRescue = null;
+            S.remoteRescues.clear();
             running = true;
             gameState = 'combat';
             if (_lanEl('timer')) _lanEl('timer').style.display = 'block';
@@ -1350,6 +1359,7 @@
         S.phase = 'idle';
         S.waveQueue = [];
         S.activeRescue = null;
+        S.remoteRescues.clear();
         SurvivalState.active = false;
         SurvivalState.phase = 'idle';
         SurvivalState.waveQueue = [];

@@ -326,6 +326,38 @@ function safeText(value, max = 20) {
     .slice(0, max);
 }
 
+function sanitizeImpact(value) {
+  if (!value || typeof value !== 'object') return null;
+  const x = Number(value.x);
+  const y = Number(value.y);
+  const z = Number(value.z);
+  const nx = Number(value.nx);
+  const ny = Number(value.ny);
+  const nz = Number(value.nz);
+  if (![x, y, z, nx, ny, nz].every(Number.isFinite)) return null;
+  if (Math.abs(x) > 180 || Math.abs(y) > 80 || Math.abs(z) > 180) return null;
+  const normalLength = Math.hypot(nx, ny, nz);
+  if (normalLength < 0.001) return null;
+  return {
+    x: Number(x.toFixed(3)),
+    y: Number(y.toFixed(3)),
+    z: Number(z.toFixed(3)),
+    nx: Number((nx / normalLength).toFixed(4)),
+    ny: Number((ny / normalLength).toFixed(4)),
+    nz: Number((nz / normalLength).toFixed(4)),
+  };
+}
+
+function sanitizeShotImpacts(values) {
+  if (!Array.isArray(values)) return [];
+  const result = [];
+  for (const value of values.slice(0, 24)) {
+    const impact = sanitizeImpact(value);
+    if (impact) result.push(impact);
+  }
+  return result;
+}
+
 function sanitizeSkins(value) {
   const result = {};
   if (!value || typeof value !== 'object') return result;
@@ -821,6 +853,7 @@ function resetSurvivalRoundState(room) {
       armor: 50,
       spawnSlot: slot++,
       aimStage: 0,
+      rescuingTargetId: null,
     });
     client.ready = !!client.isAI;
   }
@@ -848,6 +881,7 @@ function prepareSurvivalMapState(room) {
       armor: 50,
       spawnSlot: slot++,
       aimStage: 0,
+      rescuingTargetId: null,
     });
   }
 }
@@ -870,7 +904,9 @@ function broadcastSurvivalState(room) {
 }
 
 function reviveAllDowned(room, hp = SURVIVAL_REVIVE_HP) {
-  if (room.survival?.activeRescue) cancelSurvivalRescue(room, 'auto-revive');
+  for (const rescuerId of Array.from(room.survival?.activeRescues?.keys?.() || [])) {
+    cancelSurvivalRescue(room, rescuerId, 'auto-revive');
+  }
   for (const id of room.memberIds) {
     const client = clients.get(id);
     const state = room.states.get(id);
@@ -917,7 +953,7 @@ function finishSurvivalMapLoad(room, now) {
   survival.zombies.clear();
   survival.deadZombies.clear();
   survival.activeHeals.clear();
-  survival.activeRescue = null;
+  survival.activeRescues.clear();
   survival.activeAmmoDrop = null;
   prepareSurvivalMapState(room);
   broadcastRoom(room, {
@@ -987,13 +1023,14 @@ function processSurvivalHeals(room, now) {
   }
 }
 
-function cancelSurvivalRescue(room, reason = 'cancelled') {
-  const rescue = room.survival?.activeRescue;
+function cancelSurvivalRescue(room, rescuerId, reason = 'cancelled') {
+  const rescues = room.survival?.activeRescues;
+  const rescue = rescues?.get(rescuerId);
   if (!rescue) return;
-  room.survival.activeRescue = null;
+  rescues.delete(rescuerId);
   broadcastRoom(room, {
     type: 'survivalRescueCancel',
-    rescuerId: rescue.rescuerId,
+    rescuerId,
     targetId: rescue.targetId,
     reason,
   });
@@ -1001,38 +1038,43 @@ function cancelSurvivalRescue(room, reason = 'cancelled') {
 
 function processSurvivalRescue(room, now) {
   const survival = room.survival;
-  const rescue = survival?.activeRescue;
-  if (!survival || !rescue) return;
+  const rescues = survival?.activeRescues;
+  if (!survival || !rescues?.size) return;
   if (!['prep', 'wave', 'portal'].includes(survival.phase)) {
-    cancelSurvivalRescue(room, 'phase-ended');
+    for (const rescuerId of Array.from(rescues.keys())) {
+      cancelSurvivalRescue(room, rescuerId, 'phase-ended');
+    }
     return;
   }
-  const rescuerState = room.states.get(rescue.rescuerId);
-  const targetState = room.states.get(rescue.targetId);
-  if (!rescuerState?.alive || rescuerState.downed
-      || !targetState?.downed) {
-    cancelSurvivalRescue(room, 'invalid-target');
-    return;
+  for (const [rescuerId, rescue] of Array.from(rescues.entries())) {
+    const rescuerState = room.states.get(rescuerId);
+    const targetState = room.states.get(rescue.targetId);
+    if (!rescuerState?.alive || rescuerState.downed
+        || !targetState?.downed) {
+      cancelSurvivalRescue(room, rescuerId, 'invalid-target');
+      continue;
+    }
+    const distance = Math.hypot(
+      rescuerState.x - targetState.x,
+      rescuerState.z - targetState.z
+    );
+    if (distance > SURVIVAL_REVIVE_RANGE + 0.35
+        || Math.abs(rescuerState.y - targetState.y) > 1.4) {
+      cancelSurvivalRescue(room, rescuerId, 'out-of-range');
+      continue;
+    }
+    if (now < rescue.endAt) continue;
+    targetState.downed = false;
+    targetState.alive = true;
+    targetState.hp = SURVIVAL_REVIVE_HP;
+    rescues.delete(rescuerId);
+    broadcastRoom(room, {
+      type: 'survivalPlayerRevived',
+      playerId: rescue.targetId,
+      rescuerId,
+      hp: SURVIVAL_REVIVE_HP,
+    });
   }
-  const distance = Math.hypot(
-    rescuerState.x - targetState.x,
-    rescuerState.z - targetState.z
-  );
-  if (distance > SURVIVAL_REVIVE_RANGE + 0.35) {
-    cancelSurvivalRescue(room, 'out-of-range');
-    return;
-  }
-  if (now < rescue.endAt) return;
-  targetState.downed = false;
-  targetState.alive = true;
-  targetState.hp = SURVIVAL_REVIVE_HP;
-  survival.activeRescue = null;
-  broadcastRoom(room, {
-    type: 'survivalPlayerRevived',
-    playerId: rescue.targetId,
-    rescuerId: rescue.rescuerId,
-    hp: SURVIVAL_REVIVE_HP,
-  });
 }
 
 function leaveRoom(client, notify = true) {
@@ -1170,7 +1212,7 @@ function startSurvivalMatch(room) {
     deadZombies: new Set(),
     queueRemaining: 0,
     activeHeals: new Map(),
-    activeRescue: null,
+    activeRescues: new Map(),
     lastZombieDeath: null,
     lastAmmoDropKey: '',
     activeAmmoDrop: null,
@@ -1405,6 +1447,7 @@ function roomTick(room) {
       meleeRemain: state.meleeRemain || 0,
       meleeHeavy: !!state.meleeHeavy,
       crouching: !!state.crouching,
+      rescuingTargetId: state.rescuingTargetId || null,
       alive: !!state.alive,
       downed: !!state.downed,
       connected: client.connected !== false,
@@ -2416,51 +2459,73 @@ wss.on('connection', ws => {
     if (msg.type === 'survivalRescueStart') {
       if (room.mode !== 'survival' || !room.survival) return;
       if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      const requestedRescuerId = String(msg.rescuerId || '');
+      let rescuer = client;
+      if (requestedRescuerId && requestedRescuerId !== client.id) {
+        const aiRescuer = clients.get(requestedRescuerId);
+        if (room.ownerId !== client.id
+            || !aiRescuer?.isAI
+            || aiRescuer.roomId !== room.code
+            || !room.memberIds.has(aiRescuer.id)) {
+          send(ws, {
+            type: 'survivalRescueCancel',
+            rescuerId: requestedRescuerId || client.id,
+            targetId: String(msg.targetId || ''),
+            reason: 'invalid-rescuer',
+          });
+          return;
+        }
+        rescuer = aiRescuer;
+      }
       const target = clients.get(String(msg.targetId || ''));
       const reject = reason => send(ws, {
         type: 'survivalRescueCancel',
-        rescuerId: client.id,
+        rescuerId: rescuer.id,
         targetId: String(msg.targetId || ''),
         reason,
       });
-      if (!target || target === client) {
+      if (!target || !room.memberIds.has(target.id) || target.id === rescuer.id) {
         reject('invalid-target');
         return;
       }
       const targetState = room.states.get(target.id);
-      const rescuerState = room.states.get(client.id);
-      if (!targetState || !targetState.downed || !rescuerState || !rescuerState.alive) {
+      const rescuerState = room.states.get(rescuer.id);
+      if (!targetState || !targetState.downed
+          || !rescuerState || !rescuerState.alive || rescuerState.downed) {
         reject('invalid-target');
         return;
       }
       const dist = Math.hypot(targetState.x - rescuerState.x, targetState.z - rescuerState.z);
-      if (dist > SURVIVAL_REVIVE_RANGE + 0.35) {
+      if (dist > SURVIVAL_REVIVE_RANGE + 0.35
+          || Math.abs(targetState.y - rescuerState.y) > 1.4) {
         reject('out-of-range');
         return;
       }
-      const active = room.survival.activeRescue;
-      if (active) {
-        if (active.targetId === target.id) {
-          send(ws, {
-            type: 'survivalRescueStart',
-            rescuerId: active.rescuerId,
-            targetId: active.targetId,
-            durationMs: Math.max(0, active.endAt - Date.now()),
-          });
-          return;
-        }
-        cancelSurvivalRescue(room, 'rescuer-busy');
+      const rescues = room.survival.activeRescues;
+      const activeForTarget = Array.from(rescues.values())
+        .find(rescue => rescue.targetId === target.id);
+      if (activeForTarget) {
+        send(ws, {
+          type: 'survivalRescueStart',
+          rescuerId: activeForTarget.rescuerId,
+          targetId: activeForTarget.targetId,
+          durationMs: Math.max(0, activeForTarget.endAt - Date.now()),
+        });
+        return;
+      }
+      if (rescues.has(rescuer.id)) {
+        cancelSurvivalRescue(room, rescuer.id, 'rescuer-busy');
       }
       const now = Date.now();
-      room.survival.activeRescue = {
-        rescuerId: client.id,
+      rescues.set(rescuer.id, {
+        rescuerId: rescuer.id,
         targetId: target.id,
         startAt: now,
         endAt: now + 5000,
-      };
+      });
       broadcastRoom(room, {
         type: 'survivalRescueStart',
-        rescuerId: client.id,
+        rescuerId: rescuer.id,
         targetId: target.id,
         durationMs: 5000,
       });
@@ -2468,8 +2533,21 @@ wss.on('connection', ws => {
     }
 
     if (msg.type === 'survivalRescueCancel') {
-      if (room.mode === 'survival' && room.survival?.activeRescue?.rescuerId === client.id) {
-        cancelSurvivalRescue(room, 'released');
+      if (room.mode !== 'survival' || !room.survival?.activeRescues) return;
+      const requestedRescuerId = String(msg.rescuerId || '');
+      let rescuer = client;
+      if (requestedRescuerId && requestedRescuerId !== client.id) {
+        const aiRescuer = clients.get(requestedRescuerId);
+        if (room.ownerId !== client.id
+            || !aiRescuer?.isAI
+            || aiRescuer.roomId !== room.code
+            || !room.memberIds.has(aiRescuer.id)) {
+          return;
+        }
+        rescuer = aiRescuer;
+      }
+      if (room.survival.activeRescues.has(rescuer.id)) {
+        cancelSurvivalRescue(room, rescuer.id, 'released');
       }
       return;
     }
@@ -2583,7 +2661,9 @@ wss.on('connection', ws => {
         room.survival.zombies.clear();
         room.survival.deadZombies.clear();
         room.survival.activeHeals.clear();
-        room.survival.activeRescue = null;
+        for (const rescuerId of Array.from(room.survival.activeRescues.keys())) {
+          cancelSurvivalRescue(room, rescuerId, 'map-change');
+        }
         room.survival.activeAmmoDrop = null;
         broadcastSurvivalState(room);
         broadcastRoom(room, {
@@ -2691,6 +2771,12 @@ wss.on('connection', ws => {
         state.aiming = !!item.aiming;
         state.aimStage = Math.max(0, Math.min(2, Number(item.aimStage) || 0));
         state.reloadRemain = Math.max(0, Math.min(10000, Number(item.reloadRemain) || 0));
+        const rescuingTargetId = String(item.rescuingTargetId || '');
+        state.rescuingTargetId = rescuingTargetId
+          && rescuingTargetId !== state.id
+          && room.memberIds.has(rescuingTargetId)
+          ? rescuingTargetId
+          : null;
         aiClient._prevStateServerAt = now;
       }
       return;
@@ -2721,6 +2807,15 @@ wss.on('connection', ws => {
             },
           }, client);
         }
+      }
+      const impacts = sanitizeShotImpacts(msg.impacts);
+      if (impacts.length > 0) {
+        broadcastRoom(room, {
+          type: 'shotImpacts',
+          shooterId: attacker.id,
+          weapon: msg.weapon,
+          impacts,
+        }, client);
       }
       const hits = survivalShot
         ? []
@@ -2802,6 +2897,15 @@ wss.on('connection', ws => {
           }, client);
         }
       }
+      const impacts = sanitizeShotImpacts(msg.impacts);
+      if (impacts.length > 0) {
+        broadcastRoom(room, {
+          type: 'shotImpacts',
+          shooterId: client.id,
+          weapon: msg.weapon,
+          impacts,
+        }, client);
+      }
       for (const hit of hits) {
         const target = clients.get(hit.targetId);
         if (!target) continue;
@@ -2822,6 +2926,16 @@ wss.on('connection', ws => {
         : [{ targetId: msg.targetId, damage: msg.damage }];
       const seenTargets = new Set();
       let applied = false;
+
+      const impact = sanitizeImpact(msg.impact);
+      if (impact) {
+        broadcastRoom(room, {
+          type: 'slashMark',
+          ...impact,
+          yaw: Number(msg.impact.yaw) || 0,
+          isVertical: !!msg.impact.isVertical,
+        }, client);
+      }
 
       for (const requested of requestedTargets) {
         const target = clients.get(requested.targetId);

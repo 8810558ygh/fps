@@ -2116,6 +2116,66 @@ async function main() {
       || shotVisualTest.distanceToCamera < 0.1) {
     throw new Error(`LAN shot visual did not start at the muzzle: ${JSON.stringify(shotVisualTest)}`);
   }
+  const lanAiEnabledBeforeImpactTrace = await host.evaluate('LAN_AI.enabled');
+  await Promise.all([
+    host.evaluate('clearAllBulletHoles(); LAN_AI.enabled = false; true'),
+    joiner.evaluate('clearAllBulletHoles(); true'),
+  ]);
+  await sleep(150);
+  await host.evaluate(`LANNET.send({
+    type: 'shot',
+    weapon: 'rifle',
+    hits: [],
+    visual: {
+      sx: 12, sy: 1.4, sz: 12,
+      ex: 12, ey: 1.4, ez: 8
+    },
+    impacts: [{
+      x: 12, y: 1.4, z: 8,
+      nx: 0, ny: 0, nz: -1
+    }]
+  }); true`);
+  await waitForPageExpression(
+    joiner,
+    'dumpTracePool().active === 1',
+    4000,
+    'remote bullet hole sync'
+  );
+  const remoteBulletHoleTrace = await Promise.all([
+    host.evaluate('dumpTracePool().active'),
+    joiner.evaluate('dumpTracePool().active'),
+  ]);
+  await sleep(300);
+  await host.evaluate(`LANNET.send({
+    type: 'melee',
+    targets: [],
+    impact: {
+      x: 13, y: 1.2, z: 8,
+      nx: 0, ny: 0, nz: -1,
+      yaw: 0.4,
+      isVertical: true
+    }
+  }); true`);
+  await waitForPageExpression(
+    joiner,
+    'dumpTracePool().active === 2',
+    4000,
+    'remote slash mark sync'
+  );
+  const remoteImpactTrace = {
+    bulletHole: remoteBulletHoleTrace,
+    slashMark: await Promise.all([
+      host.evaluate('dumpTracePool().active'),
+      joiner.evaluate('dumpTracePool().active'),
+    ])
+  };
+  if (remoteImpactTrace.bulletHole[0] !== 0
+      || remoteImpactTrace.bulletHole[1] !== 1
+      || remoteImpactTrace.slashMark[0] !== 0
+      || remoteImpactTrace.slashMark[1] !== 2) {
+    throw new Error(`Remote impact traces did not sync correctly: ${JSON.stringify(remoteImpactTrace)}`);
+  }
+  await host.evaluate(`LAN_AI.enabled = ${lanAiEnabledBeforeImpactTrace ? 'true' : 'false'}; true`);
   const spectatorTest = await host.evaluate(`
     (() => {
       const savedDeadUntil = p1.deadUntil;
@@ -3361,12 +3421,20 @@ async function main() {
     waitForPageExpression(host, 'LAN.room.mode === "survival"', 6000, 'host survival mode'),
     waitForPageExpression(joiner, 'LAN.room.mode === "survival"', 6000, 'joiner survival mode'),
   ]);
-  const survivalAiId = await host.evaluate(
-    'LAN.room.players.find(player => player.isAI && player.team === "blue")?.id || null'
+  await host.evaluate("LANNET.send({ type: 'addAI', team: 'blue' }); true");
+  await waitForPageExpression(
+    host,
+    'LAN.room.players.filter(player => player.isAI && player.team === "blue").length === 2',
+    5000,
+    'second survival AI'
   );
-  if (!survivalAiId) {
-    throw new Error('Survival AI was not added to the blue squad');
+  const survivalAiIds = await host.evaluate(
+    'LAN.room.players.filter(player => player.isAI && player.team === "blue").map(player => player.id)'
+  );
+  if (survivalAiIds.length !== 2) {
+    throw new Error(`Survival AI squad is invalid: ${JSON.stringify(survivalAiIds)}`);
   }
+  const survivalAiId = survivalAiIds[0];
   const survivalLobbyUi = await joiner.evaluate(`({
     blueSlots: document.getElementById('lanBlueList').children.length,
     redVisible: getComputedStyle(document.querySelector('.lan-team.red')).display !== 'none',
@@ -3378,7 +3446,7 @@ async function main() {
       || survivalLobbyUi.redVisible
       || survivalLobbyUi.teamSwitchVisible
       || !survivalLobbyUi.title.includes('生 存')
-      || survivalLobbyUi.aiRows !== 1) {
+      || survivalLobbyUi.aiRows !== 2) {
     throw new Error(`Survival lobby UI is invalid: ${JSON.stringify(survivalLobbyUi)}`);
   }
 
@@ -3909,6 +3977,7 @@ async function main() {
     3000,
     'server authoritative medkit purchase'
   );
+  await sleep(150);
   await joiner.evaluate(`(() => {
     LANNET.send({
       type: 'survivalShot',
@@ -4372,11 +4441,234 @@ async function main() {
   );
   await host.evaluate('keys.KeyE = false; true');
 
+  await host.evaluate(`(() => {
+    LANNET.send({
+      type: 'survivalZombieAttack',
+      targetId: LAN.selfId,
+      damage: 500
+    });
+    LANNET.send({
+      type: 'survivalZombieAttack',
+      targetId: ${JSON.stringify(joinerRoomId)},
+      damage: 500
+    });
+    return true;
+  })()`);
+  await Promise.all([
+    waitForPageExpression(
+      host,
+      'LAN.playerStates.get(LAN.selfId)?.downed === true',
+      5000,
+      'host downed for concurrent AI rescue'
+    ),
+    waitForPageExpression(
+      joiner,
+      'LAN.playerStates.get(LAN.selfId)?.downed === true',
+      5000,
+      'joiner downed for concurrent AI rescue'
+    ),
+  ]);
   await host.evaluate("LANNET.send({ type: 'survivalWaveClear', wave: 3 }); true");
   await Promise.all([
     waitForPageExpression(host, 'SurvivalState.phase === "prep" && SurvivalState.wave === 1', 6000, 'host wave summary'),
     waitForPageExpression(joiner, 'document.getElementById("survivalWaveSummary").style.display === "block"', 6000, 'joiner wave summary'),
   ]);
+  const survivalSummaryUi = await host.evaluate(`({
+    visible: document.getElementById('survivalWaveSummary').style.display === 'block',
+    rows: Array.from(document.querySelectorAll('#svSummaryList .sv-summary-row')).map(row => ({
+      text: row.textContent,
+      tag: row.querySelector('.sv-summary-tag')?.textContent || ''
+    }))
+  })`);
+  if (!survivalSummaryUi.visible
+      || survivalSummaryUi.rows.length !== 4
+      || !survivalSummaryUi.rows.some(row => row.text.includes('电脑'))) {
+    throw new Error(`Survival summary UI is invalid: ${JSON.stringify(survivalSummaryUi)}`);
+  }
+  await waitForPageExpression(
+    host,
+    `${JSON.stringify(survivalAiIds)}.every(id => LAN_AI.units.has(id))`,
+    5000,
+    'concurrent rescue AI units'
+  );
+  await host.evaluate('LAN_AI.enabled = true; true');
+  await sleep(350);
+  const concurrentRescuePlacement = await host.evaluate(`(() => {
+    const aiIds = ${JSON.stringify(survivalAiIds)};
+    LAN_AI.rescueAssignmentsAt = 0;
+    _lanAIRefreshRescueAssignments(performance.now());
+    const assignedPairs = Array.from(LAN_AI.rescueAssignments.entries());
+    if (assignedPairs.length !== aiIds.length) {
+      return { ok: false, reason: 'missing-assignment', assignedPairs };
+    }
+    clearInterval(window.__e2eRescuePin);
+    const pinned = [];
+    for (let i = 0; i < assignedPairs.length; i++) {
+      const [aiId, targetId] = assignedPairs[i];
+      const unit = LAN_AI.units.get(aiId);
+      const target = LAN.playerStates.get(targetId);
+      if (!unit || !target) return { ok: false, aiId, targetId };
+      const offset = i === 0 ? 1.5 : -1.5;
+      const position = { x: target.x + offset, y: target.y, z: target.z };
+      pinned.push({ id: aiId, ...position });
+      unit.player.pos.set(position.x, position.y, position.z);
+      unit.player.prevY = target.y;
+      unit.player.vy = 0;
+      unit.player.onGround = true;
+      unit.player.height = HEIGHT_STAND;
+      unit.player.eyeH = EYE_STAND;
+      unit.player.mesh.position.copy(unit.player.pos);
+      unit.round = LAN.round;
+      unit.navGoal = null;
+      unit.navPath = [];
+      unit.navPathIndex = 0;
+      unit.nextPathRefreshAt = 0;
+    }
+    window.__e2eRescuePin = setInterval(() => {
+      for (const position of pinned) {
+        const unit = LAN_AI.units.get(position.id);
+        if (!unit) continue;
+        unit.round = LAN.round;
+        unit.player.pos.set(position.x, position.y, position.z);
+        unit.player.prevY = position.y;
+        unit.player.vy = 0;
+        unit.player.onGround = true;
+        unit.player.mesh.position.copy(unit.player.pos);
+      }
+    }, 16);
+    _lanAISendStates(performance.now(), true);
+    return {
+      ok: true,
+      positions: aiIds.map(id => {
+        const unit = LAN_AI.units.get(id);
+        return { id, x: unit.player.pos.x, y: unit.player.pos.y, z: unit.player.pos.z };
+      })
+    };
+  })()`);
+  if (!concurrentRescuePlacement.ok) {
+    throw new Error(`Could not position concurrent rescue AIs: ${JSON.stringify(concurrentRescuePlacement)}`);
+  }
+  const concurrentRescueDriver = await host.evaluate(`(() => {
+    const now = performance.now();
+    LAN_AI.rescueAssignments.clear();
+    LAN_AI.rescueAssignmentsAt = now;
+    _lanAIRefreshRescueAssignments(now);
+    const assignments = Array.from(LAN_AI.rescueAssignments.entries());
+    for (const id of ${JSON.stringify(survivalAiIds)}) {
+      const unit = LAN_AI.units.get(id);
+      if (unit) _lanAIPrepTick(unit, 1 / 60, now);
+    }
+    return {
+      assignments,
+      committed: Array.from(LAN_AI.units.values()).map(unit => ({
+        id: unit.id,
+        targetId: unit.rescueTargetId,
+        committed: unit.rescueCommitted
+      }))
+    };
+  })()`);
+  if (concurrentRescueDriver.assignments.length !== 2
+      || concurrentRescueDriver.committed.some(unit => !unit.committed || !unit.targetId)) {
+    throw new Error(`Two AI rescues did not start in one tick: ${JSON.stringify(concurrentRescueDriver)}`);
+  }
+  try {
+    await waitForPageExpression(
+      host,
+      'LAN_SURVIVAL_STATE.remoteRescues.size === 2',
+      5000,
+      'two concurrent AI rescues'
+    );
+  } catch (error) {
+    await host.evaluate('clearInterval(window.__e2eRescuePin); true');
+    const rescueDebug = await host.evaluate(`({
+      phase: LAN_SURVIVAL_STATE.phase,
+      selfId: LAN.selfId,
+      assignments: Array.from(LAN_AI.rescueAssignments.entries()),
+      rescues: Array.from(LAN_SURVIVAL_STATE.remoteRescues.values()),
+      units: Array.from(LAN_AI.units.values()).map(unit => {
+        const localTarget = unit.rescueTargetId === LAN.selfId
+          ? p1
+          : LAN.models.get(unit.rescueTargetId);
+        return {
+          id: unit.id,
+          x: unit.player.pos.x,
+          y: unit.player.pos.y,
+          z: unit.player.pos.z,
+          height: unit.player.height,
+          committed: unit.rescueCommitted,
+          rescueTargetId: unit.rescueTargetId,
+          nextStartAt: unit.rescueNextStartAt,
+          serverState: LAN.playerStates.get(unit.id),
+          targetLocal: localTarget ? {
+            x: localTarget.pos.x,
+            y: localTarget.pos.y,
+            z: localTarget.pos.z
+          } : null,
+          distance: localTarget
+            ? Math.hypot(localTarget.pos.x - unit.player.pos.x, localTarget.pos.z - unit.player.pos.z)
+            : null
+        };
+      }),
+      targets: [LAN.selfId, ${JSON.stringify(joinerRoomId)}].map(id => ({
+        id,
+        state: LAN.playerStates.get(id)
+      }))
+    })`);
+    throw new Error(`${error.message}: ${JSON.stringify(rescueDebug)}`);
+  }
+  await host.evaluate('clearInterval(window.__e2eRescuePin); true');
+  await waitForPageExpression(
+    host,
+    'Array.from(LAN_AI.units.values()).every(unit => unit.player.height < HEIGHT_STAND - 0.1)',
+    3000,
+    'AI rescue crouch pose'
+  );
+  const concurrentRescueStarted = await host.evaluate(`({
+    assignments: Array.from(LAN_AI.rescueAssignments.entries()),
+    rescues: Array.from(LAN_SURVIVAL_STATE.remoteRescues.values()),
+    crouched: Array.from(LAN_AI.units.values()).map(unit => ({
+      id: unit.id,
+      crouching: unit.player.height < HEIGHT_STAND - 0.1,
+      rescuingTargetId: unit.rescueTargetId
+    }))
+  })`);
+  const expectedTargets = [await host.evaluate('LAN.selfId'), joinerRoomId].sort();
+  const rescuedTargets = concurrentRescueStarted.rescues
+    .map(rescue => rescue.targetId)
+    .sort();
+  const rescuerIds = concurrentRescueStarted.rescues
+    .map(rescue => rescue.rescuerId)
+    .sort();
+  if (concurrentRescueStarted.assignments.length !== 2
+      || concurrentRescueStarted.rescues.length !== 2
+      || JSON.stringify(rescuedTargets) !== JSON.stringify(expectedTargets)
+      || JSON.stringify(rescuerIds) !== JSON.stringify([...survivalAiIds].sort())
+      || concurrentRescueStarted.crouched.some(unit => !unit.crouching || !unit.rescuingTargetId)) {
+    throw new Error(`Concurrent AI rescue start failed: ${JSON.stringify(concurrentRescueStarted)}`);
+  }
+  await Promise.all([
+    waitForPageExpression(
+      host,
+      `LAN.playerStates.get(LAN.selfId)?.downed === false
+        && LAN.playerStates.get(LAN.selfId)?.hp === 30
+        && LAN.playerStates.get(${JSON.stringify(joinerRoomId)})?.downed === false
+        && LAN.playerStates.get(${JSON.stringify(joinerRoomId)})?.hp === 30`,
+      12000,
+      'host concurrent AI revives'
+    ),
+    waitForPageExpression(
+      joiner,
+      `LAN.playerStates.get(LAN.selfId)?.downed === false
+        && LAN.playerStates.get(LAN.selfId)?.hp === 30`,
+      12000,
+      'joiner concurrent AI revive'
+    ),
+  ]);
+  const concurrentAiRescue = {
+    ...concurrentRescueStarted,
+    revivedTargets: rescuedTargets,
+  };
+  await host.evaluate('LAN_AI.enabled = false; true');
   await Promise.all([
     waitForPageExpression(host, 'isAmmoDropActive()', 5000, 'host ammo drop'),
     waitForPageExpression(joiner, 'isAmmoDropActive()', 5000, 'joiner ammo drop'),
@@ -4388,19 +4680,6 @@ async function main() {
   if (ammoDropUi.some(drop => !drop.active || !drop.hasMesh)) {
     throw new Error(`LAN ammo drop did not sync: ${JSON.stringify(ammoDropUi)}`);
   }
-  const survivalSummaryUi = await host.evaluate(`({
-    visible: document.getElementById('survivalWaveSummary').style.display === 'block',
-    rows: Array.from(document.querySelectorAll('#svSummaryList .sv-summary-row')).map(row => ({
-      text: row.textContent,
-      tag: row.querySelector('.sv-summary-tag')?.textContent || ''
-    }))
-  })`);
-  if (!survivalSummaryUi.visible
-      || survivalSummaryUi.rows.length !== 3
-      || !survivalSummaryUi.rows.some(row => row.text.includes('电脑'))) {
-    throw new Error(`Survival summary UI is invalid: ${JSON.stringify(survivalSummaryUi)}`);
-  }
-
   for (let wave = 2; wave <= 5; wave++) {
     await waitForPageExpression(
       host,
@@ -4667,6 +4946,7 @@ async function main() {
     lanVulnerabilityVisual,
     lanVerticalFallTest,
     shotVisualTest,
+    remoteImpactTrace,
     performanceSample,
     performanceWithoutRemotes,
     performanceUnoptimized,
@@ -4683,6 +4963,7 @@ async function main() {
     lanNewMatchReset,
     survivalAmmoTest,
     survivalAuthorityTest,
+    concurrentAiRescue,
     hostDamageFlashVisual,
     joinerDamageFlashVisual,
     remoteDamageAudioCount,
