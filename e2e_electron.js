@@ -1466,12 +1466,14 @@ async function main() {
     const detailedFinal = choose('detailed');
     const detailedTaskNames = buildGameLoadTasks('battlefield', 'lan')
       .map(task => task.name);
+    const restoredDefault = choose('simple');
     SETTINGS_Save();
     return {
       simple,
       detailed,
       simpleAgain,
       detailedFinal,
+      restoredDefault,
       detailedPreload: detailedTaskNames.some(name => name.includes('渲染远端精细枪')),
       simplePreloadRemoved: !detailedTaskNames.some(name => name.includes('渲染远端简易枪'))
     };
@@ -1481,6 +1483,8 @@ async function main() {
       || lanWeaponDetailTest.detailed.marker !== 'detailed'
       || lanWeaponDetailTest.detailedFinal.marker !== 'detailed'
       || lanWeaponDetailTest.detailedFinal.setting !== 'detailed'
+      || lanWeaponDetailTest.restoredDefault.marker !== 'simple'
+      || lanWeaponDetailTest.restoredDefault.setting !== 'simple'
       || !lanWeaponDetailTest.detailedPreload
       || !lanWeaponDetailTest.simplePreloadRemoved
       || lanWeaponDetailTest.detailedFinal.meshes <= lanWeaponDetailTest.simple.meshes
@@ -3427,7 +3431,7 @@ async function main() {
     if (!fs.existsSync(settingsFile)) return null;
     const record = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
     return record?.settings?.sensitivity?.mouse === 37
-      && record?.settings?.graphics?.lanRemoteWeaponDetail === 'detailed'
+      && record?.settings?.graphics?.lanRemoteWeaponDetail === 'simple'
       ? record : null;
   }, 5000, 'settings file persistence');
   await host.evaluate('SETTINGS_Close(); true');
