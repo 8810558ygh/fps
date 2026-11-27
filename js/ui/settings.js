@@ -70,6 +70,7 @@
             fogDistance: 120,
             effectDensity: 0.75,
             zombieMaxAlive: 16,      // 池容量固定 50，此项只控制同屏数量
+            lanRemoteWeaponDetail: 'simple',
             shadows: true,           // 兼容旧代码的派生字段
         },
     };
@@ -120,6 +121,9 @@
         g.fogDistance = _clamp(g.fogDistance, 70, 150);
         g.effectDensity = _clamp(g.effectDensity, 0.2, 1.0);
         g.zombieMaxAlive = _clamp(g.zombieMaxAlive, 5, 45);
+        if (!['simple', 'detailed'].includes(g.lanRemoteWeaponDetail)) {
+            g.lanRemoteWeaponDetail = 'simple';
+        }
         if (!SHADOW_SETTINGS[g.shadowQuality]) g.shadowQuality = 'medium';
         if (!GRAPHICS_PRESETS[g.preset] && g.preset !== 'custom') g.preset = 'custom';
         g.shadows = g.shadowQuality !== 'off';
@@ -173,6 +177,17 @@
     window.SETTINGS_ShouldUseDynamicLights = function () {
         return SETTINGS.graphics.effectDensity >= 0.65 && !_isAutoPerformanceMode();
     };
+    window.SETTINGS_GetLanRemoteWeaponDetail = function () {
+        return SETTINGS.graphics.lanRemoteWeaponDetail === 'detailed'
+            ? 'detailed'
+            : 'simple';
+    };
+
+    function applyLanRemoteWeaponDetail() {
+        if (typeof window.LAN_RefreshRemoteWeaponDetail === 'function') {
+            window.LAN_RefreshRemoteWeaponDetail();
+        }
+    }
 
     // ============================================================
     // 持久化
@@ -759,6 +774,16 @@
             });
         }
 
+        const lanRemoteWeaponDetailEl = $('gfxLanRemoteWeaponDetail');
+        if (lanRemoteWeaponDetailEl) {
+            lanRemoteWeaponDetailEl.addEventListener('change', () => {
+                SETTINGS.graphics.lanRemoteWeaponDetail =
+                    lanRemoteWeaponDetailEl.value === 'detailed' ? 'detailed' : 'simple';
+                applyLanRemoteWeaponDetail();
+                _syncGraphicsUI();
+            });
+        }
+
         const renderScaleEl = $('gfxRenderScale');
         if (renderScaleEl) {
             renderScaleEl.addEventListener('input', () => {
@@ -837,6 +862,14 @@
         if ($('gfxZombieMaxAlive'))     $('gfxZombieMaxAlive').value = Math.round(g.zombieMaxAlive);
         if ($('gfxZombieMaxAliveVal'))  $('gfxZombieMaxAliveVal').textContent = Math.round(g.zombieMaxAlive);
         if ($('gfxLanOptimization'))    $('gfxLanOptimization').checked = !!SETTINGS.performance.autoOptimization;
+        if ($('gfxLanRemoteWeaponDetail')) {
+            $('gfxLanRemoteWeaponDetail').value =
+                g.lanRemoteWeaponDetail === 'detailed' ? 'detailed' : 'simple';
+        }
+        if ($('gfxLanRemoteWeaponDetailVal')) {
+            $('gfxLanRemoteWeaponDetailVal').textContent =
+                g.lanRemoteWeaponDetail === 'detailed' ? '精细' : '流畅';
+        }
 
         _updateGraphicsHint();
     }
@@ -924,6 +957,7 @@
                 applyCrosshair();
                 applyGraphics(true);
                 applyZombieSettings();
+                applyLanRemoteWeaponDetail();
                 syncUIFromSettings();
                 save();
                 if (typeof toast === 'function') toast('已恢复默认设置');

@@ -259,6 +259,21 @@ document.write(`
                         </div>
 
                         <div class="settings-section">
+                            <div class="section-title">局域网显示</div>
+                            <div class="set-row">
+                                <label>其他玩家武器模型</label>
+                                <select id="gfxLanRemoteWeaponDetail" class="select-control">
+                                    <option value="simple" selected>流畅（简易版）</option>
+                                    <option value="detailed">精细（与本人相同）</option>
+                                </select>
+                                <span class="set-val" id="gfxLanRemoteWeaponDetailVal">流畅</span>
+                            </div>
+                            <div class="quality-hint">
+                                💡 只影响第三人称看到的其他玩家和 AI 手持武器。自己的枪、命中判定和联机同步不会改变；选择精细模型时，人数较多可能降低帧率。
+                            </div>
+                        </div>
+
+                        <div class="settings-section">
                             <div class="section-title">渲染</div>
 
                             <div class="set-row">

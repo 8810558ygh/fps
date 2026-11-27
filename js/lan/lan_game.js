@@ -406,7 +406,7 @@ function _lanPreloadKey(room) {
     const mapId = mode === 'survival'
         ? 'battlefield'
         : (room.mapId || 'battlefield');
-    return `${mode}:${mapId}`;
+    return `${mode}:${mapId}:${_lanRemoteWeaponDetail()}`;
 }
 
 function _lanTaskMode(mode) {
@@ -433,7 +433,7 @@ async function _lanRunFullPreload(room, key) {
     manager.show(survival ? '正在载入局域网生存模式' : '正在载入局域网团队战');
     const startedAt = performance.now();
     LAN.preloadTaskCount = tasks.length;
-    LAN.preloadWeaponProfile = 'lan-simple-world';
+    LAN.preloadWeaponProfile = `lan-${_lanRemoteWeaponDetail()}-world`;
     try {
         manager.setProgress(0);
         manager.setStatus('准备局域网资源');
@@ -485,7 +485,7 @@ async function _lanBeginSyncedLoading(msg) {
 
     LAN.loadingActive = true;
     LAN.preloadTaskCount = Array.isArray(tasks) ? tasks.length : 0;
-    LAN.preloadWeaponProfile = 'lan-simple-world';
+    LAN.preloadWeaponProfile = `lan-${_lanRemoteWeaponDetail()}-world`;
     const startedAt = performance.now();
 
     if (!manager || !Array.isArray(tasks) || tasks.length === 0) {
@@ -817,6 +817,12 @@ function _lanDisposeWeaponModel(root, player) {
     });
 }
 
+function _lanRemoteWeaponDetail() {
+    return window.SETTINGS?.graphics?.lanRemoteWeaponDetail === 'detailed'
+        ? 'detailed'
+        : 'simple';
+}
+
 function _lanInstallSimpleWeapon(player, weaponKey = 'rifle') {
     if (!player || !player.gunHolder) return;
     while (player.gunHolder.children.length) {
@@ -835,8 +841,9 @@ function _lanInstallSimpleWeapon(player, weaponKey = 'rifle') {
     const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
         ? window.WEAPON_SKIN_GetPlayerSkinId(player, weaponKey)
         : 'default';
+    const detail = _lanRemoteWeaponDetail();
     const weapon = makeWeaponModel(weaponKey, player.mat, {
-        useHd: false,
+        useHd: detail === 'detailed',
         skinId,
     });
     if (!weapon) return;
@@ -849,10 +856,28 @@ function _lanInstallSimpleWeapon(player, weaponKey = 'rifle') {
     player._lanSimpleWeapon = weapon;
     player._lanSimpleWeaponKey = weaponKey;
     player._lanSimpleWeaponSkin = skinId;
+    player._lanRemoteWeaponDetail = detail;
     player.gunHolder.visible = true;
     if (player._lanRemote && player.muzzle) player.muzzle.visible = false;
 }
 window.LAN_installSimpleWeapon = _lanInstallSimpleWeapon;
+
+function LAN_RefreshRemoteWeaponDetail() {
+    const detail = _lanRemoteWeaponDetail();
+    for (const player of LAN.models.values()) {
+        const state = LAN.playerStates.get(player.netId);
+        const weaponKey = state?.weapon || player.weaponKey || 'rifle';
+        _lanInstallSimpleWeapon(player, weaponKey);
+        if (player.gunHolder) {
+            player.gunHolder.visible = player.baseVisible
+                && state?.alive !== false
+                && !player.rescuingTargetId;
+        }
+    }
+    LAN.preloadReadyKey = '';
+    LAN.preloadWeaponProfile = `lan-${detail}-world`;
+}
+window.LAN_RefreshRemoteWeaponDetail = LAN_RefreshRemoteWeaponDetail;
 
 function _lanEnsureRemote(state) {
     let player = LAN.models.get(state.id);
@@ -1050,8 +1075,10 @@ function _lanSyncRemote(state) {
     const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
         ? window.WEAPON_SKIN_GetPlayerSkinId(player, weaponKey)
         : 'default';
+    const remoteWeaponDetail = _lanRemoteWeaponDetail();
     if (player._lanSimpleWeaponKey !== weaponKey
-        || player._lanSimpleWeaponSkin !== skinId) {
+        || player._lanSimpleWeaponSkin !== skinId
+        || player._lanRemoteWeaponDetail !== remoteWeaponDetail) {
         _lanInstallSimpleWeapon(player, weaponKey);
     }
     player.weaponKey = weaponKey;

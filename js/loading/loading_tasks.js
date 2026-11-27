@@ -16,11 +16,13 @@
 
         const isLan = (mode === 'lan' || mode === 'lan-survival');
         const isSurvival = (mode === 'survival' || mode === 'lan-survival');
+        const lanRemoteDetailed = isLan
+            && window.SETTINGS?.graphics?.lanRemoteWeaponDetail === 'detailed';
         const weaponRenderOptions = isLan
             ? {
-                includeHdWorld: false,
+                includeHdWorld: lanRemoteDetailed,
                 includeViewmodels: true,
-                includeSimpleWorld: true,
+                includeSimpleWorld: !lanRemoteDetailed,
             }
             : undefined;
 
@@ -62,7 +64,8 @@
                     + (WEAPON_NAMES[type] || type),
                 weight: 3,
                 fn: () => {
-                    if (!isLan && typeof _getWorldTemplate === 'function') {
+                    if ((!isLan || lanRemoteDetailed)
+                        && typeof _getWorldTemplate === 'function') {
                         _getWorldTemplate(type);
                     }
                     if (typeof _getViewTemplate  === 'function') _getViewTemplate(type);
@@ -94,11 +97,13 @@
         // ---- 第三人称渲染 ----
         WEAPON_TYPES.forEach(type => {
             tasks.push({
-                name: (isLan ? '渲染远端简易枪：' : '渲染第三人称：')
+                name: (isLan
+                    ? `渲染远端${lanRemoteDetailed ? '精细' : '简易'}枪：`
+                    : '渲染第三人称：')
                     + (WEAPON_NAMES[type] || type),
                 weight: 3,
                 fn: () => {
-                    if (isLan) W.warmupSingleSimpleWorldModel(type);
+                    if (isLan && !lanRemoteDetailed) W.warmupSingleSimpleWorldModel(type);
                     else W.warmupSingleWorldModel(type);
                 },
             });

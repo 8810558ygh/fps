@@ -1437,6 +1437,58 @@ async function main() {
       || lanWeaponModels.remoteGunPartCount < 4) {
     throw new Error(`LAN weapon LOD is incorrect: ${JSON.stringify(lanWeaponModels)}`);
   }
+  const lanWeaponDetailTest = await host.evaluate(`(() => {
+    const remote = Array.from(LAN.models.values())[0];
+    const detailSelect = document.getElementById('gfxLanRemoteWeaponDetail');
+    const read = () => {
+      const weapon = remote?.gunHolder?.children?.[0];
+      let meshes = 0;
+      weapon?.traverse(object => {
+        if (object.isMesh) meshes++;
+      });
+      return {
+        setting: SETTINGS.graphics.lanRemoteWeaponDetail,
+        marker: remote?._lanRemoteWeaponDetail || null,
+        parts: weapon?.children?.length || 0,
+        meshes,
+        hasHdSkinData: !!weapon?.userData?.weaponSkinId,
+        ownUsesSimple: !!p1._lanSimpleWeapon
+      };
+    };
+    const choose = value => {
+      detailSelect.value = value;
+      detailSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      return read();
+    };
+    const simple = choose('simple');
+    const detailed = choose('detailed');
+    const simpleAgain = choose('simple');
+    const detailedFinal = choose('detailed');
+    const detailedTaskNames = buildGameLoadTasks('battlefield', 'lan')
+      .map(task => task.name);
+    SETTINGS_Save();
+    return {
+      simple,
+      detailed,
+      simpleAgain,
+      detailedFinal,
+      detailedPreload: detailedTaskNames.some(name => name.includes('渲染远端精细枪')),
+      simplePreloadRemoved: !detailedTaskNames.some(name => name.includes('渲染远端简易枪'))
+    };
+  })()`);
+  if (lanWeaponDetailTest.simple.marker !== 'simple'
+      || lanWeaponDetailTest.simpleAgain.marker !== 'simple'
+      || lanWeaponDetailTest.detailed.marker !== 'detailed'
+      || lanWeaponDetailTest.detailedFinal.marker !== 'detailed'
+      || lanWeaponDetailTest.detailedFinal.setting !== 'detailed'
+      || !lanWeaponDetailTest.detailedPreload
+      || !lanWeaponDetailTest.simplePreloadRemoved
+      || lanWeaponDetailTest.detailedFinal.meshes <= lanWeaponDetailTest.simple.meshes
+      || !lanWeaponDetailTest.detailedFinal.hasHdSkinData
+      || lanWeaponDetailTest.simple.ownUsesSimple
+      || lanWeaponDetailTest.detailedFinal.ownUsesSimple) {
+    throw new Error(`LAN remote weapon detail setting failed: ${JSON.stringify(lanWeaponDetailTest)}`);
+  }
   const lanHostId = await host.evaluate('LAN.selfId');
   await host.evaluate("setWeapon(p1, 'knife'); true");
   await waitForPageExpression(
@@ -3374,7 +3426,9 @@ async function main() {
   const storedSettings = await waitFor(() => {
     if (!fs.existsSync(settingsFile)) return null;
     const record = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-    return record?.settings?.sensitivity?.mouse === 37 ? record : null;
+    return record?.settings?.sensitivity?.mouse === 37
+      && record?.settings?.graphics?.lanRemoteWeaponDetail === 'detailed'
+      ? record : null;
   }, 5000, 'settings file persistence');
   await host.evaluate('SETTINGS_Close(); true');
   const settingsPersistence = {
@@ -4916,6 +4970,7 @@ async function main() {
     smokeResultTest,
     smokeResultPositionError,
     lanWeaponModels,
+    lanWeaponDetailTest,
     lanKatanaLod,
     lanSpawnSyncTest,
     lanKillFeedbackTest,
