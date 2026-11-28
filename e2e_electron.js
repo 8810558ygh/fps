@@ -1456,6 +1456,7 @@ async function main() {
     riflePierce: WEAPONS.rifle.pierce || 0,
     sniperPierce: WEAPONS.sniper.pierce || 0,
     sniperHipSpread: WEAPONS.sniper.hipSpread || 0,
+    sniperAdsSpreadReduction: WEAPONS.sniper.adsSpreadReduction || 0,
     shotgunPierce: WEAPONS.shotgun.pierce || 0,
     odinPierce: WEAPONS.odin.pierce || 0
   })`);
@@ -1466,6 +1467,7 @@ async function main() {
       || weaponRangeTest.riflePierce !== 0
       || weaponRangeTest.sniperPierce !== 4
       || weaponRangeTest.sniperHipSpread !== 0.012
+      || weaponRangeTest.sniperAdsSpreadReduction !== 0.012
       || weaponRangeTest.shotgunPierce !== 0
       || weaponRangeTest.odinPierce !== 0) {
     throw new Error(`Weapon hit ranges are invalid: ${JSON.stringify(weaponRangeTest)}`);

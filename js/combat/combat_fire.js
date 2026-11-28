@@ -20,6 +20,10 @@ function tryFire(p, now) {
     const currentFireMs = _computeFireInterval(p, w, now);
     p.nextShot = now + currentFireMs;
     p.lastShotTime = now;
+    // 狙击枪开火后会立即退出开镜，因此先保存本次射击的散布。
+    const shotSpread = typeof _getEffectiveWeaponSpread === 'function'
+        ? _getEffectiveWeaponSpread(p)
+        : (w.spread || 0) + _getMovementSpread(p);
 
     if (w.key === 'sniper' && w.boltMs) {
         p.boltEnd = now + w.boltMs;
@@ -43,7 +47,7 @@ function tryFire(p, now) {
     }
 
     if (gameMode === 'lan') {
-        if (typeof LAN_tryFire === 'function') LAN_tryFire(p, now, w);
+        if (typeof LAN_tryFire === 'function') LAN_tryFire(p, now, w, shotSpread);
         return;
     }
 
@@ -51,9 +55,7 @@ function tryFire(p, now) {
         p.cam.getWorldPosition(_rcOrigin);
         _rcDir.set(0, 0, -1).applyQuaternion(p.cam.quaternion);
 
-        const cliSpread = typeof _getEffectiveWeaponSpread === 'function'
-            ? _getEffectiveWeaponSpread(p)
-            : (w.spread || 0) + _getMovementSpread(p);
+        const cliSpread = shotSpread;
         const localTargets = prepareShotTargets();
         const opponentParts = (typeof p2 !== 'undefined'
             && p2
@@ -120,9 +122,7 @@ function tryFire(p, now) {
     _rcDir.set(0, 0, -1).applyQuaternion(p.cam.quaternion);
 
     const pellets = w.pellets || 1;
-    const spread = typeof _getEffectiveWeaponSpread === 'function'
-        ? _getEffectiveWeaponSpread(p)
-        : (w.spread || 0) + _getMovementSpread(p);
+    const spread = shotSpread;
 
     const targets = prepareShotTargets();
     const o = other(p);

@@ -131,6 +131,7 @@ const WEAPONS = {
 
         spread: 0,
         hipSpread: 0.012,
+        adsSpreadReduction: 0.012,
         moveSpread: 0.025,
         airSpread: 0.110,
     },

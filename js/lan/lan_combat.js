@@ -1,6 +1,6 @@
 // ===== js/lan/lan_combat.js – 多人射线射击与近战 =====
 
-function LAN_tryFire(p, now, weaponCfg) {
+function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
     if (!LAN.active || p !== p1 || !weaponCfg) return;
 
     const w = weaponCfg;
@@ -41,10 +41,12 @@ function LAN_tryFire(p, now, weaponCfg) {
     }
 
     const pellets = Math.max(1, w.pellets || 1);
-    const spread = typeof _getEffectiveWeaponSpread === 'function'
-        ? _getEffectiveWeaponSpread(p)
-        : (w.spread || 0)
-            + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p) : 0);
+    const spread = Number.isFinite(precomputedSpread)
+        ? Math.max(0, precomputedSpread)
+        : (typeof _getEffectiveWeaponSpread === 'function'
+            ? _getEffectiveWeaponSpread(p)
+            : (w.spread || 0)
+                + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p) : 0));
     const muzzleStart = muzzleWorld(p, _rcMuzzle).clone();
     const hitsToSend = [];
     const impactsToSend = [];

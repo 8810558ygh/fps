@@ -30,11 +30,13 @@ function _getMovementSpread(p) {
 function _getEffectiveWeaponSpread(p) {
     const w = p?.weapon;
     if (!w) return 0;
-    const base = (w.key === 'sniper' && p.aiming)
-        ? 0
-        : (w.hipSpread !== undefined
-            ? w.hipSpread
-            : (w.spread !== undefined ? w.spread : 0));
+    const baseSpread = w.hipSpread !== undefined
+        ? w.hipSpread
+        : (w.spread !== undefined ? w.spread : 0);
+    const adsReduction = Math.max(0, Number(w.adsSpreadReduction) || 0);
+    const base = p.aiming
+        ? Math.max(0, baseSpread - adsReduction)
+        : baseSpread;
     return base + _getMovementSpread(p);
 }
 window._getEffectiveWeaponSpread = _getEffectiveWeaponSpread;
