@@ -1430,6 +1430,12 @@ function roomTick(room) {
       state.maxHp = survivalMaxHp(survivalProfile);
       state.hp = Math.min(state.hp, state.maxHp);
     }
+    const ammoWeapon = survivalProfile
+      ? (SURVIVAL_WEAPONS[state.weapon] ? state.weapon : survivalProfile.selectedWeapon)
+      : state.weapon;
+    const ammoSlot = survivalProfile && ammoWeapon
+      ? survivalProfile.weapons?.[ammoWeapon]
+      : null;
     players.push({
       id,
       name: client.name,
@@ -1440,6 +1446,17 @@ function roomTick(room) {
       height: state.height,
       weapon: state.weapon,
       aiming: !!state.aiming,
+      ammo: ammoSlot ? Math.max(0, Number(ammoSlot.ammo) || 0) : Math.max(0, Number(state.ammo) || 0),
+      reserve: ammoSlot ? Math.max(0, Number(ammoSlot.reserve) || 0) : Math.max(0, Number(state.reserve) || 0),
+      medkits: survivalProfile
+        ? Math.max(0, Number(survivalProfile.medkits) || 0)
+        : Math.max(0, Number(state.medkits) || 0),
+      smokeCharges: survivalProfile
+        ? Math.max(0, Number(survivalProfile.smokeCharges) || 0)
+        : Math.max(0, Number(state.smokeCharges) || 0),
+      flashCharges: survivalProfile
+        ? Math.max(0, Number(survivalProfile.flashCharges) || 0)
+        : Math.max(0, Number(state.flashCharges) || 0),
       stunRemain: Math.max(0, (state.stunUntil || 0) - now),
       vulnerableRemain: Math.max(0, (state.vulnerableUntil || 0) - now),
       reloadRemain: state.reloadRemain || 0,
@@ -2770,6 +2787,11 @@ wss.on('connection', ws => {
         state.crouching = !!item.crouching;
         state.aiming = !!item.aiming;
         state.aimStage = Math.max(0, Math.min(2, Number(item.aimStage) || 0));
+        state.ammo = Math.max(0, Math.min(9999, Number(item.ammo) || 0));
+        state.reserve = Math.max(0, Math.min(9999, Number(item.reserve) || 0));
+        state.medkits = Math.max(0, Math.min(99, Number(item.medkits) || 0));
+        state.smokeCharges = Math.max(0, Math.min(99, Number(item.smokeCharges) || 0));
+        state.flashCharges = Math.max(0, Math.min(99, Number(item.flashCharges) || 0));
         state.reloadRemain = Math.max(0, Math.min(10000, Number(item.reloadRemain) || 0));
         const rescuingTargetId = String(item.rescuingTargetId || '');
         state.rescuingTargetId = rescuingTargetId
@@ -2868,6 +2890,11 @@ wss.on('connection', ws => {
       state.crouching = !!msg.crouching;
       state.aiming = !!msg.aiming;
       state.aimStage = Math.max(0, Math.min(2, Number(msg.aimStage) || 0));
+      state.ammo = Math.max(0, Math.min(9999, Number(msg.ammo) || 0));
+      state.reserve = Math.max(0, Math.min(9999, Number(msg.reserve) || 0));
+      state.medkits = Math.max(0, Math.min(99, Number(msg.medkits) || 0));
+      state.smokeCharges = Math.max(0, Math.min(99, Number(msg.smokeCharges) || 0));
+      state.flashCharges = Math.max(0, Math.min(99, Number(msg.flashCharges) || 0));
       state.reloadRemain = Math.max(0, Math.min(10000, Number(msg.reloadRemain) || 0));
       state.boltRemain = Math.max(0, Math.min(5000, Number(msg.boltRemain) || 0));
       state.meleeRemain = Math.max(0, Math.min(5000, Number(msg.meleeRemain) || 0));

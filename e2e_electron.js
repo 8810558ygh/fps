@@ -1505,6 +1505,20 @@ async function main() {
     throw new Error(`LAN remote weapon detail setting failed: ${JSON.stringify(lanWeaponDetailTest)}`);
   }
   const lanHostId = await host.evaluate('LAN.selfId');
+  const savedLanAmmo = await host.evaluate('({ ammo: p1.ammo, reserve: p1.reserve })');
+  await host.evaluate('p1.ammo = 11; p1.reserve = 44; true');
+  await waitForPageExpression(
+    joiner,
+    `LAN.playerStates.get(${JSON.stringify(lanHostId)})?.ammo === 11
+      && LAN.playerStates.get(${JSON.stringify(lanHostId)})?.reserve === 44`,
+    4000,
+    'LAN ammo state sync'
+  );
+  const lanAmmoStateTest = await joiner.evaluate(`({
+    ammo: LAN.playerStates.get(${JSON.stringify(lanHostId)})?.ammo,
+    reserve: LAN.playerStates.get(${JSON.stringify(lanHostId)})?.reserve
+  })`);
+  await host.evaluate(`p1.ammo = ${savedLanAmmo.ammo}; p1.reserve = ${savedLanAmmo.reserve}; true`);
   await host.evaluate("setWeapon(p1, 'knife'); true");
   await waitForPageExpression(
     joiner,
@@ -2318,6 +2332,11 @@ async function main() {
       selectedState.hp = 73;
       selectedState.armor = 21;
       selectedState.maxHp = 100;
+      selectedState.ammo = 7;
+      selectedState.reserve = 22;
+      selectedState.medkits = 2;
+      selectedState.smokeCharges = 1;
+      selectedState.flashCharges = 3;
       selected.pitch = 0.1;
       selected._netTargetPitch = 0.1;
       selectedState.pitch = 0.9;
@@ -2331,6 +2350,19 @@ async function main() {
       updateHUD(performance.now());
       const spectatedHp = document.getElementById('hpText')?.textContent;
       const spectatedArmor = document.getElementById('armorText')?.textContent;
+      const spectatedAmmoInitially = document.querySelector('#hud1 .ammo')?.textContent.trim();
+      selectedState.ammo = 3;
+      selectedState.reserve = 18;
+      LAN_updateSpectatorCamera(0.016, performance.now());
+      updateHUD(performance.now());
+      const spectatedAmmoUpdated = document.querySelector('#hud1 .ammo')?.textContent.trim();
+      const spectatedAmmoState = {
+        ammo: p1.ammo,
+        reserve: p1.reserve,
+        medkits: p1.medkits,
+        smokeCharges: p1.smokeCharges,
+        flashCharges: p1.flashCharges,
+      };
       const deathTransitionRevealed = !DEATH_TRANSITION_isActive();
       selectedState.aiming = true;
       LAN_updateSpectatorCamera(0.016, performance.now());
@@ -2389,6 +2421,9 @@ async function main() {
         deathTransitionRevealed,
         spectatedHp,
         spectatedArmor,
+        spectatedAmmoInitially,
+        spectatedAmmoUpdated,
+        spectatedAmmoState,
         switched: first !== second,
         cameraMatches,
         vmHasGun,
@@ -2419,6 +2454,15 @@ async function main() {
       || !spectatorTest.deathTransitionRevealed
       || spectatorTest.spectatedHp !== '73'
       || spectatorTest.spectatedArmor !== '21'
+      || !spectatorTest.spectatedAmmoInitially?.includes('7')
+      || !spectatorTest.spectatedAmmoInitially?.includes('22')
+      || !spectatorTest.spectatedAmmoUpdated?.includes('3')
+      || !spectatorTest.spectatedAmmoUpdated?.includes('18')
+      || spectatorTest.spectatedAmmoState?.ammo !== 3
+      || spectatorTest.spectatedAmmoState?.reserve !== 18
+      || spectatorTest.spectatedAmmoState?.medkits !== 2
+      || spectatorTest.spectatedAmmoState?.smokeCharges !== 1
+      || spectatorTest.spectatedAmmoState?.flashCharges !== 3
       || !spectatorTest.cameraMatches
       || !spectatorTest.vmHasGun
       || !spectatorTest.minimapMarkerMatches
@@ -4618,6 +4662,7 @@ async function main() {
     _lanAISendStates(performance.now(), true);
     return {
       ok: true,
+      assignments: assignedPairs,
       positions: aiIds.map(id => {
         const unit = LAN_AI.units.get(id);
         return { id, x: unit.player.pos.x, y: unit.player.pos.y, z: unit.player.pos.z };
@@ -4631,8 +4676,10 @@ async function main() {
     const now = performance.now();
     LAN_AI.rescueAssignments.clear();
     LAN_AI.rescueAssignmentsAt = now;
-    _lanAIRefreshRescueAssignments(now);
-    const assignments = Array.from(LAN_AI.rescueAssignments.entries());
+    const assignments = ${JSON.stringify(concurrentRescuePlacement.assignments)};
+    for (const [aiId, targetId] of assignments) {
+      LAN_AI.rescueAssignments.set(aiId, targetId);
+    }
     for (const id of ${JSON.stringify(survivalAiIds)}) {
       const unit = LAN_AI.units.get(id);
       if (unit) _lanAIPrepTick(unit, 1 / 60, now);
@@ -5006,6 +5053,7 @@ async function main() {
     smokeResultPositionError,
     lanWeaponModels,
     lanWeaponDetailTest,
+    lanAmmoStateTest,
     lanKatanaLod,
     lanSpawnSyncTest,
     lanKillFeedbackTest,

@@ -1745,6 +1745,11 @@ function LAN_mainTick(dt, now) {
                 : (p1.isFlash ? 'flash'
                 : (p1.isMedkit ? 'medkit' : p1.weaponKey))),
             aiming: !!p1.aiming,
+            ammo: Math.max(0, Number(p1.ammo) || 0),
+            reserve: Math.max(0, Number(p1.reserve) || 0),
+            medkits: Math.max(0, Number(p1.medkits) || 0),
+            smokeCharges: Math.max(0, Number(p1.smokeCharges) || 0),
+            flashCharges: Math.max(0, Number(p1.flashCharges) || 0),
             reloadRemain: Math.max(0, p1.reloadEnd - now),
             boltRemain: Math.max(0, p1.boltEnd - now),
             aimStage: Math.max(0, Math.min(2, Number(p1.aimStage) || 0)),
@@ -1930,6 +1935,11 @@ function LAN_updateSpectatorCamera(dt, now) {
     p1.isSmoke = weaponKey === 'smoke';
     p1.isFlash = weaponKey === 'flash';
     p1.isMedkit = weaponKey === 'medkit';
+    p1.ammo = Math.max(0, Number(state.ammo) || 0);
+    p1.reserve = Math.max(0, Number(state.reserve) || 0);
+    p1.medkits = Math.max(0, Number(state.medkits) || 0);
+    p1.smokeCharges = Math.max(0, Number(state.smokeCharges) || 0);
+    p1.flashCharges = Math.max(0, Number(state.flashCharges) || 0);
     p1.aiming = !!state.aiming && !p1.isMelee && !p1.isSmoke && !p1.isFlash;
     p1.aimStage = Math.max(0, Math.min(2, Number(state.aimStage) || 0));
     p1.reloadEnd = now + (state.reloadRemain || 0);
