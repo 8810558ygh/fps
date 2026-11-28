@@ -272,7 +272,8 @@ function addFloatingSlab(x, z, w, h, d, y, tex) {
     colliders.push({
         x0: x - w / 2, x1: x + w / 2,
         z0: z - d / 2, z1: z + d / 2,
-        top: y + h, bottom: y
+        top: y + h, bottom: y,
+        minimapHidden: true
     });
 }
 

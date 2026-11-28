@@ -99,6 +99,7 @@
     // ============================================================
     function _colliderKind(collider) {
         const explicit = collider?.minimapKind || collider?.kind;
+        if (collider?.minimapHidden || explicit === 'overhead') return null;
         if (explicit === 'wall' || explicit === 'obstacle' || explicit === 'lowCover') {
             return explicit;
         }
@@ -207,20 +208,22 @@
         );
         staticCtx.clip();
 
-        staticCtx.strokeStyle = 'rgba(157, 197, 218, 0.075)';
-        staticCtx.lineWidth = 1;
-        const step = Math.max(14, projection.scale * 10);
-        for (let x = projection.drawX; x <= projection.drawX + projection.drawWidth; x += step) {
-            staticCtx.beginPath();
-            staticCtx.moveTo(x, projection.drawY);
-            staticCtx.lineTo(x, projection.drawY + projection.drawHeight);
-            staticCtx.stroke();
-        }
-        for (let y = projection.drawY; y <= projection.drawY + projection.drawHeight; y += step) {
-            staticCtx.beginPath();
-            staticCtx.moveTo(projection.drawX, y);
-            staticCtx.lineTo(projection.drawX + projection.drawWidth, y);
-            staticCtx.stroke();
+        if (mapId !== 'indoor_complex') {
+            staticCtx.strokeStyle = 'rgba(157, 197, 218, 0.075)';
+            staticCtx.lineWidth = 1;
+            const step = Math.max(14, projection.scale * 10);
+            for (let x = projection.drawX; x <= projection.drawX + projection.drawWidth; x += step) {
+                staticCtx.beginPath();
+                staticCtx.moveTo(x, projection.drawY);
+                staticCtx.lineTo(x, projection.drawY + projection.drawHeight);
+                staticCtx.stroke();
+            }
+            for (let y = projection.drawY; y <= projection.drawY + projection.drawHeight; y += step) {
+                staticCtx.beginPath();
+                staticCtx.moveTo(projection.drawX, y);
+                staticCtx.lineTo(projection.drawX + projection.drawWidth, y);
+                staticCtx.stroke();
+            }
         }
 
         if (typeof colliders === 'undefined' || !colliders) {
@@ -237,7 +240,9 @@
             const width = collider.x1 - collider.x0;
             const depth = collider.z1 - collider.z0;
             if (!(width > 0) || !(depth > 0)) continue;
-            layers[_colliderKind(collider)].push(collider);
+            const kind = _colliderKind(collider);
+            if (!kind) continue;
+            layers[kind].push(collider);
         }
 
         function drawLayer(kind) {
@@ -774,6 +779,8 @@
             wall: 0,
             obstacle: 0,
             lowCover: 0,
+            grid: mapId !== 'indoor_complex',
+            overheadHidden: 0,
             ziplines: mapId === 'desert'
                 && typeof ZIPLINES !== 'undefined'
                 && Array.isArray(ZIPLINES)
@@ -782,7 +789,9 @@
         };
         if (typeof colliders !== 'undefined' && Array.isArray(colliders)) {
             for (const collider of colliders) {
-                summary[_colliderKind(collider)]++;
+                const kind = _colliderKind(collider);
+                if (kind) summary[kind]++;
+                else summary.overheadHidden++;
             }
         }
         return summary;
