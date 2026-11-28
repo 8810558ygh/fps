@@ -45,6 +45,8 @@
         return {
             bounds,
             scale,
+            drawX: (size - width * scale) / 2,
+            drawY: (size - height * scale) / 2,
             offsetX: (size - width * scale) / 2 - bounds.minX * scale,
             offsetY: (size - height * scale) / 2 - bounds.minZ * scale,
             drawWidth: width * scale,
@@ -128,17 +130,17 @@
                 ? ['#2c3532', '#1b2828']
                 : ['#193442', '#102731']);
         const roadBg = staticCtx.createLinearGradient(
-            projection.offsetX,
-            projection.offsetY,
-            projection.offsetX + projection.drawWidth,
-            projection.offsetY + projection.drawHeight
+            projection.drawX,
+            projection.drawY,
+            projection.drawX + projection.drawWidth,
+            projection.drawY + projection.drawHeight
         );
         roadBg.addColorStop(0, roadColors[0]);
         roadBg.addColorStop(1, roadColors[1]);
         staticCtx.fillStyle = roadBg;
         staticCtx.fillRect(
-            projection.offsetX,
-            projection.offsetY,
+            projection.drawX,
+            projection.drawY,
             projection.drawWidth,
             projection.drawHeight
         );
@@ -146,8 +148,8 @@
         staticCtx.save();
         staticCtx.beginPath();
         staticCtx.rect(
-            projection.offsetX,
-            projection.offsetY,
+            projection.drawX,
+            projection.drawY,
             projection.drawWidth,
             projection.drawHeight
         );
@@ -156,16 +158,16 @@
         staticCtx.strokeStyle = 'rgba(157, 197, 218, 0.075)';
         staticCtx.lineWidth = 1;
         const step = Math.max(14, projection.scale * 10);
-        for (let x = projection.offsetX; x <= projection.offsetX + projection.drawWidth; x += step) {
+        for (let x = projection.drawX; x <= projection.drawX + projection.drawWidth; x += step) {
             staticCtx.beginPath();
-            staticCtx.moveTo(x, projection.offsetY);
-            staticCtx.lineTo(x, projection.offsetY + projection.drawHeight);
+            staticCtx.moveTo(x, projection.drawY);
+            staticCtx.lineTo(x, projection.drawY + projection.drawHeight);
             staticCtx.stroke();
         }
-        for (let y = projection.offsetY; y <= projection.offsetY + projection.drawHeight; y += step) {
+        for (let y = projection.drawY; y <= projection.drawY + projection.drawHeight; y += step) {
             staticCtx.beginPath();
-            staticCtx.moveTo(projection.offsetX, y);
-            staticCtx.lineTo(projection.offsetX + projection.drawWidth, y);
+            staticCtx.moveTo(projection.drawX, y);
+            staticCtx.lineTo(projection.drawX + projection.drawWidth, y);
             staticCtx.stroke();
         }
 
@@ -217,8 +219,8 @@
         staticCtx.strokeStyle = 'rgba(224, 242, 251, 0.76)';
         staticCtx.lineWidth = 1.5;
         staticCtx.strokeRect(
-            projection.offsetX + 0.75,
-            projection.offsetY + 0.75,
+            projection.drawX + 0.75,
+            projection.drawY + 0.75,
             projection.drawWidth - 1.5,
             projection.drawHeight - 1.5
         );

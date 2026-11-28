@@ -1387,6 +1387,31 @@ async function main() {
       || minimapStructureTest.lowCover <= 0) {
     throw new Error(`Minimap structure layers failed: ${JSON.stringify(minimapStructureTest)}`);
   }
+  const minimapCoverageTest = await host.evaluate(`(() => {
+    const minimap = document.getElementById('minimap');
+    const pixels = minimap.getContext('2d').getImageData(
+      0, 0, minimap.width, minimap.height
+    ).data;
+    const counts = [0, 0, 0, 0];
+    const samples = [0, 0, 0, 0];
+    for (let y = 0; y < minimap.height; y += 4) {
+      for (let x = 0; x < minimap.width; x += 4) {
+        const index = (y * minimap.width + x) * 4;
+        const luma = pixels[index] + pixels[index + 1] + pixels[index + 2];
+        const quarter = (y >= minimap.height / 2 ? 2 : 0)
+          + (x >= minimap.width / 2 ? 1 : 0);
+        samples[quarter]++;
+        if (luma >= 60) counts[quarter]++;
+      }
+    }
+    return {
+      ratios: counts.map((count, index) =>
+        Number((count / Math.max(1, samples[index])).toFixed(3)))
+    };
+  })()`);
+  if (minimapCoverageTest.ratios.some(ratio => ratio < 0.7)) {
+    throw new Error(`Minimap does not cover the full canvas: ${JSON.stringify(minimapCoverageTest)}`);
+  }
   await host.evaluate(`
     window.dispatchEvent(new KeyboardEvent('keydown', {
       code: 'KeyB', key: 'b', bubbles: true, cancelable: true
@@ -5095,6 +5120,7 @@ async function main() {
     hostMinimapState,
     minimapLargeTest,
     minimapStructureTest,
+    minimapCoverageTest,
     prepMoved,
     prepJumped,
     prepFireBlocked,
