@@ -1738,6 +1738,28 @@ async function main() {
       hasWeaponSvg: !!feed?.querySelector('.lan-kill-weapon svg'),
       soundCount: killConfirmCalls.length,
     };
+    const savedLAN_isSpectating = window.LAN_isSpectating;
+    const savedSpectateNetId = LAN.spectateNetId;
+    const soundsBeforeSpectatedKill = killConfirmCalls.length;
+    window.LAN_isSpectating = () => true;
+    LAN.spectateNetId = 'remote-killer';
+    LAN_KILL_FEED.handleKill({
+      attackerId: 'remote-killer',
+      targetId: 'spectated-target',
+      attackerName: 'spectated-teammate',
+      targetName: 'spectated-victim',
+      attackerTeam: p1.team,
+      targetTeam: p1.team === 'blue' ? 'red' : 'blue',
+      weapon: 'sniper',
+      headshot: true,
+    });
+    const spectatedResult = {
+      confirmVisible: !!confirm?.classList.contains('show'),
+      confirmWeaponSvg: !!confirm?.querySelector('.lan-kill-confirm-weapon svg'),
+      soundCount: killConfirmCalls.length - soundsBeforeSpectatedKill,
+    };
+    window.LAN_isSpectating = savedLAN_isSpectating;
+    LAN.spectateNetId = savedSpectateNetId;
     const iconCoverage = {};
     for (const weapon of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'barrel', 'smoke', 'flash', 'medkit']) {
       LAN_KILL_FEED.reset();
@@ -1761,7 +1783,7 @@ async function main() {
     }
     window.sKillConfirm = savedKillConfirm;
     LAN_KILL_FEED.reset();
-    return { localResult, remoteResult, iconCoverage };
+    return { localResult, remoteResult, spectatedResult, iconCoverage };
   })()`);
   if (lanKillFeedbackTest.localResult.rows !== 5
       || lanKillFeedbackTest.localResult.streakBadges.join(',') !== 'V,IV,III'
@@ -1782,6 +1804,9 @@ async function main() {
       || lanKillFeedbackTest.remoteResult.soundCount !== 5
       || lanKillFeedbackTest.remoteResult.confirmVisible
       || !lanKillFeedbackTest.remoteResult.hasWeaponSvg
+      || !lanKillFeedbackTest.spectatedResult.confirmVisible
+      || !lanKillFeedbackTest.spectatedResult.confirmWeaponSvg
+      || lanKillFeedbackTest.spectatedResult.soundCount !== 1
       || Object.values(lanKillFeedbackTest.iconCoverage)
         .some(icon => icon.paths < 2 || icon.width <= 0 || icon.height <= 0)) {
     throw new Error(`LAN kill feedback failed: ${JSON.stringify(lanKillFeedbackTest)}`);

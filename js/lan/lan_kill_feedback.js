@@ -211,7 +211,12 @@
         attackerStreaks.set(streakKey, streak);
 
         _addFeedRow(data, selfId, streak);
-        if (data.attackerId === selfId && data.targetId !== selfId) {
+        const spectatingAttacker = gameMode === 'lan'
+            && typeof window.LAN_isSpectating === 'function'
+            && window.LAN_isSpectating()
+            && window.LAN?.spectateNetId === data.attackerId;
+        if ((data.attackerId === selfId || spectatingAttacker)
+            && data.targetId !== selfId) {
             _showConfirm(data, streak);
         }
     }
