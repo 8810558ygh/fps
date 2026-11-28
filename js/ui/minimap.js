@@ -17,6 +17,9 @@
     let largeMapKeyHeld = false;
     let pingMapId = null;
     const teamPings = new Map();
+    let localPingSequence = 0;
+    const MAP_PING_TTL_MS = 5000;
+    const MAP_PING_LIMIT = 10;
 
     // ★ 新增：视野扇形径向渐变的缓存
     let _viewFovGrad = null;
@@ -80,36 +83,68 @@
         };
     }
 
+    function _pruneTeamPings(now = Date.now()) {
+        for (const [id, ping] of teamPings) {
+            if (!(Number(ping.expiresAt) > now)) teamPings.delete(id);
+        }
+        while (teamPings.size > MAP_PING_LIMIT) {
+            let oldestId = null;
+            let oldestAt = Infinity;
+            for (const [id, ping] of teamPings) {
+                const at = Number(ping.createdAt) || 0;
+                if (at < oldestAt) {
+                    oldestAt = at;
+                    oldestId = id;
+                }
+            }
+            if (!oldestId) break;
+            teamPings.delete(oldestId);
+        }
+    }
+
     function _applyTeamPing(data) {
-        if (!data || !data.id) return;
-        if (data.clear) {
-            teamPings.delete(String(data.id));
+        if (!data) return;
+        if (Array.isArray(data.removedIds)) {
+            for (const id of data.removedIds) teamPings.delete(String(id));
+        }
+        const source = data.ping && typeof data.ping === 'object' ? data.ping : data;
+        if (!source.id) return;
+        const id = String(source.id);
+        if (source.clear) {
+            teamPings.delete(id);
             return;
         }
-        if (data.team && p1?.team && data.team !== p1.team) return;
-        const x = Number(data.x);
-        const z = Number(data.z);
+        if (source.team && p1?.team && source.team !== p1.team) return;
+        const x = Number(source.x);
+        const z = Number(source.z);
         if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-        teamPings.set(String(data.id), {
-            id: String(data.id),
+        const createdAt = Number(source.createdAt) || Date.now();
+        const expiresAt = Number(source.expiresAt) || (createdAt + MAP_PING_TTL_MS);
+        teamPings.set(id, {
+            id,
             x,
             z,
-            team: data.team || p1?.team || 'blue',
-            mapId: String(data.mapId || ''),
-            name: String(data.name || ''),
+            team: source.team || p1?.team || 'blue',
+            mapId: String(source.mapId || ''),
+            name: String(source.name || ''),
+            createdAt,
+            expiresAt,
         });
+        _pruneTeamPings();
     }
 
     function _sendTeamPing(x, z) {
         const mapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
             : 'battlefield';
-        const id = gameMode === 'lan'
+        const ownerId = gameMode === 'lan'
             ? (window.LAN?.selfId || 'self')
             : 'self';
+        const pingId = `${Date.now().toString(36)}-${(++localPingSequence).toString(36)}`;
+        const createdAt = Date.now();
         const ping = {
             type: 'mapPing',
-            id,
+            id: `${ownerId}:${pingId}`,
             x,
             z,
             mapId,
@@ -117,17 +152,20 @@
             name: typeof window.PROFILE_GetId === 'function'
                 ? window.PROFILE_GetId()
                 : '',
+            createdAt,
+            expiresAt: createdAt + MAP_PING_TTL_MS,
         };
         _applyTeamPing(ping);
         if (gameMode === 'lan'
             && window.LAN?.active
             && window.LANNET?.connected
             && typeof window.LANNET.send === 'function') {
-            window.LANNET.send({ type: 'mapPing', mapId, x, z });
+            window.LANNET.send({ type: 'mapPing', pingId, mapId, x, z });
         }
     }
 
     function _drawTeamPings(projection) {
+        _pruneTeamPings();
         if (!teamPings.size) return;
         const currentMapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
@@ -846,7 +884,10 @@
     window.MINIMAP_IsLarge = () => expanded;
     window.MINIMAP_ApplyTeamPing = _applyTeamPing;
     window.MINIMAP_ClearTeamPings = () => teamPings.clear();
-    window.MINIMAP_GetTeamPings = () => Array.from(teamPings.values());
+    window.MINIMAP_GetTeamPings = () => {
+        _pruneTeamPings();
+        return Array.from(teamPings.values());
+    };
     window.MINIMAP_SendTeamPing = _sendTeamPing;
 
     resize();

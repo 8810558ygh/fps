@@ -1098,7 +1098,12 @@ function leaveRoom(client, notify = true) {
     if (notify) broadcastSecurityState(room);
   }
   room.visionReports?.delete(client.id);
-  room.mapPings?.delete(client.id);
+  const removedPingIds = Array.isArray(room.mapPings)
+    ? room.mapPings.filter(ping => ping.ownerId === client.id).map(ping => ping.id)
+    : [];
+  if (Array.isArray(room.mapPings)) {
+    room.mapPings = room.mapPings.filter(ping => ping.ownerId !== client.id);
+  }
   room.memberIds.delete(client.id);
   room.states.delete(client.id);
   client.roomId = null;
@@ -1121,8 +1126,7 @@ function leaveRoom(client, notify = true) {
     if (previousTeam) {
       broadcastTeam(room, previousTeam, {
         type: 'mapPing',
-        id: client.id,
-        clear: true,
+        removedIds: removedPingIds,
       });
     }
     broadcastLobby(room);
@@ -1155,7 +1159,7 @@ function aliveCount(room, team) {
 
 function resetRound(room) {
   room.finalProjectileFx?.clear();
-  room.mapPings?.clear();
+  if (Array.isArray(room.mapPings)) room.mapPings.length = 0;
   let blueSlot = 0;
   let redSlot = 0;
   for (const id of room.memberIds) {
@@ -1688,7 +1692,7 @@ wss.on('connection', ws => {
         returnedIds: new Set(),
         finalProjectileFx: new Set(),
         visionReports: new Map(),
-        mapPings: new Map(),
+        mapPings: [],
         nextAiNumber: 1,
         phase: 'lobby',
         round: 0,
@@ -1770,20 +1774,39 @@ wss.on('connection', ws => {
         return;
       }
       const now = Date.now();
-      if (now - (client.lastMapPingAt || 0) < 120) return;
-      client.lastMapPingAt = now;
+      const pingToken = safeText(msg.pingId, 40);
+      if (!pingToken) return;
+      const id = `${client.id}:${pingToken}`;
       const ping = {
         type: 'mapPing',
-        id: client.id,
+        id,
+        ownerId: client.id,
         name: client.name || '玩家',
         team: client.team,
         mapId: activeMapId,
         x,
         z,
-        at: now,
+        createdAt: now,
+        expiresAt: now + 5000,
       };
-      room.mapPings.set(client.id, ping);
-      broadcastTeam(room, client.team, ping);
+      if (!Array.isArray(room.mapPings)) room.mapPings = [];
+      room.mapPings = room.mapPings.filter(item =>
+        item && Number(item.expiresAt) > now && item.id !== id);
+      room.mapPings.push(ping);
+      const teamPings = room.mapPings
+        .filter(item => item.team === client.team)
+        .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+      const removedIds = [];
+      while (teamPings.length > 10) {
+        const removed = teamPings.shift();
+        removedIds.push(removed.id);
+        room.mapPings = room.mapPings.filter(item => item.id !== removed.id);
+      }
+      broadcastTeam(room, client.team, {
+        type: 'mapPing',
+        ping,
+        removedIds,
+      });
       return;
     }
 

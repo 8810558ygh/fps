@@ -1717,7 +1717,6 @@ async function main() {
       yellowPixels,
     };
   })()`);
-  await host.evaluate('MINIMAP_SendTeamPing(0, 0); true');
   await sleep(350);
   const mapPingTargets = await Promise.all([
     host.evaluate('MINIMAP_GetTeamPings()'),
@@ -1738,6 +1737,44 @@ async function main() {
       || mapPingTest.hostPings.length !== 1
       || mapPingTest.enemyPings.length !== 0) {
     throw new Error(`Map ping failed: ${JSON.stringify(mapPingTest)}`);
+  }
+  const mapPingCapacityTest = await host.evaluate(`(() => {
+    MINIMAP_ClearTeamPings();
+    for (let index = 0; index <= 10; index++) {
+      MINIMAP_SendTeamPing(index, index / 10);
+    }
+    const pings = MINIMAP_GetTeamPings();
+    return {
+      count: pings.length,
+      hasOldest: pings.some(ping => Math.abs(ping.x) < 0.001),
+      hasNewest: pings.some(ping => Math.abs(ping.x - 10) < 0.001),
+      ttlValues: [...new Set(pings.map(ping => ping.expiresAt - ping.createdAt))],
+    };
+  })()`);
+  await sleep(700);
+  const mapPingCapacitySynced = await host.evaluate('MINIMAP_GetTeamPings()');
+  const mapPingExpiryTest = await host.evaluate(`(() => {
+    const pings = MINIMAP_GetTeamPings();
+    const first = pings[0];
+    if (!first) return { remaining: 0 };
+    MINIMAP_ApplyTeamPing({ ...first, expiresAt: Date.now() - 1 });
+    return {
+      before: pings.length,
+      remaining: MINIMAP_GetTeamPings().length,
+    };
+  })()`);
+  if (mapPingCapacityTest.count !== 10
+      || mapPingCapacityTest.hasOldest
+      || !mapPingCapacityTest.hasNewest
+      || mapPingCapacityTest.ttlValues.length !== 1
+      || mapPingCapacityTest.ttlValues[0] !== 5000
+      || mapPingCapacitySynced.length !== 10
+      || mapPingExpiryTest.remaining !== mapPingExpiryTest.before - 1) {
+    throw new Error(`Map ping lifetime failed: ${JSON.stringify({
+      mapPingCapacityTest,
+      mapPingCapacitySynced,
+      mapPingExpiryTest,
+    })}`);
   }
   const lanKillFeedbackTest = await host.evaluate(`(() => {
     const savedKillConfirm = window.sKillConfirm;
@@ -5259,6 +5296,8 @@ async function main() {
     lanKatanaLod,
     lanSpawnSyncTest,
     mapPingTest,
+    mapPingCapacityTest,
+    mapPingExpiryTest,
     lanKillFeedbackTest,
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),
