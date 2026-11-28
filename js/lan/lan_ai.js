@@ -678,7 +678,9 @@ function _lanAIFire(unit, now) {
     _lanAIEuler.set(player.pitch, player.yaw, 0, 'YXZ');
     _lanAIDir.set(0, 0, -1).applyEuler(_lanAIEuler);
     const pellets = Math.max(1, weapon.pellets || 1);
-    const spread = weapon.spread || 0;
+    const spread = typeof _getEffectiveWeaponSpread === 'function'
+        ? _getEffectiveWeaponSpread(player)
+        : (weapon.spread || 0);
     const hitRange = typeof _weaponHitRange === 'function'
         ? _weaponHitRange(weapon)
         : (weapon.key === 'sniper' ? 300 : 150);

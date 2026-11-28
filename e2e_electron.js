@@ -1455,6 +1455,7 @@ async function main() {
     odin: _weaponHitRange(WEAPONS.odin),
     riflePierce: WEAPONS.rifle.pierce || 0,
     sniperPierce: WEAPONS.sniper.pierce || 0,
+    sniperHipSpread: WEAPONS.sniper.hipSpread || 0,
     shotgunPierce: WEAPONS.shotgun.pierce || 0,
     odinPierce: WEAPONS.odin.pierce || 0
   })`);
@@ -1464,9 +1465,42 @@ async function main() {
       || weaponRangeTest.odin !== 150
       || weaponRangeTest.riflePierce !== 0
       || weaponRangeTest.sniperPierce !== 4
+      || weaponRangeTest.sniperHipSpread !== 0.012
       || weaponRangeTest.shotgunPierce !== 0
       || weaponRangeTest.odinPierce !== 0) {
     throw new Error(`Weapon hit ranges are invalid: ${JSON.stringify(weaponRangeTest)}`);
+  }
+  const weaponSpreadTest = await host.evaluate(`(() => {
+    const testPlayer = {
+      weapon: WEAPONS.sniper,
+      aiming: false,
+      onGround: true,
+      isMelee: false,
+      isSmoke: false,
+      isFlash: false,
+      input: { forward: 0, right: 0 }
+    };
+    const hip = _getEffectiveWeaponSpread(testPlayer);
+    testPlayer.input.forward = 1;
+    const hipMoving = _getEffectiveWeaponSpread(testPlayer);
+    testPlayer.aiming = true;
+    const adsMoving = _getEffectiveWeaponSpread(testPlayer);
+    testPlayer.input.forward = 0;
+    const ads = _getEffectiveWeaponSpread(testPlayer);
+    testPlayer.aiming = false;
+    testPlayer.onGround = false;
+    const hipAir = _getEffectiveWeaponSpread(testPlayer);
+    testPlayer.aiming = true;
+    const adsAir = _getEffectiveWeaponSpread(testPlayer);
+    return { hip, hipMoving, ads, adsMoving, hipAir, adsAir };
+  })()`);
+  if (Math.abs(weaponSpreadTest.hip - 0.012) > 0.000001
+      || Math.abs(weaponSpreadTest.hipMoving - 0.037) > 0.000001
+      || weaponSpreadTest.ads !== 0
+      || weaponSpreadTest.adsMoving !== 0
+      || Math.abs(weaponSpreadTest.hipAir - 0.122) > 0.000001
+      || weaponSpreadTest.adsAir !== 0) {
+    throw new Error(`Sniper spread rules are invalid: ${JSON.stringify(weaponSpreadTest)}`);
   }
   const lanWeaponDetailTest = await host.evaluate(`(() => {
     const remote = Array.from(LAN.models.values())[0];
@@ -5073,6 +5107,7 @@ async function main() {
     smokeResultPositionError,
     lanWeaponModels,
     weaponRangeTest,
+    weaponSpreadTest,
     lanWeaponDetailTest,
     lanAmmoStateTest,
     lanKatanaLod,

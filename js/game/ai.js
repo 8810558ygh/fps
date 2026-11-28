@@ -181,7 +181,9 @@ function aiFire(now) {
     _aiDir.set(0, 0, -1).applyEuler(_aiEuler);
 
     const pellets = w.pellets || 1;
-    const spread = (w.spread || 0) + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p2) : 0);
+    const spread = typeof _getEffectiveWeaponSpread === 'function'
+        ? _getEffectiveWeaponSpread(p2)
+        : (w.spread || 0) + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p2) : 0);
 
     const targets = prepareShotTargets();
     if (now >= p1.deadUntil) {

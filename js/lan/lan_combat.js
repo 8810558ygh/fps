@@ -41,8 +41,10 @@ function LAN_tryFire(p, now, weaponCfg) {
     }
 
     const pellets = Math.max(1, w.pellets || 1);
-    const spread = (w.spread || 0)
-        + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p) : 0);
+    const spread = typeof _getEffectiveWeaponSpread === 'function'
+        ? _getEffectiveWeaponSpread(p)
+        : (w.spread || 0)
+            + (typeof _getMovementSpread === 'function' ? _getMovementSpread(p) : 0);
     const muzzleStart = muzzleWorld(p, _rcMuzzle).clone();
     const hitsToSend = [];
     const impactsToSend = [];

@@ -17,6 +17,7 @@ function _getMovementSpread(p) {
     const w = p.weapon;
     if (!w) return 0;
     if (p.isMelee || p.isSmoke || p.isFlash) return 0;
+    if (w.key === 'sniper' && p.aiming) return 0;
 
     if (!p.onGround) {
         return (w.airSpread !== undefined) ? w.airSpread : 0;
@@ -26,6 +27,17 @@ function _getMovementSpread(p) {
     }
     return 0;
 }
+
+function _getEffectiveWeaponSpread(p) {
+    const w = p?.weapon;
+    if (!w) return 0;
+    if (w.key === 'sniper' && p.aiming) return 0;
+    const base = w.hipSpread !== undefined
+        ? w.hipSpread
+        : (w.spread !== undefined ? w.spread : 0);
+    return base + _getMovementSpread(p);
+}
+window._getEffectiveWeaponSpread = _getEffectiveWeaponSpread;
 
 // ============================================================
 // 应用后坐力

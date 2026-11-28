@@ -51,7 +51,9 @@ function tryFire(p, now) {
         p.cam.getWorldPosition(_rcOrigin);
         _rcDir.set(0, 0, -1).applyQuaternion(p.cam.quaternion);
 
-        const cliSpread = (w.spread || 0) + _getMovementSpread(p);
+        const cliSpread = typeof _getEffectiveWeaponSpread === 'function'
+            ? _getEffectiveWeaponSpread(p)
+            : (w.spread || 0) + _getMovementSpread(p);
         const localTargets = prepareShotTargets();
         const opponentParts = (typeof p2 !== 'undefined'
             && p2
@@ -118,7 +120,9 @@ function tryFire(p, now) {
     _rcDir.set(0, 0, -1).applyQuaternion(p.cam.quaternion);
 
     const pellets = w.pellets || 1;
-    const spread = (w.spread || 0) + _getMovementSpread(p);
+    const spread = typeof _getEffectiveWeaponSpread === 'function'
+        ? _getEffectiveWeaponSpread(p)
+        : (w.spread || 0) + _getMovementSpread(p);
 
     const targets = prepareShotTargets();
     const o = other(p);

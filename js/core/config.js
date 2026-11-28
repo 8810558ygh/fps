@@ -130,6 +130,7 @@ const WEAPONS = {
         pierce: 4, // 穿透 4 个实体，最多命中 5 个目标
 
         spread: 0,
+        hipSpread: 0.012,
         moveSpread: 0.025,
         airSpread: 0.110,
     },
