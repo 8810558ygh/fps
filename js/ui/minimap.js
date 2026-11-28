@@ -24,13 +24,13 @@
         const mapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
             : 'battlefield';
-        if (mapId === 'desert') {
-            return { minX: -55, maxX: 55, minZ: -55, maxZ: 55 };
-        }
         if (mapId === 'indoor_complex') {
             return { minX: -44, maxX: 44, minZ: -36, maxZ: 36 };
         }
-        return { minX: -24, maxX: 24, minZ: -24, maxZ: 24 };
+        const half = typeof window.currentArenaHalf === 'number'
+            ? window.currentArenaHalf
+            : (typeof ARENA === 'number' ? ARENA : 26);
+        return { minX: -half, maxX: half, minZ: -half, maxZ: half };
     }
 
     function _projection(size) {
@@ -95,19 +95,47 @@
     // 静态层绘制（背景 + 网格 + 墙体 + 边界）
     // 数据来源：全局 colliders（由 scene.js / map_xxx.js 填充）
     // ============================================================
+    function _colliderKind(collider) {
+        const explicit = collider?.minimapKind || collider?.kind;
+        if (explicit === 'wall' || explicit === 'obstacle' || explicit === 'lowCover') {
+            return explicit;
+        }
+        const bottom = Number(collider?.bottom) || 0;
+        const top = Number(collider?.top) || 0;
+        const height = Math.max(0, top - bottom);
+        if (height >= 2.35) return 'wall';
+        if (height >= 0.85) return 'obstacle';
+        return 'lowCover';
+    }
+
     function drawStatic() {
         const s = mapSize;
         const projection = _projection(s);
+        const mapId = typeof getCurrentMapId === 'function'
+            ? getCurrentMapId()
+            : 'battlefield';
         staticCtx.clearRect(0, 0, s, s);
 
-        // ---- 底色 ----
-        const mapBg = staticCtx.createLinearGradient(0, 0, s, s);
-        mapBg.addColorStop(0, '#0b1822');
-        mapBg.addColorStop(0.55, '#102431');
-        mapBg.addColorStop(1, '#071017');
-        staticCtx.fillStyle = mapBg;
+        const voidBg = staticCtx.createLinearGradient(0, 0, s, s);
+        voidBg.addColorStop(0, '#050d13');
+        voidBg.addColorStop(1, '#02070b');
+        staticCtx.fillStyle = voidBg;
         staticCtx.fillRect(0, 0, s, s);
-        staticCtx.fillStyle = 'rgba(74, 117, 143, 0.08)';
+
+        const roadColors = mapId === 'indoor_complex'
+            ? ['#223944', '#162a34']
+            : (mapId === 'desert'
+                ? ['#2c3532', '#1b2828']
+                : ['#193442', '#102731']);
+        const roadBg = staticCtx.createLinearGradient(
+            projection.offsetX,
+            projection.offsetY,
+            projection.offsetX + projection.drawWidth,
+            projection.offsetY + projection.drawHeight
+        );
+        roadBg.addColorStop(0, roadColors[0]);
+        roadBg.addColorStop(1, roadColors[1]);
+        staticCtx.fillStyle = roadBg;
         staticCtx.fillRect(
             projection.offsetX,
             projection.offsetY,
@@ -115,10 +143,19 @@
             projection.drawHeight
         );
 
-        // ---- 网格 ----
-        staticCtx.strokeStyle = 'rgba(137, 184, 211, 0.08)';
+        staticCtx.save();
+        staticCtx.beginPath();
+        staticCtx.rect(
+            projection.offsetX,
+            projection.offsetY,
+            projection.drawWidth,
+            projection.drawHeight
+        );
+        staticCtx.clip();
+
+        staticCtx.strokeStyle = 'rgba(157, 197, 218, 0.075)';
         staticCtx.lineWidth = 1;
-        const step = Math.max(18, projection.scale * 10);
+        const step = Math.max(14, projection.scale * 10);
         for (let x = projection.offsetX; x <= projection.offsetX + projection.drawWidth; x += step) {
             staticCtx.beginPath();
             staticCtx.moveTo(x, projection.offsetY);
@@ -132,50 +169,58 @@
             staticCtx.stroke();
         }
 
-        // ---- 墙体 ----
         if (typeof colliders === 'undefined' || !colliders) {
-            staticCtx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-            staticCtx.lineWidth = 1.5;
-            staticCtx.strokeRect(0.75, 0.75, s - 1.5, s - 1.5);
+            staticCtx.restore();
             return;
         }
 
-        // ★ 修改：动态半宽
-        const wallEdge = '#6f9db8';
-        const lowCoverEdge = '#4e758c';
-        staticCtx.lineWidth = 1;
-
-        for (const c of colliders) {
-            const w = c.x1 - c.x0;
-            const h = c.z1 - c.z0;
-            // ★ 修改：超大地图物体跳过阈值改用 half
-            if (w > projection.drawWidth / projection.scale * 1.5
-                || h > projection.drawHeight / projection.scale * 1.5) continue;
-
-            // ★ 修改：偏移量用 half
-            const projected = _project(c.x0, c.z0, projection);
-            const x = projected.x;
-            const y = projected.y;
-            const rectW = Math.max(w * projection.scale, 2);
-            const rectH = Math.max(h * projection.scale, 2);
-            const lowCover = (Number(c.top) || 0) <= 1.45;
-
-            staticCtx.fillStyle = lowCover
-                ? 'rgba(39, 70, 86, 0.72)'
-                : 'rgba(28, 51, 66, 0.96)';
-            staticCtx.fillRect(x, y, rectW, rectH);
-            staticCtx.strokeStyle = lowCover ? lowCoverEdge : wallEdge;
-            staticCtx.strokeRect(x, y, rectW, rectH);
+        const layers = {
+            lowCover: [],
+            obstacle: [],
+            wall: [],
+        };
+        for (const collider of colliders) {
+            const width = collider.x1 - collider.x0;
+            const depth = collider.z1 - collider.z0;
+            if (!(width > 0) || !(depth > 0)) continue;
+            layers[_colliderKind(collider)].push(collider);
         }
 
-        // ---- 地图边界 ----
-        staticCtx.strokeStyle = 'rgba(127, 180, 210, 0.58)';
-        staticCtx.lineWidth = 1.4;
+        function drawLayer(kind) {
+            const styles = kind === 'wall'
+                ? { fill: 'rgba(188, 212, 225, 0.96)', stroke: '#f0f8fc', width: 1.45 }
+                : kind === 'obstacle'
+                    ? { fill: 'rgba(91, 113, 126, 0.96)', stroke: '#b5c9d4', width: 1.05 }
+                    : { fill: 'rgba(65, 86, 98, 0.86)', stroke: '#8299a6', width: 0.9 };
+            staticCtx.fillStyle = styles.fill;
+            staticCtx.strokeStyle = styles.stroke;
+            staticCtx.lineWidth = styles.width;
+            for (const collider of layers[kind]) {
+                const point = _project(collider.x0, collider.z0, projection);
+                const rectW = Math.max((collider.x1 - collider.x0) * projection.scale, 1.5);
+                const rectH = Math.max((collider.z1 - collider.z0) * projection.scale, 1.5);
+                staticCtx.fillRect(point.x, point.y, rectW, rectH);
+                staticCtx.strokeRect(
+                    point.x + styles.width * 0.5,
+                    point.y + styles.width * 0.5,
+                    Math.max(0.5, rectW - styles.width),
+                    Math.max(0.5, rectH - styles.width)
+                );
+            }
+        }
+
+        drawLayer('lowCover');
+        drawLayer('obstacle');
+        drawLayer('wall');
+        staticCtx.restore();
+
+        staticCtx.strokeStyle = 'rgba(224, 242, 251, 0.76)';
+        staticCtx.lineWidth = 1.5;
         staticCtx.strokeRect(
-            projection.offsetX + 0.5,
-            projection.offsetY + 0.5,
-            projection.drawWidth - 1,
-            projection.drawHeight - 1
+            projection.offsetX + 0.75,
+            projection.offsetY + 0.75,
+            projection.drawWidth - 1.5,
+            projection.drawHeight - 1.5
         );
     }
 
@@ -316,6 +361,39 @@
         };
     }
 
+    function _currentViewMarker(cameraMarker) {
+        if (cameraMarker) {
+            return { ...cameraMarker, source: 'camera', targetId: null };
+        }
+        if (typeof gameMode !== 'undefined'
+            && gameMode === 'lan'
+            && typeof window.LAN_isSpectating === 'function'
+            && window.LAN_isSpectating()) {
+            const targetId = LAN.spectateNetId;
+            const target = targetId ? LAN.models.get(targetId) : null;
+            const state = targetId ? LAN.playerStates.get(targetId) : null;
+            if (target && state?.alive && state.connected !== false) {
+                return {
+                    x: target.pos.x,
+                    z: target.pos.z,
+                    yaw: target.yaw,
+                    fov: p1.cam.fov,
+                    source: 'spectate',
+                    targetId,
+                };
+            }
+        }
+        if (p1.deadUntil === Infinity) return null;
+        return {
+            x: p1.pos.x,
+            z: p1.pos.z,
+            yaw: p1.yaw,
+            fov: p1.cam.fov,
+            source: 'self',
+            targetId: LAN.selfId || null,
+        };
+    }
+
     // 敌人是否在我方视野内（水平视锥 + 3D 射线无遮挡）—— 带 100ms 缓存
     function enemyVisible(target) {
         const now = performance.now();
@@ -387,66 +465,63 @@
         const cameraMarker = typeof window.SECURITY_GetMinimapCameraInfo === 'function'
             ? window.SECURITY_GetMinimapCameraInfo()
             : null;
-        const marker = cameraMarker || {
-            x: p1.pos.x,
-            z: p1.pos.z,
-            yaw: p1.yaw,
-            fov: p1.cam.fov,
-        };
-        const projectedMarker = _project(marker.x, marker.z, projection);
-        const px = projectedMarker.x;
-        const py = projectedMarker.y;
-        const markerColor = cameraMarker ? '#58ff91' : colors.teammate;
-        const markerRgb = cameraMarker ? '88,255,145' : colors.teammateRgb;
+        const marker = _currentViewMarker(cameraMarker);
+        if (marker) {
+            const projectedMarker = _project(marker.x, marker.z, projection);
+            const px = projectedMarker.x;
+            const py = projectedMarker.y;
+            const markerColor = marker.source === 'camera' ? '#58ff91' : colors.teammate;
+            const markerRgb = marker.source === 'camera' ? '88,255,145' : colors.teammateRgb;
 
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(-marker.yaw);
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(-marker.yaw);
 
-        // 视野扇形
-        const vFov = marker.fov * Math.PI / 180;
-        const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (p1.cam.aspect || 1.6));
-        const radius = s * 0.3;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.arc(0, 0, radius, -Math.PI / 2 - hFov / 2, -Math.PI / 2 + hFov / 2);
-        ctx.closePath();
-
-        // ★ 径向渐变按需创建、之后复用
-        if (!_viewFovGrad || _viewFovGradRadius !== radius
-            || _viewFovGrad._teamColor !== markerRgb) {
-            _viewFovGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-            _viewFovGrad.addColorStop(0, `rgba(${markerRgb},0.35)`);
-            _viewFovGrad.addColorStop(1, `rgba(${markerRgb},0)`);
-            _viewFovGradRadius = radius;
-            _viewFovGrad._teamColor = markerRgb;
-        }
-        ctx.fillStyle = _viewFovGrad;
-        ctx.fill();
-
-        if (cameraMarker) {
+            // 视野扇形
+            const vFov = marker.fov * Math.PI / 180;
+            const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (p1.cam.aspect || 1.6));
+            const radius = s * 0.3;
             ctx.beginPath();
-            ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-            ctx.fillStyle = markerColor;
-            ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.3;
-            ctx.stroke();
-        } else {
-            ctx.beginPath();
-            ctx.moveTo(0, -9);
-            ctx.lineTo(6, 7);
-            ctx.lineTo(0, 4);
-            ctx.lineTo(-6, 7);
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, radius, -Math.PI / 2 - hFov / 2, -Math.PI / 2 + hFov / 2);
             ctx.closePath();
-            ctx.fillStyle = markerColor;
-            ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.3;
-            ctx.stroke();
-        }
 
-        ctx.restore();
+            // ★ 径向渐变按需创建、之后复用
+            if (!_viewFovGrad || _viewFovGradRadius !== radius
+                || _viewFovGrad._teamColor !== markerRgb) {
+                _viewFovGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+                _viewFovGrad.addColorStop(0, `rgba(${markerRgb},0.35)`);
+                _viewFovGrad.addColorStop(1, `rgba(${markerRgb},0)`);
+                _viewFovGradRadius = radius;
+                _viewFovGrad._teamColor = markerRgb;
+            }
+            ctx.fillStyle = _viewFovGrad;
+            ctx.fill();
+
+            if (marker.source === 'camera') {
+                ctx.beginPath();
+                ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+                ctx.fillStyle = markerColor;
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.3;
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(0, -9);
+                ctx.lineTo(6, 7);
+                ctx.lineTo(0, 4);
+                ctx.lineTo(-6, 7);
+                ctx.closePath();
+                ctx.fillStyle = markerColor;
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.3;
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
 
         // ---- 摄像头操作者本人仍以普通队友点显示 ----
         if (cameraMarker) {
@@ -465,6 +540,9 @@
         // ---- 队友始终显示 ----
         const teammates = getMinimapTeammates();
         for (const teammate of teammates) {
+            if (marker?.source === 'spectate' && teammate.netId === marker.targetId) {
+                continue;
+            }
             const teammatePos = _project(teammate.pos.x, teammate.pos.z, projection);
             const tx = teammatePos.x;
             const ty = teammatePos.y;
@@ -625,6 +703,23 @@
         return enemy
             ? (shared?.has(id) || _enemyVisibleUncached(enemy))
             : false;
+    };
+    window.MINIMAP_getViewMarker = function () {
+        const cameraMarker = typeof window.SECURITY_GetMinimapCameraInfo === 'function'
+            ? window.SECURITY_GetMinimapCameraInfo()
+            : null;
+        const marker = _currentViewMarker(cameraMarker);
+        return marker ? { ...marker } : null;
+    };
+    window.MINIMAP_getStructureSummary = function () {
+        const bounds = _mapBounds();
+        const summary = { bounds, wall: 0, obstacle: 0, lowCover: 0 };
+        if (typeof colliders !== 'undefined' && Array.isArray(colliders)) {
+            for (const collider of colliders) {
+                summary[_colliderKind(collider)]++;
+            }
+        }
+        return summary;
     };
 
     // ★ 暴露静态层重绘（地图切换时由 scene.js 的 loadMap 调用）

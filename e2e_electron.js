@@ -1376,6 +1376,17 @@ async function main() {
       || !minimapLargeTest.returnedToBody) {
     throw new Error(`Minimap large map failed: ${JSON.stringify(minimapLargeTest)}`);
   }
+  const minimapStructureTest = await host.evaluate(`(() => {
+    updateMinimap();
+    return MINIMAP_getStructureSummary();
+  })()`);
+  if (minimapStructureTest.bounds.minX !== -26
+      || minimapStructureTest.bounds.maxX !== 26
+      || minimapStructureTest.wall <= 0
+      || minimapStructureTest.obstacle <= 0
+      || minimapStructureTest.lowCover <= 0) {
+    throw new Error(`Minimap structure layers failed: ${JSON.stringify(minimapStructureTest)}`);
+  }
   await host.evaluate(`
     window.dispatchEvent(new KeyboardEvent('keydown', {
       code: 'KeyB', key: 'b', bubbles: true, cancelable: true
@@ -2268,6 +2279,7 @@ async function main() {
           x: player.pos.x,
           y: player.pos.y,
           z: player.pos.z,
+          yaw: player.yaw,
           pitch: 0.1,
           alive: true,
           connected: true,
@@ -2314,6 +2326,8 @@ async function main() {
       interpolateRemotePlayer(selected, 1 / 60);
       const pitchAfterInterpolation = selected.pitch;
       LAN_updateSpectatorCamera(0.016, performance.now());
+      updateMinimap();
+      const minimapMarker = MINIMAP_getViewMarker();
       updateHUD(performance.now());
       const spectatedHp = document.getElementById('hpText')?.textContent;
       const spectatedArmor = document.getElementById('armorText')?.textContent;
@@ -2378,6 +2392,12 @@ async function main() {
         switched: first !== second,
         cameraMatches,
         vmHasGun,
+        minimapMarker,
+        minimapMarkerMatches: minimapMarker?.source === 'spectate'
+          && minimapMarker?.targetId === second
+          && Math.abs(minimapMarker?.x - selected.pos.x) < 0.001
+          && Math.abs(minimapMarker?.z - selected.pos.z) < 0.001
+          && Math.abs(minimapMarker?.yaw - selected.yaw) < 0.001,
         observedBodyHidden,
         pipActive,
         pipUsesScopeTexture,
@@ -2401,6 +2421,7 @@ async function main() {
       || spectatorTest.spectatedArmor !== '21'
       || !spectatorTest.cameraMatches
       || !spectatorTest.vmHasGun
+      || !spectatorTest.minimapMarkerMatches
       || !spectatorTest.observedBodyHidden
       || !spectatorTest.pipActive
       || !spectatorTest.pipUsesScopeTexture
@@ -4849,6 +4870,14 @@ async function main() {
       display: document.getElementById('timer').style.display
     })`),
   ]);
+  const desertMinimapStructure = await host.evaluate(`(() => {
+    updateMinimap();
+    return MINIMAP_getStructureSummary();
+  })()`);
+  if (desertMinimapStructure.bounds.minX !== -80
+      || desertMinimapStructure.bounds.maxX !== 80) {
+    throw new Error(`Desert minimap structure failed: ${JSON.stringify(desertMinimapStructure)}`);
+  }
   const survivalTest = {
     zombieNetIds: Array.from(hostIds),
     damageNumberTest,
@@ -4863,6 +4892,7 @@ async function main() {
     aiZombieKillsBefore: survivalAiKillsBefore,
     aiZombieKillsAfter: survivalAiKillsAfter,
     aiDownedPose: aiDownedPoseTest,
+    minimapStructure: desertMinimapStructure,
     mapAfterPortal: await host.evaluate('getCurrentMapId()'),
     autoReviveHp: await joiner.evaluate('LAN.playerStates.get(LAN.selfId).hp'),
     aiState: await host.evaluate(`(() => {
@@ -4961,6 +4991,7 @@ async function main() {
     minimapSharedVision,
     hostMinimapState,
     minimapLargeTest,
+    minimapStructureTest,
     prepMoved,
     prepJumped,
     prepFireBlocked,
