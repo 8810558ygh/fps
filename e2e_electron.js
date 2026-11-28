@@ -1448,6 +1448,18 @@ async function main() {
       || lanWeaponModels.remoteGunPartCount < 4) {
     throw new Error(`LAN weapon LOD is incorrect: ${JSON.stringify(lanWeaponModels)}`);
   }
+  const weaponRangeTest = await host.evaluate(`({
+    rifle: _weaponHitRange(WEAPONS.rifle),
+    sniper: _weaponHitRange(WEAPONS.sniper),
+    shotgun: _weaponHitRange(WEAPONS.shotgun),
+    odin: _weaponHitRange(WEAPONS.odin)
+  })`);
+  if (weaponRangeTest.rifle !== 150
+      || weaponRangeTest.sniper !== 300
+      || weaponRangeTest.shotgun !== 150
+      || weaponRangeTest.odin !== 150) {
+    throw new Error(`Weapon hit ranges are invalid: ${JSON.stringify(weaponRangeTest)}`);
+  }
   const lanWeaponDetailTest = await host.evaluate(`(() => {
     const remote = Array.from(LAN.models.values())[0];
     const detailSelect = document.getElementById('gfxLanRemoteWeaponDetail');
@@ -5052,6 +5064,7 @@ async function main() {
     smokeResultTest,
     smokeResultPositionError,
     lanWeaponModels,
+    weaponRangeTest,
     lanWeaponDetailTest,
     lanAmmoStateTest,
     lanKatanaLod,

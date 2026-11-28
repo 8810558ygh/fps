@@ -679,6 +679,9 @@ function _lanAIFire(unit, now) {
     _lanAIDir.set(0, 0, -1).applyEuler(_lanAIEuler);
     const pellets = Math.max(1, weapon.pellets || 1);
     const spread = weapon.spread || 0;
+    const hitRange = typeof _weaponHitRange === 'function'
+        ? _weaponHitRange(weapon)
+        : (weapon.key === 'sniper' ? 300 : 150);
     const survivalShotId = LAN.mode === 'survival'
         && typeof window.LAN_SURVIVAL_sendShot === 'function'
         ? window.LAN_SURVIVAL_sendShot(weapon.key, 'light', unit.id)
@@ -731,9 +734,9 @@ function _lanAIFire(unit, now) {
         }
         _lanAIRay.set(_lanAIEye, _lanAIRandDir);
         _lanAIRay.near = 0;
-        _lanAIRay.far = 150;
+        _lanAIRay.far = hitRange;
         const intersections = _lanAIRay.intersectObjects(targets, false);
-        _lanAIEnd.copy(_lanAIEye).addScaledVector(_lanAIRandDir, 150);
+        _lanAIEnd.copy(_lanAIEye).addScaledVector(_lanAIRandDir, hitRange);
         let pierceLeft = weapon.pierce || 0;
         const hitZombies = new Set();
 

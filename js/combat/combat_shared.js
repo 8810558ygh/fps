@@ -16,6 +16,18 @@ const _rcAxis     = new THREE.Vector3();
 const _rcQ1       = new THREE.Quaternion();
 const _rcQ2       = new THREE.Quaternion();
 
+const DEFAULT_WEAPON_HIT_RANGE = 150;
+
+function _weaponHitRange(weapon) {
+    const configured = Number(
+        typeof weapon === 'string' ? NaN : weapon?.hitRange
+    );
+    if (Number.isFinite(configured) && configured > 0) return configured;
+    const key = typeof weapon === 'string' ? weapon : weapon?.key;
+    return key === 'sniper' ? 300 : DEFAULT_WEAPON_HIT_RANGE;
+}
+window._weaponHitRange = _weaponHitRange;
+
 // ============================================================
 // ★ 命中部位 → 伤害解析
 // ============================================================

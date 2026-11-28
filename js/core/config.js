@@ -124,6 +124,7 @@ const WEAPONS = {
         mag: 5, reserveMax: 10, startReserve: 10, reloadMs: 3700,
         zoomFov: 14, zoomFov2: 6,
         scope: true, boltMs: 850,
+        hitRange: 300,
         speedMul: 0.72, adsSpeedMul: 0.72,
 
         pierce: 1, // ★ 新增：穿透数量（可穿透 1 个实体）

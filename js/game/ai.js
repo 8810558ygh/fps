@@ -137,6 +137,9 @@ function aiCanSeePlayer(now) {
 function aiStartReload(now) {
     if (p2.isMelee) return;
     const w = p2.weapon;
+    const hitRange = typeof _weaponHitRange === 'function'
+        ? _weaponHitRange(w)
+        : (w.key === 'sniper' ? 300 : 150);
     if (p2.reloadEnd > 0 || p2.ammo === w.mag || p2.reserve <= 0) return;
     p2.reloadEnd = now + w.reloadMs;
     sReload(p2.id);
@@ -212,10 +215,10 @@ function aiFire(now) {
 
         _aiRay.set(_aiEye, _aiRandDir);
         _aiRay.near = 0;
-        _aiRay.far = 150;
+        _aiRay.far = hitRange;
         const hits = _aiRay.intersectObjects(targets, false);
 
-        _aiEnd.copy(_aiEye).addScaledVector(_aiRandDir, 150);
+        _aiEnd.copy(_aiEye).addScaledVector(_aiRandDir, hitRange);
 
         if (hits.length > 0) {
             let pierceLeft = w.pierce || 0;

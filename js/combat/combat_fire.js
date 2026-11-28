@@ -7,6 +7,7 @@ function tryFire(p, now) {
     if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
 
     const w = p.weapon;
+    const hitRange = _weaponHitRange(w);
     if (now < p.nextShot || now < p.deadUntil || p.reloadEnd > now || now < p.boltEnd) return;
     if (p.ammo <= 0) {
         emitWorldSound('empty', p.pos.x, p.pos.y + p.eyeH, p.pos.z, p.id === 1);
@@ -79,9 +80,9 @@ function tryFire(p, now) {
 
             _ray.set(_rcOrigin, _rcRandDir);
             _ray.near = 0;
-            _ray.far = 150;
+            _ray.far = hitRange;
             const hitsLocal = _ray.intersectObjects(localTargets, false);
-            _rcEnd.copy(_rcOrigin).addScaledVector(_rcRandDir, 150);
+            _rcEnd.copy(_rcOrigin).addScaledVector(_rcRandDir, hitRange);
             if (hitsLocal.length > 0) _rcEnd.copy(hitsLocal[0].point);
 
             if (i === 0) spawnTracer(muzzleWorld(p, _rcMuzzle), _rcEnd);
@@ -160,10 +161,10 @@ function tryFire(p, now) {
 
         _ray.set(_rcOrigin, _rcRandDir);
         _ray.near = 0;
-        _ray.far = 150;
+        _ray.far = hitRange;
         const hits = _ray.intersectObjects(targets, false);
 
-        _rcEnd.copy(_rcOrigin).addScaledVector(_rcRandDir, 150);
+        _rcEnd.copy(_rcOrigin).addScaledVector(_rcRandDir, hitRange);
 
         if (hits.length > 0) {
             let pierceLeft = w.pierce || 0;

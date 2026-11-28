@@ -4,6 +4,9 @@ function LAN_tryFire(p, now, weaponCfg) {
     if (!LAN.active || p !== p1 || !weaponCfg) return;
 
     const w = weaponCfg;
+    const hitRange = typeof _weaponHitRange === 'function'
+        ? _weaponHitRange(w)
+        : (w.key === 'sniper' ? 300 : 150);
     const survivalShotId = LAN.mode === 'survival'
         && typeof window.LAN_SURVIVAL_sendShot === 'function'
         ? window.LAN_SURVIVAL_sendShot(w.key, 'light')
@@ -60,9 +63,9 @@ function LAN_tryFire(p, now, weaponCfg) {
 
         _ray.set(_rcOrigin, _rcRandDir);
         _ray.near = 0;
-        _ray.far = 150;
+        _ray.far = hitRange;
         const intersections = _ray.intersectObjects(targets, false);
-        _rcEnd.copy(_rcOrigin).addScaledVector(_rcRandDir, 150);
+        _rcEnd.copy(_rcOrigin).addScaledVector(_rcRandDir, hitRange);
         const pierced = new Set();
         let pierceLeft = w.pierce || 0;
 

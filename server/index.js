@@ -1535,7 +1535,8 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
 
   const dx = attackerState.x - targetState.x;
   const dz = attackerState.z - targetState.z;
-  if (Math.hypot(dx, dz) > 160) return;
+  const maxHitDistance = weaponKey === 'sniper' ? 300 : 160;
+  if (Math.hypot(dx, dz) > maxHitDistance) return;
 
   let damage = Number(damageOverride);
   if (!Number.isFinite(damage)) {
