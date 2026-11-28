@@ -13,6 +13,8 @@ let _lastLockAttempt = 0;
 let _pointerLockRetryCount = 0;
 
 function requestGamePointerLock() {
+    if (typeof window.MINIMAP_IsLarge === 'function'
+        && window.MINIMAP_IsLarge()) return;
     if (!renderer || !renderer.domElement) return;
     try {
         const req = renderer.domElement.requestPointerLock();
@@ -44,6 +46,8 @@ window.addEventListener('orientationchange', () => { if (isTouchDevice) lockLand
 
 renderer.domElement.addEventListener('click', () => {
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
+    if (typeof window.MINIMAP_IsLarge === 'function'
+        && window.MINIMAP_IsLarge()) return;
     if (NET.isSpectator()) return;
     if (running && document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
         requestGamePointerLock();
@@ -103,6 +107,8 @@ function enterFullscreenAndLock() {
     }
     function tryLock() {
         if (!running) return;
+        if (typeof window.MINIMAP_IsLarge === 'function'
+            && window.MINIMAP_IsLarge()) return;
         if (typeof isChatOpen === 'function' && isChatOpen()) return;
         if (NET.isSpectator()) return;
         if (document.pointerLockElement !== renderer.domElement) {
@@ -124,6 +130,8 @@ window.enterFullscreenAndLock = enterFullscreenAndLock;
 document.addEventListener('fullscreenchange', () => {
     if (isTouchDevice) lockLandscape();
     if (running && document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
+        if (typeof window.MINIMAP_IsLarge === 'function'
+            && window.MINIMAP_IsLarge()) return;
         if (typeof isChatOpen === 'function' && isChatOpen()) return;
         if (NET.isSpectator()) return;
         requestGamePointerLock();
@@ -132,6 +140,8 @@ document.addEventListener('fullscreenchange', () => {
 document.addEventListener('webkitfullscreenchange', () => {
     if (isTouchDevice) lockLandscape();
     if (running && document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
+        if (typeof window.MINIMAP_IsLarge === 'function'
+            && window.MINIMAP_IsLarge()) return;
         if (typeof isChatOpen === 'function' && isChatOpen()) return;
         if (NET.isSpectator()) return;
         requestGamePointerLock();

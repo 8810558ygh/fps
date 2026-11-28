@@ -1171,6 +1171,7 @@ function _lanHandleSnapshot(msg) {
 
 function lanStartMatch(mapId, mode = 'team') {
     window.SECURITY_SetSpectateController?.(null);
+    window.MINIMAP_ClearTeamPings?.();
     clearTimeout(LAN.matchEndSummaryTimer);
     LAN.matchEndSummaryTimer = 0;
     LAN.lastMatchEndId = null;
@@ -1374,6 +1375,7 @@ function _lanMatchEnd(msg) {
     }
     LAN.returnedToRoom = false;
     LAN.teamVision = { blue: [], red: [] };
+    window.MINIMAP_ClearTeamPings?.();
     running = false;
     gameState = 'idle';
     if (typeof SETTINGS_ApplyGraphics === 'function') SETTINGS_ApplyGraphics(true);
@@ -1655,6 +1657,7 @@ window.LAN_handleMessage = function (msg) {
     if (msg.type === 'matchStart') {
         _lanHideSyncedLoading();
         LAN.mode = msg.mode || 'team';
+        window.MINIMAP_ClearTeamPings?.();
         lanStartMatch(msg.mapId, LAN.mode);
         return;
     }
@@ -1687,12 +1690,17 @@ window.LAN_handleMessage = function (msg) {
         }
         return;
     }
+    if (msg.type === 'mapPing') {
+        window.MINIMAP_ApplyTeamPing?.(msg);
+        return;
+    }
     if (msg.type === 'round') {
         LAN.phase = msg.phase;
         LAN.round = msg.round;
         LAN.blueScore = msg.blueScore ?? LAN.blueScore;
         LAN.redScore = msg.redScore ?? LAN.redScore;
         if (msg.phase === 'prep') {
+            window.MINIMAP_ClearTeamPings?.();
             lanNotify('新回合准备', 1200);
             if (LAN.roundReportCache) _lanShowRoundReport(LAN.roundReportCache);
         }

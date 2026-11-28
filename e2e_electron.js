@@ -1661,6 +1661,84 @@ async function main() {
   if (!lanSpawnSyncTest.ok) {
     throw new Error(`LAN spawn sync failed: ${JSON.stringify(lanSpawnSyncTest)}`);
   }
+  const mapPingOpenTest = await host.evaluate(`(() => {
+    MINIMAP_CloseLarge();
+    MINIMAP_ClearTeamPings();
+    const keyDown = new KeyboardEvent('keydown', {
+      code: 'KeyM',
+      key: 'm',
+      bubbles: true,
+      cancelable: true,
+    });
+    const keyUp = new KeyboardEvent('keyup', {
+      code: 'KeyM',
+      key: 'm',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(keyDown);
+    document.dispatchEvent(keyUp);
+    const opened = MINIMAP_IsLarge();
+    const pointerUnlockedWhileOpen = document.pointerLockElement === null;
+    const map = document.getElementById('minimap');
+    const rect = map.getBoundingClientRect();
+    map.dispatchEvent(new MouseEvent('click', {
+      button: 0,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+      cancelable: true,
+    }));
+    const pingsWhileOpen = MINIMAP_GetTeamPings();
+    document.dispatchEvent(new KeyboardEvent('keydown', {
+      code: 'KeyM',
+      key: 'm',
+      bubbles: true,
+      cancelable: true,
+    }));
+    document.dispatchEvent(keyUp);
+    updateMinimap();
+    const minimapPixels = map.getContext('2d').getImageData(
+      0, 0, map.width, map.height
+    ).data;
+    let yellowPixels = 0;
+    for (let index = 0; index < minimapPixels.length; index += 4) {
+      if (minimapPixels[index] > 220
+          && minimapPixels[index + 1] > 150
+          && minimapPixels[index + 2] < 145) {
+        yellowPixels++;
+      }
+    }
+    return {
+      opened,
+      closedAgain: !MINIMAP_IsLarge(),
+      pointerUnlocked: pointerUnlockedWhileOpen,
+      pingsWhileOpen,
+      yellowPixels,
+    };
+  })()`);
+  await host.evaluate('MINIMAP_SendTeamPing(0, 0); true');
+  await sleep(350);
+  const mapPingTargets = await Promise.all([
+    host.evaluate('MINIMAP_GetTeamPings()'),
+    joiner.evaluate('MINIMAP_GetTeamPings()'),
+  ]);
+  const mapPingTest = {
+    ...mapPingOpenTest,
+    hostPings: mapPingTargets[0],
+    enemyPings: mapPingTargets[1],
+  };
+  if (!mapPingTest.opened
+      || !mapPingTest.closedAgain
+      || !mapPingTest.pointerUnlocked
+      || mapPingTest.pingsWhileOpen.length !== 1
+      || Math.abs(mapPingTest.pingsWhileOpen[0].x) > 0.25
+      || Math.abs(mapPingTest.pingsWhileOpen[0].z) > 0.25
+      || mapPingTest.yellowPixels < 20
+      || mapPingTest.hostPings.length !== 1
+      || mapPingTest.enemyPings.length !== 0) {
+    throw new Error(`Map ping failed: ${JSON.stringify(mapPingTest)}`);
+  }
   const lanKillFeedbackTest = await host.evaluate(`(() => {
     const savedKillConfirm = window.sKillConfirm;
     const killConfirmCalls = [];
@@ -5180,6 +5258,7 @@ async function main() {
     lanAmmoStateTest,
     lanKatanaLod,
     lanSpawnSyncTest,
+    mapPingTest,
     lanKillFeedbackTest,
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),

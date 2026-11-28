@@ -14,6 +14,9 @@
     let expanded = false;
     let largeOverlay = null;
     let largeTitle = null;
+    let largeMapKeyHeld = false;
+    let pingMapId = null;
+    const teamPings = new Map();
 
     // ★ 新增：视野扇形径向渐变的缓存
     let _viewFovGrad = null;
@@ -60,6 +63,100 @@
             x: projection.offsetX + x * projection.scale,
             y: projection.offsetY + z * projection.scale,
         };
+    }
+
+    function _unprojectCanvasPoint(clientX, clientY, projection) {
+        const rect = canvas.getBoundingClientRect();
+        if (!(rect.width > 0) || !(rect.height > 0)) return null;
+        const x = (clientX - rect.left) * (mapSize / rect.width);
+        const y = (clientY - rect.top) * (mapSize / rect.height);
+        if (x < projection.drawX || x > projection.drawX + projection.drawWidth
+            || y < projection.drawY || y > projection.drawY + projection.drawHeight) {
+            return null;
+        }
+        return {
+            x: (x - projection.offsetX) / projection.scale,
+            z: (y - projection.offsetY) / projection.scale,
+        };
+    }
+
+    function _applyTeamPing(data) {
+        if (!data || !data.id) return;
+        if (data.clear) {
+            teamPings.delete(String(data.id));
+            return;
+        }
+        if (data.team && p1?.team && data.team !== p1.team) return;
+        const x = Number(data.x);
+        const z = Number(data.z);
+        if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+        teamPings.set(String(data.id), {
+            id: String(data.id),
+            x,
+            z,
+            team: data.team || p1?.team || 'blue',
+            mapId: String(data.mapId || ''),
+            name: String(data.name || ''),
+        });
+    }
+
+    function _sendTeamPing(x, z) {
+        const mapId = typeof getCurrentMapId === 'function'
+            ? getCurrentMapId()
+            : 'battlefield';
+        const id = gameMode === 'lan'
+            ? (window.LAN?.selfId || 'self')
+            : 'self';
+        const ping = {
+            type: 'mapPing',
+            id,
+            x,
+            z,
+            mapId,
+            team: p1?.team || 'blue',
+            name: typeof window.PROFILE_GetId === 'function'
+                ? window.PROFILE_GetId()
+                : '',
+        };
+        _applyTeamPing(ping);
+        if (gameMode === 'lan'
+            && window.LAN?.active
+            && window.LANNET?.connected
+            && typeof window.LANNET.send === 'function') {
+            window.LANNET.send({ type: 'mapPing', mapId, x, z });
+        }
+    }
+
+    function _drawTeamPings(projection) {
+        if (!teamPings.size) return;
+        const currentMapId = typeof getCurrentMapId === 'function'
+            ? getCurrentMapId()
+            : 'battlefield';
+        const fontSize = Math.max(13, mapSize * (expanded ? 0.028 : 0.042));
+        const radius = fontSize * 0.82;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `900 ${fontSize}px "Microsoft YaHei", "Segoe UI", sans-serif`;
+        for (const ping of teamPings.values()) {
+            if (ping.mapId !== currentMapId) continue;
+            if (ping.team && p1?.team && ping.team !== p1.team) continue;
+            const point = _project(ping.x, ping.z, projection);
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, radius + 1.6, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(4, 8, 11, 0.9)';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 209, 102, 0.18)';
+            ctx.fill();
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = Math.max(1.5, fontSize * 0.11);
+            ctx.stroke();
+            ctx.fillStyle = '#ffd166';
+            ctx.fillText('?', point.x, point.y + fontSize * 0.04);
+        }
+        ctx.restore();
     }
 
     function _targetMapSize() {
@@ -510,6 +607,13 @@
 
     function draw() {
         const s = mapSize;
+        const currentMapId = typeof getCurrentMapId === 'function'
+            ? getCurrentMapId()
+            : 'battlefield';
+        if (pingMapId !== currentMapId) {
+            teamPings.clear();
+            pingMapId = currentMapId;
+        }
 
         // ★ 修改：动态半宽
         const projection = _projection(s);
@@ -642,6 +746,7 @@
             ctx.lineWidth = 1.3;
             ctx.stroke();
         }
+        _drawTeamPings(projection);
     }
 
     function _mapDisplayName() {
@@ -662,7 +767,7 @@
         largeOverlay.innerHTML = [
             '<div class="minimap-large-head">',
             '  <strong id="minimapLargeTitle">战术地图</strong>',
-            '  <span>按 M 关闭</span>',
+            '  <span>点击地图标点 · 按 M 关闭</span>',
             '</div>',
         ].join('');
         document.body.appendChild(largeOverlay);
@@ -679,6 +784,7 @@
         largeOverlay.setAttribute('aria-hidden', 'false');
         canvas.classList.add('minimap-expanded');
         document.body.classList.add('minimap-large-open');
+        if (document.pointerLockElement) document.exitPointerLock();
         resize();
         draw();
     }
@@ -694,6 +800,9 @@
         }
         document.body.appendChild(canvas);
         resize();
+        if (typeof window.requestGamePointerLock === 'function') {
+            window.requestGamePointerLock();
+        }
     }
 
     function toggleLargeMap() {
@@ -702,7 +811,7 @@
     }
 
     document.addEventListener('keydown', event => {
-        if (event.code !== 'KeyM' || event.repeat) return;
+        if (event.code !== 'KeyM') return;
         const target = event.target;
         if (target instanceof HTMLElement
             && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
@@ -710,12 +819,35 @@
         if (typeof running === 'undefined' || !running || isOver()) return;
         event.preventDefault();
         event.stopPropagation();
+        if (event.repeat || largeMapKeyHeld) return;
+        largeMapKeyHeld = true;
         toggleLargeMap();
     }, true);
+    document.addEventListener('keyup', event => {
+        if (event.code === 'KeyM') largeMapKeyHeld = false;
+    }, true);
+    window.addEventListener('blur', () => {
+        largeMapKeyHeld = false;
+    });
+    canvas.addEventListener('click', event => {
+        if (!expanded || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const world = _unprojectCanvasPoint(
+            event.clientX,
+            event.clientY,
+            _projection(mapSize)
+        );
+        if (world) _sendTeamPing(world.x, world.z);
+    });
 
     window.MINIMAP_ToggleLarge = toggleLargeMap;
     window.MINIMAP_CloseLarge = closeLargeMap;
     window.MINIMAP_IsLarge = () => expanded;
+    window.MINIMAP_ApplyTeamPing = _applyTeamPing;
+    window.MINIMAP_ClearTeamPings = () => teamPings.clear();
+    window.MINIMAP_GetTeamPings = () => Array.from(teamPings.values());
+    window.MINIMAP_SendTeamPing = _sendTeamPing;
 
     resize();
     window.addEventListener('resize', resize);

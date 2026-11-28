@@ -498,6 +498,17 @@ function broadcastRoom(room, message, except = null) {
   }
 }
 
+function broadcastTeam(room, team, message, except = null) {
+  let serialized = null;
+  for (const client of teamPlayers(room, team)) {
+    if (!client || client === except || !client.ws || client.ws.readyState !== client.ws.OPEN) continue;
+    if (serialized === null) serialized = JSON.stringify(message);
+    try {
+      client.ws.send(serialized);
+    } catch {}
+  }
+}
+
 function makeCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -1080,12 +1091,14 @@ function processSurvivalRescue(room, now) {
 function leaveRoom(client, notify = true) {
   const room = client.roomId ? rooms.get(client.roomId) : null;
   if (!room) return;
+  const previousTeam = client.team;
 
   if (room.security?.controllerId === client.id) {
     room.security.controllerId = null;
     if (notify) broadcastSecurityState(room);
   }
   room.visionReports?.delete(client.id);
+  room.mapPings?.delete(client.id);
   room.memberIds.delete(client.id);
   room.states.delete(client.id);
   client.roomId = null;
@@ -1105,6 +1118,13 @@ function leaveRoom(client, notify = true) {
   }
 
   if (notify) {
+    if (previousTeam) {
+      broadcastTeam(room, previousTeam, {
+        type: 'mapPing',
+        id: client.id,
+        clear: true,
+      });
+    }
     broadcastLobby(room);
     broadcastRoom(room, { type: 'roster', phase: room.phase, players: room.memberIds.size });
     checkElimination(room);
@@ -1115,6 +1135,12 @@ function teamPlayers(room, team) {
   return Array.from(room.memberIds)
     .map(id => clients.get(id))
     .filter(client => client && client.team === team);
+}
+
+function mapPingBounds(mapId) {
+  if (mapId === 'indoor_complex') return { halfX: 44, halfZ: 36 };
+  if (mapId === 'desert') return { halfX: 80, halfZ: 80 };
+  return { halfX: 26, halfZ: 26 };
 }
 
 function aliveCount(room, team) {
@@ -1129,6 +1155,7 @@ function aliveCount(room, team) {
 
 function resetRound(room) {
   room.finalProjectileFx?.clear();
+  room.mapPings?.clear();
   let blueSlot = 0;
   let redSlot = 0;
   for (const id of room.memberIds) {
@@ -1661,6 +1688,7 @@ wss.on('connection', ws => {
         returnedIds: new Set(),
         finalProjectileFx: new Set(),
         visionReports: new Map(),
+        mapPings: new Map(),
         nextAiNumber: 1,
         phase: 'lobby',
         round: 0,
@@ -1722,6 +1750,42 @@ wss.on('connection', ws => {
 
     const room = client.roomId ? rooms.get(client.roomId) : null;
     if (!room) return;
+
+    if (msg.type === 'mapPing') {
+      if (client.isAI) return;
+      const survivalMode = room.mode === 'survival' && room.survival;
+      const activePhase = survivalMode ? room.survival.phase : room.phase;
+      const allowedPhases = survivalMode
+        ? ['prep', 'wave', 'portal']
+        : ['prep', 'round'];
+      if (!allowedPhases.includes(activePhase)) return;
+      const activeMapId = survivalMode ? room.survival.mapId : room.mapId;
+      if (String(msg.mapId || '') !== activeMapId) return;
+      const x = Number(msg.x);
+      const z = Number(msg.z);
+      const bounds = mapPingBounds(activeMapId);
+      if (!Number.isFinite(x) || !Number.isFinite(z)
+          || Math.abs(x) > bounds.halfX + 0.5
+          || Math.abs(z) > bounds.halfZ + 0.5) {
+        return;
+      }
+      const now = Date.now();
+      if (now - (client.lastMapPingAt || 0) < 120) return;
+      client.lastMapPingAt = now;
+      const ping = {
+        type: 'mapPing',
+        id: client.id,
+        name: client.name || '玩家',
+        team: client.team,
+        mapId: activeMapId,
+        x,
+        z,
+        at: now,
+      };
+      room.mapPings.set(client.id, ping);
+      broadcastTeam(room, client.team, ping);
+      return;
+    }
 
     if (msg.type === 'switchTeam') {
       if (room.phase !== 'lobby') return;

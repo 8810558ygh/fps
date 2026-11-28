@@ -48,7 +48,7 @@ canvas {
     flex-direction: column;
     gap: 14px;
     padding: 28px;
-    pointer-events: none;
+    pointer-events: auto;
     background:
         radial-gradient(circle at 50% 42%, rgba(63, 112, 145, 0.26), transparent 42%),
         rgba(3, 8, 13, 0.9);
@@ -79,6 +79,8 @@ canvas {
     z-index: 71;
     border: 1px solid rgba(121, 178, 211, 0.42);
     border-radius: 14px;
+    pointer-events: auto;
+    cursor: crosshair;
     box-shadow:
         0 28px 90px rgba(0, 0, 0, 0.72),
         0 0 35px rgba(74, 143, 184, 0.16);

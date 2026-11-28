@@ -128,6 +128,8 @@ window.closeWeaponPanel = closeWeaponPanel;
 // 面板是否拦截输入
 // ============================================================
 function _isAnyPanelOpen() {
+    if (typeof window.MINIMAP_IsLarge === 'function'
+        && window.MINIMAP_IsLarge()) return true;
     if (typeof window.Shop !== 'undefined'
         && typeof window.Shop.isOpen === 'function'
         && window.Shop.isOpen()) return true;
