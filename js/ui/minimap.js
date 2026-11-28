@@ -110,6 +110,58 @@
         return 'lowCover';
     }
 
+    function _drawZiplines(projection, size) {
+        if (typeof ZIPLINES === 'undefined' || !Array.isArray(ZIPLINES) || !ZIPLINES.length) {
+            return;
+        }
+
+        const lineWidth = Math.max(2, size * 0.0065);
+        const nodeRadius = Math.max(3.2, size * 0.0085);
+        const nodes = new Map();
+        staticCtx.save();
+        staticCtx.lineCap = 'round';
+        staticCtx.setLineDash([Math.max(7, size * 0.022), Math.max(5, size * 0.016)]);
+        for (const line of ZIPLINES) {
+            const a = _project(line.ax, line.az, projection);
+            const b = _project(line.bx, line.bz, projection);
+
+            staticCtx.strokeStyle = 'rgba(4, 8, 10, 0.86)';
+            staticCtx.lineWidth = lineWidth + 2.2;
+            staticCtx.beginPath();
+            staticCtx.moveTo(a.x, a.y);
+            staticCtx.lineTo(b.x, b.y);
+            staticCtx.stroke();
+
+            staticCtx.strokeStyle = '#ffd166';
+            staticCtx.lineWidth = lineWidth;
+            staticCtx.beginPath();
+            staticCtx.moveTo(a.x, a.y);
+            staticCtx.lineTo(b.x, b.y);
+            staticCtx.stroke();
+
+            for (const point of [a, b]) {
+                const key = `${point.x.toFixed(2)}:${point.y.toFixed(2)}`;
+                if (!nodes.has(key)) nodes.set(key, point);
+            }
+        }
+
+        staticCtx.setLineDash([]);
+        for (const point of nodes.values()) {
+            staticCtx.beginPath();
+            staticCtx.arc(point.x, point.y, nodeRadius + 1.3, 0, Math.PI * 2);
+            staticCtx.fillStyle = 'rgba(4, 8, 10, 0.9)';
+            staticCtx.fill();
+            staticCtx.beginPath();
+            staticCtx.arc(point.x, point.y, nodeRadius, 0, Math.PI * 2);
+            staticCtx.fillStyle = '#ffd166';
+            staticCtx.fill();
+            staticCtx.strokeStyle = '#fff3c4';
+            staticCtx.lineWidth = 1.1;
+            staticCtx.stroke();
+        }
+        staticCtx.restore();
+    }
+
     function drawStatic() {
         const s = mapSize;
         const projection = _projection(s);
@@ -214,6 +266,7 @@
         drawLayer('lowCover');
         drawLayer('obstacle');
         drawLayer('wall');
+        if (mapId === 'desert') _drawZiplines(projection, s);
         staticCtx.restore();
 
         staticCtx.strokeStyle = 'rgba(224, 242, 251, 0.76)';
@@ -715,7 +768,18 @@
     };
     window.MINIMAP_getStructureSummary = function () {
         const bounds = _mapBounds();
-        const summary = { bounds, wall: 0, obstacle: 0, lowCover: 0 };
+        const mapId = typeof getCurrentMapId === 'function' ? getCurrentMapId() : 'battlefield';
+        const summary = {
+            bounds,
+            wall: 0,
+            obstacle: 0,
+            lowCover: 0,
+            ziplines: mapId === 'desert'
+                && typeof ZIPLINES !== 'undefined'
+                && Array.isArray(ZIPLINES)
+                ? ZIPLINES.length
+                : 0,
+        };
         if (typeof colliders !== 'undefined' && Array.isArray(colliders)) {
             for (const collider of colliders) {
                 summary[_colliderKind(collider)]++;

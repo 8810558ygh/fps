@@ -5025,10 +5025,25 @@ async function main() {
   ]);
   const desertMinimapStructure = await host.evaluate(`(() => {
     updateMinimap();
-    return MINIMAP_getStructureSummary();
+    const summary = MINIMAP_getStructureSummary();
+    const minimap = document.getElementById('minimap');
+    const pixels = minimap.getContext('2d').getImageData(
+      0, 0, minimap.width, minimap.height
+    ).data;
+    let goldPixels = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] > 215
+          && pixels[index + 1] > 150
+          && pixels[index + 2] < 145) {
+        goldPixels++;
+      }
+    }
+    return { ...summary, goldPixels };
   })()`);
   if (desertMinimapStructure.bounds.minX !== -80
-      || desertMinimapStructure.bounds.maxX !== 80) {
+      || desertMinimapStructure.bounds.maxX !== 80
+      || desertMinimapStructure.ziplines !== 4
+      || desertMinimapStructure.goldPixels < 100) {
     throw new Error(`Desert minimap structure failed: ${JSON.stringify(desertMinimapStructure)}`);
   }
   const survivalTest = {
