@@ -1497,9 +1497,9 @@ async function main() {
   if (Math.abs(weaponSpreadTest.hip - 0.012) > 0.000001
       || Math.abs(weaponSpreadTest.hipMoving - 0.037) > 0.000001
       || weaponSpreadTest.ads !== 0
-      || weaponSpreadTest.adsMoving !== 0
+      || Math.abs(weaponSpreadTest.adsMoving - 0.025) > 0.000001
       || Math.abs(weaponSpreadTest.hipAir - 0.122) > 0.000001
-      || weaponSpreadTest.adsAir !== 0) {
+      || Math.abs(weaponSpreadTest.adsAir - 0.110) > 0.000001) {
     throw new Error(`Sniper spread rules are invalid: ${JSON.stringify(weaponSpreadTest)}`);
   }
   const lanWeaponDetailTest = await host.evaluate(`(() => {
