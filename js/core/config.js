@@ -127,7 +127,7 @@ const WEAPONS = {
         hitRange: 300,
         speedMul: 0.72, adsSpeedMul: 0.72,
 
-        pierce: 1, // ★ 新增：穿透数量（可穿透 1 个实体）
+        pierce: 4, // 穿透 4 个实体，最多命中 5 个目标
 
         spread: 0,
         moveSpread: 0.025,

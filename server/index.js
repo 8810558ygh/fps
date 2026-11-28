@@ -79,7 +79,7 @@ const SURVIVAL_WEAPONS = Object.freeze({
   },
   sniper: {
     mag: 15, reserveMax: 30, startReserve: 30,
-    reloadMs: 3700, price: 50, pellets: 1, pierce: 1,
+    reloadMs: 3700, price: 50, pellets: 1, pierce: 4,
     fireMs: 850, packAmount: 15, packCost: 30,
   },
   shotgun: {

@@ -1452,12 +1452,20 @@ async function main() {
     rifle: _weaponHitRange(WEAPONS.rifle),
     sniper: _weaponHitRange(WEAPONS.sniper),
     shotgun: _weaponHitRange(WEAPONS.shotgun),
-    odin: _weaponHitRange(WEAPONS.odin)
+    odin: _weaponHitRange(WEAPONS.odin),
+    riflePierce: WEAPONS.rifle.pierce || 0,
+    sniperPierce: WEAPONS.sniper.pierce || 0,
+    shotgunPierce: WEAPONS.shotgun.pierce || 0,
+    odinPierce: WEAPONS.odin.pierce || 0
   })`);
   if (weaponRangeTest.rifle !== 150
       || weaponRangeTest.sniper !== 300
       || weaponRangeTest.shotgun !== 150
-      || weaponRangeTest.odin !== 150) {
+      || weaponRangeTest.odin !== 150
+      || weaponRangeTest.riflePierce !== 0
+      || weaponRangeTest.sniperPierce !== 4
+      || weaponRangeTest.shotgunPierce !== 0
+      || weaponRangeTest.odinPierce !== 0) {
     throw new Error(`Weapon hit ranges are invalid: ${JSON.stringify(weaponRangeTest)}`);
   }
   const lanWeaponDetailTest = await host.evaluate(`(() => {
