@@ -2595,20 +2595,12 @@ async function main() {
         && Number(scopedLens.material.opacity) <= 0.2;
       const noSecondScopeCamera = typeof window._scopeCam === 'undefined'
         && typeof window.updateScopePip !== 'function';
-      const rifleAdsMovesToSight = !!rifleViewModel?.userData?.adsPos
+      const rifleAdsNoShift = !!rifleViewModel?.userData?.adsPos
         && !!rifleViewModel?.userData?.basePos
-        && rifleViewModel.userData.adsPos.distanceTo(rifleViewModel.userData.basePos) > 0.1
-        && Math.abs(rifleViewModel.userData.adsPos.x) < 0.001;
-      const rifleMovedToAds = !!rifleViewModel?.userData?.adsPos
-        && rifleViewModel.position.distanceTo(rifleViewModel.userData.adsPos) < 0.01;
+        && rifleViewModel.userData.adsPos.distanceTo(rifleViewModel.userData.basePos) < 0.0001;
       const rifleProjectionScale = Number(rifleViewModel?.scale?.x) || 0;
       const rifleScopeDotsHidden = (rifleViewModel?.userData?.scopeDots || [])
         .every(dot => dot.visible === false);
-      p1.cam.updateMatrixWorld(true);
-      scopedLens?.updateMatrixWorld(true);
-      const lensNdc = scopedLens
-        ? scopedLens.getWorldPosition(new THREE.Vector3()).project(p1.cam)
-        : null;
       updateHUD(performance.now());
       const rifleReticleVisible = document.getElementById('adsReticle').style.display === 'block';
 
@@ -2676,11 +2668,9 @@ async function main() {
         observedBodyHidden,
         rifleLensTransparent,
         noSecondScopeCamera,
-        rifleAdsMovesToSight,
-        rifleMovedToAds,
+        rifleAdsNoShift,
         rifleProjectionScale,
         rifleScopeDotsHidden,
-        lensNdc: lensNdc ? { x: lensNdc.x, y: lensNdc.y } : null,
         rifleReticleVisible,
         sniperFov,
         scopeHudVisible,
@@ -2715,13 +2705,9 @@ async function main() {
       || !spectatorTest.observedBodyHidden
       || !spectatorTest.rifleLensTransparent
       || !spectatorTest.noSecondScopeCamera
-      || !spectatorTest.rifleAdsMovesToSight
-      || !spectatorTest.rifleMovedToAds
-      || Math.abs(spectatorTest.rifleProjectionScale - 1) > 0.01
+      || !spectatorTest.rifleAdsNoShift
+      || spectatorTest.rifleProjectionScale >= 0.8
       || !spectatorTest.rifleScopeDotsHidden
-      || !spectatorTest.lensNdc
-      || Math.abs(spectatorTest.lensNdc.x) > 0.12
-      || Math.abs(spectatorTest.lensNdc.y) > 0.12
       || !spectatorTest.rifleReticleVisible
       || !spectatorTest.scopeHudVisible
       || !spectatorTest.sniperVmHidden

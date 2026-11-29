@@ -1080,23 +1080,12 @@
         const BASE_X = 0.27, BASE_Y = -0.20, BASE_Z = -0.56;
         const BASE_RZ = 0.02;
 
-        g.position.set(0, 0, 0);
-        g.rotation.set(0, Math.PI / 2, 0);
-        g.updateMatrixWorld(true);
-        const sc = new THREE.Vector3();
-        g.userData.scopeCenter.getWorldPosition(sc);
-
-        const ADS_X = -sc.x;
-        const ADS_Y = -sc.y;
-        const ADS_Z = -0.30 - sc.z;
-
         const baseRot = new THREE.Euler(0, Math.PI / 2, BASE_RZ);
-        const adsRot  = new THREE.Euler(0, Math.PI / 2, 0);
 
         g.userData.basePos = new THREE.Vector3(BASE_X, BASE_Y, BASE_Z);
         g.userData.baseRot = baseRot.clone();
-        g.userData.adsPos  = new THREE.Vector3(ADS_X, ADS_Y, ADS_Z);
-        g.userData.adsRot  = adsRot.clone();
+        g.userData.adsPos  = g.userData.basePos.clone();
+        g.userData.adsRot  = g.userData.baseRot.clone();
 
         g.position.copy(g.userData.basePos);
         g.rotation.copy(g.userData.baseRot);
