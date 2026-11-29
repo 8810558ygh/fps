@@ -592,6 +592,11 @@
         });
     }
 
+    function warmupScopePip() {
+        if (typeof window.warmupScopePip !== 'function') return;
+        try { window.warmupScopePip(); } catch (e) {}
+    }
+
     function warmupPhysicsDeep() {
         if (!window.PHYSICS || !window.PHYSICS.isReady()) return;
         try {
@@ -825,6 +830,7 @@
         warmupFlashBurst,
         warmupExplosion,
         warmupFlashIndicator,
+        warmupScopePip,
         warmupPhysicsDeep,
         warmupZombies,
         warmupSurvivalPortal,

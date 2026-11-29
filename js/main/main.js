@@ -2,6 +2,7 @@
 //
 // 拆分说明：
 //   · main_input.js —— 全屏 / 锁定 / 鼠标 / weaponPanel / resize 响应
+//   · main_pip.js   —— 瞄准镜画中画（PiP）
 //   · main_loop.js  —— 主循环 / FPS / render / 远端插值 / 小地图
 //   · main_entry.js —— 大厅入口 / enterGame / exitToLobby / 返回房间 / 地图选择
 //
