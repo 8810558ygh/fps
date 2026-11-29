@@ -36,7 +36,7 @@ function createReportContainer() {
 // ============================================================
 // ★ 核心组件：渲染一栏伤害（包含左、中、右）
 // ============================================================
-function renderSection(title, dmgOut, dmgIn, rowList) {
+function renderSection(title, dmgOut, dmgIn, rowList, outcome = '') {
     const sec = document.createElement('div');
     sec.style.cssText = `
         display: flex; flex-direction: column;
@@ -73,6 +73,19 @@ function renderSection(title, dmgOut, dmgIn, rowList) {
         <span style="color: #6db3ff; font-weight: 700; font-size: 12px; letter-spacing: 1px; margin-bottom: 6px;">输出总伤害</span>
         <span style="color: ${dmgOut.total > 0 ? '#6db3ff' : 'rgba(255,255,255,0.2)'}; font-size: 32px; font-weight: 800; font-family: Consolas, monospace; line-height: 1;">${Math.round(dmgOut.total)}</span>
     `;
+    if (outcome === 'kill' || outcome === 'assist') {
+        const outcomeEl = document.createElement('span');
+        const isKill = outcome === 'kill';
+        outcomeEl.textContent = isKill ? '击杀' : '助攻';
+        outcomeEl.style.cssText = `
+            margin-top: 8px; padding: 3px 9px; border-radius: 999px;
+            color: ${isKill ? '#ffd166' : '#83c5ff'};
+            border: 1px solid ${isKill ? 'rgba(255,209,102,0.42)' : 'rgba(131,197,255,0.38)'};
+            background: ${isKill ? 'rgba(255,209,102,0.10)' : 'rgba(131,197,255,0.09)'};
+            font-size: 10px; font-weight: 800; letter-spacing: 2px;
+        `;
+        leftPanel.appendChild(outcomeEl);
+    }
     bodyGrid.appendChild(leftPanel);
 
     // 中间：部位明细
@@ -265,7 +278,8 @@ function showLANRoundReport(data) {
                 `${interaction.name || '玩家'} · 人物伤害`,
                 personOut,
                 personIn,
-                personRows
+                personRows,
+                interaction.killed ? 'kill' : (interaction.assisted ? 'assist' : '')
             ));
 
             const barrelOut = outgoing.barrel || 0;

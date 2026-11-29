@@ -22,6 +22,7 @@ document.write(`
             <span>玩家</span>
             <span>击杀</span>
             <span>死亡</span>
+            <span>助攻</span>
         </div>
         <div id="spPlayerRows" class="sp-player-rows"></div>
         <div class="sp-hint">按住 TAB 显示 · 松开关闭</div>

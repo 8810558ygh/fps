@@ -385,6 +385,7 @@ function createRoundStats() {
     incoming: new Map(),
     kills: [],
     deaths: [],
+    assists: [],
     selfBarrelDamage: 0,
   };
 }
@@ -424,12 +425,30 @@ function recordDamageInteraction(attacker, target, part, amount, weaponKey) {
   addDamageToInteraction(ensureRoundStats(target).incoming, attacker.id, damageType, amount);
 }
 
-function recordKillInteraction(attacker, target) {
-  if (!attacker || !target) return;
+function recordKillInteraction(room, attacker, target) {
+  if (!room || !attacker || !target) return [];
   const attackerStats = ensureRoundStats(attacker);
   const targetStats = ensureRoundStats(target);
   attackerStats.kills.push(target.id);
   targetStats.deaths.push(attacker.id);
+  const assistIds = [];
+  if (attacker.team === target.team) return assistIds;
+
+  for (const teammate of teamPlayers(room, attacker.team)) {
+    if (!teammate || teammate.id === attacker.id) continue;
+    const outgoing = ensureRoundStats(teammate).outgoing.get(target.id);
+    if (!outgoing) continue;
+    const damage = (outgoing.head || 0)
+      + (outgoing.body || 0)
+      + (outgoing.leg || 0)
+      + (outgoing.barrel || 0);
+    if (damage <= 0) continue;
+    const stats = ensureRoundStats(teammate);
+    if (!stats.assists.includes(target.id)) stats.assists.push(target.id);
+    teammate.matchAssists = (teammate.matchAssists || 0) + 1;
+    assistIds.push(teammate.id);
+  }
+  return assistIds;
 }
 
 function buildRoundReport(room, client) {
@@ -439,6 +458,7 @@ function buildRoundReport(room, client) {
     ...stats.incoming.keys(),
     ...stats.kills,
     ...stats.deaths,
+    ...stats.assists,
   ]);
   const interactions = [];
 
@@ -456,6 +476,7 @@ function buildRoundReport(room, client) {
       incoming,
       killed: stats.kills.includes(otherId),
       killedBy: stats.deaths.includes(otherId),
+      assisted: stats.assists.includes(otherId),
     });
   }
 
@@ -663,6 +684,8 @@ function remapRoundInteractionId(room, oldId, newId) {
     renameMapKey(member.roundStats.incoming);
     member.roundStats.kills = member.roundStats.kills.map(id => id === oldId ? newId : id);
     member.roundStats.deaths = member.roundStats.deaths.map(id => id === oldId ? newId : id);
+    member.roundStats.assists = (member.roundStats.assists || [])
+      .map(id => id === oldId ? newId : id);
   }
 }
 
@@ -699,6 +722,7 @@ function tryMatchReconnect(room, newClient) {
   newClient.ready = false;
   newClient.matchKills = oldClient.matchKills || 0;
   newClient.matchDeaths = oldClient.matchDeaths || 0;
+  newClient.matchAssists = oldClient.matchAssists || 0;
   newClient.matchDamage = oldClient.matchDamage || 0;
   newClient.survivalKills = oldClient.survivalKills || 0;
   newClient.survivalWaveKills = oldClient.survivalWaveKills || 0;
@@ -802,6 +826,7 @@ function addAIClient(room, team) {
     lastBarrelAt: 0,
     matchKills: 0,
     matchDeaths: 0,
+    matchAssists: 0,
     matchDamage: 0,
     survivalProfile: null,
     roundStats: createRoundStats(),
@@ -1217,6 +1242,7 @@ function startSurvivalMatch(room) {
     client.survivalKills = 0;
     client.survivalWaveKills = 0;
     client.survivalCoins = 0;
+    client.matchAssists = 0;
     client.survivalProfile = createSurvivalProfile(!!client.isAI);
   }
   room.phase = 'survival';
@@ -1328,6 +1354,7 @@ function startMatch(room) {
     if (!client) continue;
     client.matchKills = 0;
     client.matchDeaths = 0;
+    client.matchAssists = 0;
     client.matchDamage = 0;
   }
   room.phase = 'prep';
@@ -1440,6 +1467,7 @@ function roomTick(room) {
             team: client.team,
             kills: client.matchKills || 0,
             deaths: client.matchDeaths || 0,
+            assists: client.matchAssists || 0,
             damage: client.matchDamage || 0,
           })),
       });
@@ -1509,6 +1537,7 @@ function roomTick(room) {
       positionReady: state.positionReady !== false,
       kills: client.matchKills || 0,
       deaths: client.matchDeaths || 0,
+      assists: client.matchAssists || 0,
       damage: client.matchDamage || 0,
       shotAgeMs: Math.max(0, now - (client.lastShotAt || 0)),
       survivalKills: client.survivalKills || 0,
@@ -1619,7 +1648,7 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
     }
     if (isEnemyHit) attacker.matchKills = (attacker.matchKills || 0) + 1;
     target.matchDeaths = (target.matchDeaths || 0) + 1;
-    recordKillInteraction(attacker, target);
+    const assistIds = recordKillInteraction(room, attacker, target);
     broadcastRoom(room, {
       type: 'kill',
       attackerId: attacker.id,
@@ -1630,6 +1659,7 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
       targetTeam: target.team,
       weapon: weaponKey,
       headshot: part === 'head',
+      assistIds,
     });
     sendRoundReport(room, target, 'death');
     if (!options.deferElimination) checkElimination(room);
@@ -1655,6 +1685,7 @@ wss.on('connection', ws => {
     lastBarrelAt: 0,
     matchKills: 0,
     matchDeaths: 0,
+    matchAssists: 0,
     matchDamage: 0,
     roundStats: createRoundStats(),
   };

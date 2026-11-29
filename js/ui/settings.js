@@ -525,9 +525,9 @@
             const score = document.createElement('div');
             score.className = 'profile-match-score';
             const kd = document.createElement('strong');
-            kd.textContent = `${match.kills || 0} / ${match.deaths || 0}`;
+            kd.textContent = `${match.kills || 0} / ${match.deaths || 0} / ${match.assists || 0}`;
             const label = document.createElement('small');
-            label.textContent = `伤害 ${match.damage || 0}`;
+            label.textContent = '击杀 / 死亡 / 助攻';
             score.append(kd, label);
 
             row.append(result, detail, score);

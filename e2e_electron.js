@@ -2873,6 +2873,51 @@ async function main() {
       || survivorReportUi.hasRemovedSummary) {
     throw new Error('Survivor round report was not shown during preparation');
   }
+  const assistReportUi = await host.evaluate(`(() => {
+    closeCombatReport();
+    showLANRoundReport({
+      round: 99,
+      interactions: [
+        {
+          name: '击杀目标',
+          outgoing: { head: 0, body: 20, leg: 0, barrel: 0 },
+          incoming: { head: 0, body: 0, leg: 0, barrel: 0 },
+          killed: true,
+          assisted: false
+        },
+        {
+          name: '助攻目标',
+          outgoing: { head: 0, body: 15, leg: 0, barrel: 0 },
+          incoming: { head: 0, body: 0, leg: 0, barrel: 0 },
+          killed: false,
+          assisted: true
+        },
+        {
+          name: '存活目标',
+          outgoing: { head: 0, body: 10, leg: 0, barrel: 0 },
+          incoming: { head: 0, body: 0, leg: 0, barrel: 0 },
+          killed: false,
+          assisted: false
+        }
+      ]
+    });
+    const report = document.getElementById('roundReport');
+    const tags = [...report.querySelectorAll('span')]
+      .map(span => span.textContent.trim())
+      .filter(text => text === '击杀' || text === '助攻');
+    const result = {
+      visible: !!report,
+      killTags: tags.filter(text => text === '击杀').length,
+      assistTags: tags.filter(text => text === '助攻').length,
+    };
+    closeCombatReport();
+    return result;
+  })()`);
+  if (!assistReportUi.visible
+      || assistReportUi.killTags !== 1
+      || assistReportUi.assistTags !== 1) {
+    throw new Error(`LAN assist report labels failed: ${JSON.stringify(assistReportUi)}`);
+  }
   await host.evaluate(`
     window.dispatchEvent(new KeyboardEvent('keydown', {
       code: 'Tab',
@@ -2881,16 +2926,43 @@ async function main() {
     }));
     true;
   `);
-  const scoreboardUi = await host.evaluate(`({
-    rows: Array.from(document.querySelectorAll('#spPlayerRows .sp-player-row')).map(row => ({
-      name: row.querySelector('.sp-player-name')?.textContent || '',
-      kills: row.querySelector('.sp-kills')?.textContent || '',
-      deaths: row.querySelector('.sp-deaths')?.textContent || ''
-    })),
-    containsHealth: document.getElementById('scorePanel').textContent.includes('HP')
-  })`);
+  const scoreboardUi = await host.evaluate(`(() => {
+    const selfState = LAN.playerStates.get(LAN.selfId);
+    const otherState = Array.from(LAN.playerStates.values())
+      .find(state => state.id !== LAN.selfId);
+    if (selfState) selfState.assists = 2;
+    if (otherState) otherState.assists = 1;
+    _updateScorePanelContent();
+    return {
+      rows: Array.from(document.querySelectorAll('#spPlayerRows .sp-player-row')).map(row => ({
+        name: row.querySelector('.sp-player-name')?.textContent || '',
+        kills: row.querySelector('.sp-kills')?.textContent || '',
+        deaths: row.querySelector('.sp-deaths')?.textContent || '',
+        assists: row.querySelector('.sp-assists')?.textContent || ''
+      })),
+      headers: [...document.querySelectorAll('#scorePanel .sp-table-head span')]
+        .map(el => el.textContent.trim()),
+      containsHealth: document.getElementById('scorePanel').textContent.includes('HP')
+    };
+  })()`);
   if (scoreboardUi.rows.length !== 2 || scoreboardUi.containsHealth) {
     throw new Error('TAB scoreboard rows are incomplete or still contain health');
+  }
+  if (scoreboardUi.headers.join('|') !== '玩家|击杀|死亡|助攻'
+      || scoreboardUi.rows.some(row => !row.assists)) {
+    throw new Error(`TAB assist column failed: ${JSON.stringify(scoreboardUi)}`);
+  }
+  const scoreOrderTest = await host.evaluate(`(() => {
+    const data = _finishScoreboardData(0, 0, [
+      { id: 'a', name: 'A', team: 'blue', kills: 5, deaths: 2, assists: 8, alive: true },
+      { id: 'b', name: 'B', team: 'blue', kills: 5, deaths: 1, assists: 1, alive: true },
+      { id: 'c', name: 'C', team: 'red', kills: 5, deaths: 1, assists: 4, alive: true },
+      { id: 'd', name: 'D', team: 'red', kills: 6, deaths: 9, assists: 0, alive: true }
+    ]);
+    return data.rows.map(row => row.name);
+  })()`);
+  if (scoreOrderTest.join('') !== 'DCBA') {
+    throw new Error(`Scoreboard assist ordering failed: ${JSON.stringify(scoreOrderTest)}`);
   }
   await host.evaluate(`
     window.dispatchEvent(new KeyboardEvent('keyup', {
@@ -2902,14 +2974,22 @@ async function main() {
   `);
 
   const statsPlayers = await host.evaluate(`
-    Array.from(LAN.playerStates.values()).map(player => ({
-      id: player.id,
-      name: player.name,
-      team: player.team,
-      kills: player.kills,
-      deaths: player.deaths,
-      damage: player.damage
-    }))
+    (() => {
+      const rows = Array.from(LAN.playerStates.values()).map(player => ({
+        id: player.id,
+        name: player.name,
+        team: player.team,
+        kills: player.kills,
+        deaths: player.deaths,
+        assists: player.assists || 0,
+        damage: player.damage
+      }));
+      const self = rows.find(player => player.id === LAN.selfId);
+      const other = rows.find(player => player.id !== LAN.selfId);
+      if (self) self.assists = 2;
+      if (other) other.assists = 1;
+      return rows;
+    })()
   `);
   const hostTeam = statsPlayers.find(player => player.id === hostSelfId).team;
   const matchId = `e2e-${Date.now()}`;
@@ -2980,6 +3060,7 @@ async function main() {
         name: row.querySelector('.lan-summary-name')?.textContent || '',
         kills: Number(row.querySelectorAll('.lan-summary-stat b')[0]?.textContent || 0),
         deaths: Number(row.querySelectorAll('.lan-summary-stat b')[1]?.textContent || 0),
+        assists: Number(row.querySelectorAll('.lan-summary-stat b')[2]?.textContent || 0),
         color: getComputedStyle(row).color,
         border: getComputedStyle(row).borderLeftColor
       }));
@@ -3015,7 +3096,10 @@ async function main() {
     if (index === 0) return true;
     const previous = rows[index - 1];
     return previous.kills > row.kills
-      || (previous.kills === row.kills && previous.deaths <= row.deaths);
+      || (previous.kills === row.kills && previous.deaths < row.deaths)
+      || (previous.kills === row.kills
+        && previous.deaths === row.deaths
+        && previous.assists >= row.assists);
   });
   const expectedWinnerText = hostTeam === 'blue' ? '蓝队获胜' : '红队获胜';
   if (!summaryUi[0].fullscreen || !summaryUi[0].cardFullscreen
@@ -3024,6 +3108,7 @@ async function main() {
       || summaryUi[0].title !== expectedWinnerText
       || summaryUi[0].score !== '10 : 4'
       || summaryUi[0].rows.length !== statsPlayers.length
+      || summaryUi[0].rows.reduce((sum, row) => sum + row.assists, 0) !== 3
       || !summarySorted
       || summaryUi[1].rowCount !== statsPlayers.length
       || summaryUi[1].title !== expectedWinnerText
@@ -3700,6 +3785,8 @@ async function main() {
   }, 5000, 'match history persistence');
   if (!Array.isArray(storedMatch.players)
       || storedMatch.players.length < 2
+      || typeof storedMatch.assists !== 'number'
+      || storedMatch.players.some(player => typeof player.assists !== 'number')
       || !['blue', 'red'].includes(storedMatch.winnerTeam)) {
     throw new Error(`Match history summary data is incomplete: ${JSON.stringify(storedMatch)}`);
   }

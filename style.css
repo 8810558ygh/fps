@@ -897,7 +897,7 @@ body.online-mode #opponentInfo {
 #scorePanel .sp-table-head,
 #scorePanel .sp-player-row {
     display: grid;
-    grid-template-columns: minmax(180px, 1fr) 70px 70px;
+    grid-template-columns: minmax(180px, 1fr) 70px 70px 70px;
     align-items: center;
     gap: 12px;
 }
@@ -964,12 +964,14 @@ body.online-mode #opponentInfo {
     background: rgba(255, 122, 109, 0.09);
 }
 #scorePanel .sp-kills,
-#scorePanel .sp-deaths {
+#scorePanel .sp-deaths,
+#scorePanel .sp-assists {
     text-align: center;
     font: 700 16px/1 Consolas, "Courier New", monospace;
 }
 #scorePanel .sp-kills { color: #6ee7b7; }
 #scorePanel .sp-deaths { color: #ff9d94; }
+#scorePanel .sp-assists { color: #83c5ff; }
 
 #scorePanel .sp-hint {
     margin-top: 12px;
@@ -999,7 +1001,8 @@ body.online-mode #opponentInfo {
     }
     #scorePanel .sp-player-name { font-size: 12px; }
     #scorePanel .sp-kills,
-    #scorePanel .sp-deaths { font-size: 14px; }
+    #scorePanel .sp-deaths,
+    #scorePanel .sp-assists { font-size: 14px; }
 }
 
 /* ============================================================

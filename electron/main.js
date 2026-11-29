@@ -292,11 +292,13 @@ function appendMatchHistory(record) {
           team: player?.team === 'red' ? 'red' : 'blue',
           kills: numeric(player?.kills, 99999),
           deaths: numeric(player?.deaths, 99999),
+          assists: numeric(player?.assists, 99999),
         }))
       : [],
     rounds: numeric(record.rounds, 999),
     kills: numeric(record.kills, 99999),
     deaths: numeric(record.deaths, 99999),
+    assists: numeric(record.assists, 99999),
     damage: numeric(record.damage, 99999999),
     durationSeconds: numeric(record.durationSeconds, 86400),
   };

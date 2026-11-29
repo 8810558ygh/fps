@@ -41,6 +41,7 @@ function _finishScoreboardData(blueScore, redScore, rows) {
     rows.sort((a, b) => (
         (b.kills - a.kills)
         || (a.deaths - b.deaths)
+        || (b.assists - a.assists)
         || a.name.localeCompare(b.name, 'zh-CN')
     ));
     return {
@@ -62,6 +63,7 @@ function _getScoreboardData() {
             team: state.team === 'red' ? 'red' : 'blue',
             kills: Number(state.kills) || 0,
             deaths: Number(state.deaths) || 0,
+            assists: Number(state.assists) || 0,
             alive: state.alive !== false && state.connected !== false,
             disconnected: state.connected === false,
             self: state.id === LAN.selfId,
@@ -74,6 +76,7 @@ function _getScoreboardData() {
                 team: player.team === 'red' ? 'red' : 'blue',
                 kills: 0,
                 deaths: 0,
+                assists: 0,
                 alive: player.connected !== false,
                 disconnected: player.connected === false,
                 self: player.id === LAN.selfId,
@@ -103,6 +106,7 @@ function _getScoreboardData() {
                 team: 'blue',
                 kills: blueScore,
                 deaths: redScore,
+                assists: 0,
                 alive: true,
                 self: NET.role !== 'spectator' && NET.mySeat === 'blue',
             },
@@ -112,6 +116,7 @@ function _getScoreboardData() {
                 team: 'red',
                 kills: redScore,
                 deaths: blueScore,
+                assists: 0,
                 alive: true,
                 self: NET.role !== 'spectator' && NET.mySeat === 'red',
             },
@@ -134,6 +139,7 @@ function _getScoreboardData() {
             team: 'blue',
             kills: blueScore,
             deaths: redScore,
+            assists: 0,
             alive: p1.deadUntil !== Infinity,
             self: true,
         },
@@ -143,6 +149,7 @@ function _getScoreboardData() {
             team: 'red',
             kills: redScore,
             deaths: blueScore,
+            assists: 0,
             alive: p2.deadUntil !== Infinity,
             self: false,
         },
@@ -177,7 +184,7 @@ function _updateScorePanelContent() {
     }
 
     const rowsKey = data.rows.map(row => (
-        `${row.id}|${row.name}|${row.team}|${row.kills}|${row.deaths}|${row.alive}|${row.self}`
+        `${row.id}|${row.name}|${row.team}|${row.kills}|${row.deaths}|${row.assists}|${row.alive}|${row.self}`
     )).join(';');
     if (rowsKey === _spCache.rowsKey || !_spPlayerRowsEl) return;
     _spCache.rowsKey = rowsKey;
@@ -207,7 +214,11 @@ function _updateScorePanelContent() {
         deaths.className = 'sp-deaths';
         deaths.textContent = player.deaths;
 
-        row.append(name, kills, deaths);
+        const assists = document.createElement('strong');
+        assists.className = 'sp-assists';
+        assists.textContent = player.assists;
+
+        row.append(name, kills, deaths, assists);
         _spPlayerRowsEl.appendChild(row);
     }
 }

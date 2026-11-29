@@ -1285,6 +1285,7 @@ function _lanSaveMatchResult(msg) {
         rounds: msg.rounds,
         kills: self.kills || 0,
         deaths: self.deaths || 0,
+        assists: self.assists || 0,
         damage: self.damage || 0,
         durationSeconds: Math.max(0, Math.round((msg.durationMs || 0) / 1000)),
     };
@@ -1308,8 +1309,11 @@ function _lanMatchSummaryPlayers(msg) {
             team: player.team === 'red' ? 'red' : 'blue',
             kills: Math.max(0, Number(player.kills) || 0),
             deaths: Math.max(0, Number(player.deaths) || 0),
+            assists: Math.max(0, Number(player.assists) || 0),
         }))
-        .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
+        .sort((a, b) => (b.kills - a.kills)
+            || (a.deaths - b.deaths)
+            || (b.assists - a.assists));
 }
 
 function _lanRenderMatchSummary(msg, viewerId = LAN.selfId) {
@@ -1326,6 +1330,7 @@ function _lanRenderMatchSummary(msg, viewerId = LAN.selfId) {
                 <span class="lan-summary-name">${_lanNameHtml(player.name)}</span>
                 <span class="lan-summary-stat"><b>${player.kills}</b><small>击杀</small></span>
                 <span class="lan-summary-stat"><b>${player.deaths}</b><small>死亡</small></span>
+                <span class="lan-summary-stat"><b>${player.assists}</b><small>助攻</small></span>
             </div>
         `;
     }).join('');
@@ -1350,6 +1355,7 @@ function LAN_ShowHistorySummary(match) {
             team: match.team === 'red' ? 'red' : 'blue',
             kills: match.kills,
             deaths: match.deaths,
+            assists: match.assists,
         }];
     const winnerTeam = match.winnerTeam === 'red' || match.winnerTeam === 'blue'
         ? match.winnerTeam
