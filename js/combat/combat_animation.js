@@ -23,6 +23,10 @@ function updateRifleReloadAnim(vm, p, now) {
 
     const bp = vm.userData.basePos;
     const br = vm.userData.baseRot;
+    vm.scale.set(1, 1, 1);
+    for (const scopeDot of vm.userData.scopeDots || []) {
+        scopeDot.visible = true;
+    }
 
     let sink = 0;
     if (t < 0.10) sink = t / 0.10;
@@ -103,17 +107,28 @@ function updateSniperViewmodel(p, dt, now) {
         && (w.key === 'rifle' || w.key === 'odin')
         && !p.isMelee && !p.isSmoke && !p.isFlash) {
         const adsOn = !!p.aiming;
-        const targetPos = adsOn ? vm.userData.adsPos : vm.userData.basePos;
-        const targetRot = adsOn ? vm.userData.adsRot : vm.userData.baseRot;
+        const basePos = vm.userData.basePos;
+        const baseRot = vm.userData.baseRot;
+        const halfFov = THREE.MathUtils.degToRad(p.cam.fov * 0.5);
+        const halfBaseFov = THREE.MathUtils.degToRad(BASE_FOV * 0.5);
+        const projectionScale = adsOn
+            ? Math.tan(halfFov) / Math.tan(halfBaseFov)
+            : 1;
         const speed = adsOn ? 20 : 12;
         const k = Math.min(1, dt * speed);
 
-        vm.position.x += (targetPos.x - vm.position.x) * k;
-        vm.position.y += (targetPos.y - vm.position.y) * k;
-        vm.position.z += (targetPos.z - vm.position.z) * k;
-        vm.rotation.x += (targetRot.x - vm.rotation.x) * k;
-        vm.rotation.y += (targetRot.y - vm.rotation.y) * k;
-        vm.rotation.z += (targetRot.z - vm.rotation.z) * k;
+        vm.position.x += (basePos.x * projectionScale - vm.position.x) * k;
+        vm.position.y += (basePos.y * projectionScale - vm.position.y) * k;
+        vm.position.z += (basePos.z - vm.position.z) * k;
+        vm.rotation.x += (baseRot.x - vm.rotation.x) * k;
+        vm.rotation.y += (baseRot.y - vm.rotation.y) * k;
+        vm.rotation.z += (baseRot.z - vm.rotation.z) * k;
+        vm.scale.x += (projectionScale - vm.scale.x) * k;
+        vm.scale.y += (projectionScale - vm.scale.y) * k;
+        vm.scale.z += (projectionScale - vm.scale.z) * k;
+        for (const scopeDot of vm.userData.scopeDots || []) {
+            scopeDot.visible = !adsOn;
+        }
 
         return;
     }

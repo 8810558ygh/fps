@@ -336,12 +336,12 @@
                 side: THREE.DoubleSide,
             })),
             glass: new THREE.MeshPhysicalMaterial(mk({
-                color: 0x060a12, metalness: 0.0, roughness: 0.06,
-                clearcoat: 1.0, clearcoatRoughness: 0.03,
-                reflectivity: 0.55, ior: 1.52,
-                emissive: 0x0a1424, emissiveIntensity: 0.10,
-                transparent: true, opacity: 0.80,
-                envMapIntensity: 1.3, side: THREE.DoubleSide,
+                color: 0xb2def2, metalness: 0.0, roughness: 0.09,
+                clearcoat: 0.72, clearcoatRoughness: 0.09,
+                reflectivity: 0.32, ior: 1.52,
+                emissive: 0x061018, emissiveIntensity: 0.02,
+                transparent: true, opacity: 0.10, depthWrite: false,
+                envMapIntensity: 0.62, side: THREE.DoubleSide,
             })),
             dot: new THREE.MeshBasicMaterial({ color: 0xff3220 }),
         };
@@ -1014,7 +1014,7 @@
 
         {
             const coatMat = new THREE.MeshBasicMaterial({
-                map: getLensCoating(), transparent: true, opacity: 0.55, depthWrite: false,
+                map: getLensCoating(), transparent: true, opacity: 0.10, depthWrite: false,
                 side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
             });
             const coat = new THREE.Mesh(new THREE.CircleGeometry(0.0226, 40), coatMat);
@@ -1027,10 +1027,12 @@
                            SIGHT_X - 0.0485, Y_TUBE_ACTUAL, 0, 0, -R, 0);
         lensB.name = 'scopeLensBack';
 
-        part(new THREE.CircleGeometry(0.0025, 24), MAT.dot,
+        const scopeDot1 = part(new THREE.CircleGeometry(0.0025, 24), MAT.dot,
              SIGHT_X + 0.0480, Y_TUBE_ACTUAL, 0, 0, R, 0);
-        part(new THREE.CircleGeometry(0.0010, 16), MAT.dot,
+        scopeDot1.userData.isScopeDot = true;
+        const scopeDot2 = part(new THREE.CircleGeometry(0.0010, 16), MAT.dot,
              SIGHT_X + 0.0478, Y_TUBE_ACTUAL, 0, 0, R, 0);
+        scopeDot2.userData.isScopeDot = true;
 
         // -------- 14. 前背带环 --------
         part(new THREE.TorusGeometry(0.0105, 0.0024, 8, IS_TOUCH_LOW ? 16 : 20), MAT.bright,
@@ -1078,23 +1080,12 @@
         const BASE_X = 0.27, BASE_Y = -0.20, BASE_Z = -0.56;
         const BASE_RZ = 0.02;
 
-        g.position.set(0, 0, 0);
-        g.rotation.set(0, Math.PI / 2, 0);
-        g.updateMatrixWorld(true);
-        const sc = new THREE.Vector3();
-        g.userData.scopeCenter.getWorldPosition(sc);
-
-        const ADS_X = -sc.x;
-        const ADS_Y = -sc.y;
-        const ADS_Z = -0.30 - sc.z;
-
         const baseRot = new THREE.Euler(0, Math.PI / 2, BASE_RZ);
-        const adsRot  = new THREE.Euler(0, Math.PI / 2, 0);
 
         g.userData.basePos = new THREE.Vector3(BASE_X, BASE_Y, BASE_Z);
         g.userData.baseRot = baseRot.clone();
-        g.userData.adsPos  = new THREE.Vector3(ADS_X, ADS_Y, ADS_Z);
-        g.userData.adsRot  = adsRot.clone();
+        g.userData.adsPos  = g.userData.basePos.clone();
+        g.userData.adsRot  = g.userData.baseRot.clone();
 
         g.position.copy(g.userData.basePos);
         g.rotation.copy(g.userData.baseRot);

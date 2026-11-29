@@ -202,11 +202,12 @@
                 normalScale: new THREE.Vector2(1.5, 1.5), envMapIntensity: 0.35,
             })),
             glass: new THREE.MeshPhysicalMaterial(mk({
-                color: 0x0a1c30, metalness: 0.0, roughness: 0.015,
-                clearcoat: 1.0, clearcoatRoughness: 0.01,
-                reflectivity: 1.0, ior: 1.52,
-                emissive: 0x071626, emissiveIntensity: 1.4,
-                envMapIntensity: 2.8,
+                color: 0xaedcf2, metalness: 0.0, roughness: 0.08,
+                clearcoat: 0.75, clearcoatRoughness: 0.08,
+                reflectivity: 0.35, ior: 1.52,
+                emissive: 0x061018, emissiveIntensity: 0.02,
+                envMapIntensity: 0.65,
+                transparent: true, opacity: 0.10, depthWrite: false,
                 side: THREE.DoubleSide,
             })),
             dot: new THREE.MeshBasicMaterial({ color: 0xff2418 }),
@@ -444,7 +445,11 @@
         gun.userData.lensMeshF = lensF;
         gun.userData.lensMeshB = lensB;
 
-        part(new THREE.CircleGeometry(0.0018, 12), MAT.dot, 0.0142, 0.180, 0, 0,  R, 0);
+        const scopeDot = part(
+            new THREE.CircleGeometry(0.0018, 12), MAT.dot,
+            0.0142, 0.180, 0, 0, R, 0
+        );
+        scopeDot.userData.isScopeDot = true;
 
         // -------- 12. 备用机械瞄具 --------
         part(boxX(0.020, 0.030, 0.026, 0.003), MAT.receiver, 0.150, 0.144, 0);
@@ -488,15 +493,12 @@
         const BASE_X = 0.32, BASE_Y = -0.26, BASE_Z = -0.44;
         const BASE_RZ = 0.02;
 
-        const ADS_X = 0, ADS_Y = -0.180, ADS_Z = -0.30;
-
         const baseRot = new THREE.Euler(0, Math.PI / 2, BASE_RZ);
-        const adsRot  = new THREE.Euler(0, Math.PI / 2, 0);
 
         g.userData.basePos = new THREE.Vector3(BASE_X, BASE_Y, BASE_Z);
         g.userData.baseRot = baseRot.clone();
-        g.userData.adsPos  = new THREE.Vector3(ADS_X, ADS_Y, ADS_Z);
-        g.userData.adsRot  = adsRot.clone();
+        g.userData.adsPos  = g.userData.basePos.clone();
+        g.userData.adsRot  = g.userData.baseRot.clone();
 
         g.position.copy(g.userData.basePos);
         g.rotation.copy(g.userData.baseRot);

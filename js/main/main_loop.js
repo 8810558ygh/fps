@@ -2,7 +2,6 @@
 // 从 main.js 拆出，不改变任何对外接口
 // 依赖：
 //   · main.js       的 renderer / isTouchDevice / getShadowUpdateInterval / _shadowFrameCounter / LAMP_CULL_DIST_SQ
-//   · main_pip.js   的 updateScopePip
 
 // ============================================================
 // 小地图可见性
@@ -199,8 +198,6 @@ function render() {
         _shadowFrameCounter = 0;
         renderer.shadowMap.needsUpdate = true;
     }
-
-    if (!securityActive) updateScopePip();
 
     const securityCamera = typeof window.SECURITY_GetRenderCamera === 'function'
         ? window.SECURITY_GetRenderCamera()

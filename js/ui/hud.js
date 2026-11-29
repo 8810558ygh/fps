@@ -350,7 +350,7 @@ function updateHUD(now) {
         && p1.aiming
         && p1.weapon && (p1.weapon.key === 'rifle' || p1.weapon.key === 'odin')
         && !p1.isMelee && !p1.isSmoke && !p1.isFlash && !p1.isMedkit
-        && now >= p1.deadUntil;
+        && (now >= p1.deadUntil || lanSpectating);
 
     const crossOpacity = isRedDotADS ? '0' : '1';
     if (_hudState.crossOpacity !== crossOpacity) {

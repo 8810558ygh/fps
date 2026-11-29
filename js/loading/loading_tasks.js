@@ -124,7 +124,6 @@
             tasks.push({ name: '预热闪光指示器', weight: 2, fn: () => W.warmupFlashIndicator() });
         }
 
-        tasks.push({ name: '预热瞄准镜 PiP', weight: 3, fn: () => W.warmupScopePip() });
         tasks.push({ name: '预热物理引擎', weight: 4, fn: () => W.warmupPhysicsDeep() });
 
         // ---- 生存模式：僵尸 / 传送门 ----

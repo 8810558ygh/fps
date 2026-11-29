@@ -2586,11 +2586,23 @@ async function main() {
       };
       const deathTransitionRevealed = !DEATH_TRANSITION_isActive();
       selectedState.aiming = true;
-      LAN_updateSpectatorCamera(0.016, performance.now());
-      updateScopePip();
-      const scopedLens = p1.vm.children[0]?.userData?.lensMeshF;
-      const pipActive = _pipActive === true;
-      const pipUsesScopeTexture = scopedLens && scopedLens.material === _scopeMat;
+      for (let i = 0; i < 40; i++) {
+        LAN_updateSpectatorCamera(0.05, performance.now());
+      }
+      const rifleViewModel = p1.vm.children[0];
+      const scopedLens = rifleViewModel?.userData?.lensMeshF;
+      const rifleLensTransparent = !!scopedLens?.material?.transparent
+        && Number(scopedLens.material.opacity) <= 0.2;
+      const noSecondScopeCamera = typeof window._scopeCam === 'undefined'
+        && typeof window.updateScopePip !== 'function';
+      const rifleAdsNoShift = !!rifleViewModel?.userData?.adsPos
+        && !!rifleViewModel?.userData?.basePos
+        && rifleViewModel.userData.adsPos.distanceTo(rifleViewModel.userData.basePos) < 0.0001;
+      const rifleProjectionScale = Number(rifleViewModel?.scale?.x) || 0;
+      const rifleScopeDotsHidden = (rifleViewModel?.userData?.scopeDots || [])
+        .every(dot => dot.visible === false);
+      updateHUD(performance.now());
+      const rifleReticleVisible = document.getElementById('adsReticle').style.display === 'block';
 
       selectedState.weapon = 'sniper';
       selectedState.aiming = true;
@@ -2629,7 +2641,6 @@ async function main() {
       p1.cam.quaternion.copy(savedQuaternion);
       p1.cam.fov = savedFov;
       p1.cam.updateProjectionMatrix();
-      updateScopePip();
       updateHUD(performance.now());
       return {
         first,
@@ -2655,8 +2666,12 @@ async function main() {
           && Math.abs(minimapMarker?.z - selected.pos.z) < 0.001
           && Math.abs(minimapMarker?.yaw - selected.yaw) < 0.001,
         observedBodyHidden,
-        pipActive,
-        pipUsesScopeTexture,
+        rifleLensTransparent,
+        noSecondScopeCamera,
+        rifleAdsNoShift,
+        rifleProjectionScale,
+        rifleScopeDotsHidden,
+        rifleReticleVisible,
         sniperFov,
         scopeHudVisible,
         sniperVmHidden,
@@ -2688,8 +2703,12 @@ async function main() {
       || !spectatorTest.vmHasGun
       || !spectatorTest.minimapMarkerMatches
       || !spectatorTest.observedBodyHidden
-      || !spectatorTest.pipActive
-      || !spectatorTest.pipUsesScopeTexture
+      || !spectatorTest.rifleLensTransparent
+      || !spectatorTest.noSecondScopeCamera
+      || !spectatorTest.rifleAdsNoShift
+      || spectatorTest.rifleProjectionScale >= 0.8
+      || !spectatorTest.rifleScopeDotsHidden
+      || !spectatorTest.rifleReticleVisible
       || !spectatorTest.scopeHudVisible
       || !spectatorTest.sniperVmHidden
       || !spectatorTest.pitchSmoothed

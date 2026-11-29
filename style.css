@@ -123,6 +123,23 @@ canvas {
 /* ============================================================
    ★ 准星（CSS 变量驱动 · 支持自定义）
    ============================================================ */
+#adsReticle {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    z-index: 13;
+    width: 4px;
+    height: 4px;
+    display: none;
+    border-radius: 50%;
+    background: #ff3220;
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.72),
+        0 0 7px rgba(255, 50, 32, 0.95);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
 .cross {
     position: absolute;
     left: 50%;

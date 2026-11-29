@@ -79,6 +79,10 @@ function _cloneHdTemplate(tpl, skinId) {
     dst.attackPoint   = nameIdx.get('attackPoint')    || null;
     dst.gripAnchor    = nameIdx.get('gripAnchor')     || null;
     dst.magazineGroup = nameIdx.get('magazineGroup')  || null;
+    dst.scopeDots = [];
+    clone.traverse(object => {
+        if (object.userData?.isScopeDot) dst.scopeDots.push(object);
+    });
     dst.weaponSkinId = src.weaponSkinId || skinId || 'default';
 
     return clone;
