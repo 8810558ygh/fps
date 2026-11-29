@@ -505,6 +505,10 @@
         for (const match of matches.slice(0, 8)) {
             const row = document.createElement('div');
             row.className = `profile-match-row ${match.result || 'draw'}`;
+            row.dataset.matchId = match.matchId || '';
+            row.tabIndex = 0;
+            row.setAttribute('role', 'button');
+            row.setAttribute('aria-label', '查看这一局的比赛总结');
 
             const result = document.createElement('span');
             result.className = 'profile-match-result';
@@ -527,6 +531,17 @@
             score.append(kd, label);
 
             row.append(result, detail, score);
+            const openSummary = () => {
+                if (typeof window.LAN_ShowHistorySummary === 'function') {
+                    window.LAN_ShowHistorySummary(match);
+                }
+            };
+            row.addEventListener('click', openSummary);
+            row.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                openSummary();
+            });
             list.appendChild(row);
         }
     }

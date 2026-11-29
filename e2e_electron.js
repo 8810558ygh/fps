@@ -3698,6 +3698,11 @@ async function main() {
     const stored = JSON.parse(fs.readFileSync(matchesFile, 'utf8'));
     return stored.matches.find(match => match.matchId === matchId);
   }, 5000, 'match history persistence');
+  if (!Array.isArray(storedMatch.players)
+      || storedMatch.players.length < 2
+      || !['blue', 'red'].includes(storedMatch.winnerTeam)) {
+    throw new Error(`Match history summary data is incomplete: ${JSON.stringify(storedMatch)}`);
+  }
   await host.evaluate('SETTINGS_Open(); true');
   await waitForPageExpression(
     host,
@@ -3711,6 +3716,36 @@ async function main() {
     dataPath: document.getElementById('profileDataPath').textContent,
     recentRows: document.querySelectorAll('#profileMatchList .profile-match-row').length
   })`);
+  const historySummaryTest = await host.evaluate(`(() => {
+    const row = document.querySelector('#profileMatchList .profile-match-row');
+    if (!row) return { opened: false };
+    row.click();
+    const overlay = document.getElementById('lanEndOverlay');
+    const button = document.getElementById('lanReturnRoomBtn');
+    const result = {
+      opened: overlay.style.display === 'flex',
+      zIndex: overlay.style.zIndex,
+      title: document.getElementById('lanEndTitle').textContent,
+      score: document.getElementById('lanEndScore').textContent,
+      rows: document.querySelectorAll('#lanSummaryList .lan-summary-row').length,
+      buttonText: button.textContent,
+      settingsStillOpen: document.getElementById('settingsOverlay').style.display !== 'none',
+    };
+    button.click();
+    result.closed = overlay.style.display === 'none';
+    result.buttonRestored = button.textContent === '返回房间';
+    return result;
+  })()`);
+  if (!historySummaryTest.opened
+      || Number(historySummaryTest.zIndex) <= 70
+      || historySummaryTest.rows < 2
+      || historySummaryTest.score !== '10 : 4'
+      || historySummaryTest.buttonText !== '返回战绩'
+      || !historySummaryTest.settingsStillOpen
+      || !historySummaryTest.closed
+      || !historySummaryTest.buttonRestored) {
+    throw new Error(`Historical match summary failed: ${JSON.stringify(historySummaryTest)}`);
+  }
   await host.evaluate('SETTINGS.sensitivity.mouse = 37; SETTINGS_Save(); true');
   const settingsFile = path.join(dataDirectories.get('host'), 'settings.json');
   const storedSettings = await waitFor(() => {
@@ -5302,6 +5337,7 @@ async function main() {
     profileId: savedProfile.playerId,
     dataFolder: dataDirectories.get('host'),
     profileUi,
+    historySummaryTest,
     settingsPersistence,
     aiScoreboardUi,
     aiUsesHdWeapon,

@@ -76,7 +76,7 @@ document.write(`
                             <div class="profile-section-head">
                                 <div>
                                     <div class="section-title">最近比赛</div>
-                                    <p class="profile-section-hint">每场比赛结束后自动保存到本机</p>
+                                    <p class="profile-section-hint">点击任意一局查看该局最后的总结页面</p>
                                 </div>
                             </div>
                             <div id="profileMatchList" class="profile-match-list">

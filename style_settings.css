@@ -452,6 +452,16 @@
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 9px;
     background: rgba(0, 0, 0, 0.12);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.profile-match-row:hover,
+.profile-match-row:focus-visible {
+    border-color: rgba(109, 179, 255, 0.42);
+    background: rgba(109, 179, 255, 0.08);
+    outline: none;
+    transform: translateX(2px);
 }
 
 .profile-match-result {

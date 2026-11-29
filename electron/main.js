@@ -282,6 +282,18 @@ function appendMatchHistory(record) {
     result,
     blueScore: numeric(record.blueScore, 999),
     redScore: numeric(record.redScore, 999),
+    winnerTeam: ['blue', 'red'].includes(record.winnerTeam)
+      ? record.winnerTeam
+      : null,
+    players: Array.isArray(record.players)
+      ? record.players.slice(0, 20).map(player => ({
+          id: normalizePlayerId(player?.id),
+          name: normalizePlayerId(player?.name) || '玩家',
+          team: player?.team === 'red' ? 'red' : 'blue',
+          kills: numeric(player?.kills, 99999),
+          deaths: numeric(player?.deaths, 99999),
+        }))
+      : [],
     rounds: numeric(record.rounds, 999),
     kills: numeric(record.kills, 99999),
     deaths: numeric(record.deaths, 99999),

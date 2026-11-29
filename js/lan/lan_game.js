@@ -689,6 +689,22 @@ function _lanBindUI() {
         location.reload();
     });
     on('lanReturnRoomBtn', () => {
+        if (_historySummaryOpen) {
+            _historySummaryOpen = false;
+            const overlay = _lanEl('lanEndOverlay');
+            const button = _lanEl('lanReturnRoomBtn');
+            if (overlay) {
+                overlay.style.display = 'none';
+                overlay.style.zIndex = '';
+            }
+            if (button) {
+                button.textContent = '返回房间';
+                button.dataset.historyView = '';
+            }
+            const kicker = overlay?.querySelector('.lan-summary-kicker');
+            if (kicker) kicker.textContent = '对局总结';
+            return;
+        }
         clearTimeout(LAN.matchEndSummaryTimer);
         LAN.matchEndSummaryTimer = 0;
         if (_lanEl('lanOutcomeOverlay')) {
@@ -1251,6 +1267,7 @@ function _lanSaveMatchResult(msg) {
         || LAN.playerStates.get(LAN.selfId);
     if (!self) return;
 
+    const summaryPlayers = _lanMatchSummaryPlayers(msg);
     const result = !msg.winnerTeam ? 'draw'
         : (msg.winnerTeam === self.team ? 'win' : 'loss');
     const record = {
@@ -1262,6 +1279,9 @@ function _lanSaveMatchResult(msg) {
         result,
         blueScore: msg.blueScore,
         redScore: msg.redScore,
+        winnerTeam: msg.winnerTeam === 'red' ? 'red'
+            : (msg.winnerTeam === 'blue' ? 'blue' : null),
+        players: summaryPlayers,
         rounds: msg.rounds,
         kills: self.kills || 0,
         deaths: self.deaths || 0,
@@ -1292,13 +1312,13 @@ function _lanMatchSummaryPlayers(msg) {
         .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
 }
 
-function _lanRenderMatchSummary(msg) {
+function _lanRenderMatchSummary(msg, viewerId = LAN.selfId) {
     const list = _lanEl('lanSummaryList');
     if (!list) return;
     const players = _lanMatchSummaryPlayers(msg);
     list.innerHTML = players.map((player, index) => {
         const teamLabel = player.team === 'red' ? '红队' : '蓝队';
-        const selfClass = player.id === LAN.selfId ? ' self' : '';
+        const selfClass = player.id === viewerId ? ' self' : '';
         return `
             <div class="lan-summary-row ${player.team}${selfClass}" data-player-id="${_lanNameHtml(player.id)}">
                 <span class="lan-summary-rank">#${index + 1}</span>
@@ -1310,6 +1330,71 @@ function _lanRenderMatchSummary(msg) {
         `;
     }).join('');
 }
+
+let _historySummaryOpen = false;
+
+function LAN_ShowHistorySummary(match) {
+    const overlay = _lanEl('lanEndOverlay');
+    const list = _lanEl('lanSummaryList');
+    const title = _lanEl('lanEndTitle');
+    const score = _lanEl('lanEndScore');
+    const button = _lanEl('lanReturnRoomBtn');
+    if (!overlay || !list || !title || !score || !button || !match) return false;
+
+    const savedPlayers = Array.isArray(match.players) ? match.players : [];
+    const players = savedPlayers.length
+        ? savedPlayers
+        : [{
+            id: match.playerId || 'history-self',
+            name: match.playerId || '玩家',
+            team: match.team === 'red' ? 'red' : 'blue',
+            kills: match.kills,
+            deaths: match.deaths,
+        }];
+    const winnerTeam = match.winnerTeam === 'red' || match.winnerTeam === 'blue'
+        ? match.winnerTeam
+        : (Number(match.blueScore) > Number(match.redScore) ? 'blue'
+            : (Number(match.redScore) > Number(match.blueScore) ? 'red'
+                : (match.result === 'win' ? match.team
+                    : (match.result === 'loss'
+                        ? (match.team === 'red' ? 'blue' : 'red')
+                        : null))));
+    const draw = !winnerTeam;
+
+    _lanRenderMatchSummary({ players }, match.playerId);
+    title.textContent = draw ? '平局'
+        : `${winnerTeam === 'red' ? '红队' : '蓝队'}获胜`;
+    score.textContent = `${Number(match.blueScore) || 0} : ${Number(match.redScore) || 0}`;
+    overlay.classList.remove('winner-blue', 'winner-red', 'draw');
+    overlay.classList.add(draw ? 'draw' : `winner-${winnerTeam}`);
+    const kicker = overlay.querySelector('.lan-summary-kicker');
+    if (kicker) {
+        const mapNames = {
+            battlefield: '战场',
+            desert: '沙漠',
+            indoor_complex: '设备间',
+        };
+        const date = new Date(match.playedAt);
+        const dateText = Number.isNaN(date.getTime())
+            ? ''
+            : date.toLocaleString('zh-CN', {
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+            });
+        kicker.textContent = `${mapNames[match.mapId] || match.mapId || '对局'}${dateText ? ` · ${dateText}` : ''} · 对局总结`;
+    }
+    button.textContent = '返回战绩';
+    button.dataset.historyView = '1';
+    button.disabled = false;
+    overlay.style.zIndex = '72';
+    overlay.style.display = 'flex';
+    _historySummaryOpen = true;
+    return true;
+}
+window.LAN_ShowHistorySummary = LAN_ShowHistorySummary;
 
 function _lanShowMatchOutcome(msg) {
     const overlay = _lanEl('lanOutcomeOverlay');
