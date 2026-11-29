@@ -8,9 +8,8 @@
     "start": "node server/index.js",
     "lan": "node server/index.js",
     "electron": "electron .",
-    "dist": "electron-builder --win portable",
+    "dist": "electron-builder --win nsis",
     "dist:installer": "electron-builder --win nsis",
-    "dist:all": "electron-builder --win portable nsis",
     "test:e2e": "node e2e_electron.js"
   },
   "dependencies": {
@@ -44,12 +43,8 @@
     },
     "win": {
       "target": [
-        "portable",
         "nsis"
       ]
-    },
-    "portable": {
-      "artifactName": "双雄对决-${version}-便携版.${ext}"
     },
     "nsis": {
       "include": "build/installer.nsh",
