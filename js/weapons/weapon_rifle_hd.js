@@ -493,12 +493,15 @@
         const BASE_X = 0.32, BASE_Y = -0.26, BASE_Z = -0.44;
         const BASE_RZ = 0.02;
 
+        const ADS_X = 0, ADS_Y = -0.180, ADS_Z = -0.30;
+
         const baseRot = new THREE.Euler(0, Math.PI / 2, BASE_RZ);
+        const adsRot  = new THREE.Euler(0, Math.PI / 2, 0);
 
         g.userData.basePos = new THREE.Vector3(BASE_X, BASE_Y, BASE_Z);
         g.userData.baseRot = baseRot.clone();
-        g.userData.adsPos  = g.userData.basePos.clone();
-        g.userData.adsRot  = g.userData.baseRot.clone();
+        g.userData.adsPos  = new THREE.Vector3(ADS_X, ADS_Y, ADS_Z);
+        g.userData.adsRot  = adsRot.clone();
 
         g.position.copy(g.userData.basePos);
         g.rotation.copy(g.userData.baseRot);
