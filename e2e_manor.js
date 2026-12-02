@@ -1,0 +1,185 @@
+'use strict';
+
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const WebSocket = require('ws');
+
+const electron = require('electron');
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'heroes-duel-manor-e2e-'));
+const port = 9353;
+let child = null;
+let socket = null;
+let nextId = 1;
+const pending = new Map();
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function waitFor(check, timeoutMs, label) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch {}
+    await sleep(100);
+  }
+  throw new Error(`${label} timed out`);
+}
+
+function call(method, params = {}) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression) {
+  const result = await call('Runtime.evaluate', {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description
+      || result.exceptionDetails.text
+      || 'Evaluation failed');
+  }
+  return result.result.value;
+}
+
+async function main() {
+  child = spawn(electron, [
+    __dirname,
+    `--user-data-dir=${path.join(tempRoot, 'profile')}`,
+    `--remote-debugging-port=${port}`,
+  ], {
+    cwd: __dirname,
+    env: {
+      ...process.env,
+      HEROES_DUEL_DATA_DIR: path.join(tempRoot, 'data'),
+      HEROES_DUEL_E2E: '1',
+    },
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+
+  const target = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+    const targets = await response.json();
+    return targets.find(item => item.type === 'page');
+  }, 30000, 'game page');
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.once('open', resolve);
+    socket.once('error', reject);
+  });
+  socket.on('message', raw => {
+    const message = JSON.parse(raw.toString());
+    const item = pending.get(message.id);
+    if (!item) return;
+    pending.delete(message.id);
+    if (message.error) item.reject(new Error(message.error.message));
+    else item.resolve(message.result);
+  });
+  await call('Runtime.enable');
+
+  await waitFor(
+    () => evaluate('Boolean(window.loadMap && window.PROFILE?.ready)'),
+    20000,
+    'game scripts'
+  );
+  await evaluate("loadMap('medieval_manor'); enterGame('ai'); true");
+  await waitFor(() => evaluate('running && gameMode === "ai"'), 30000, 'AI match');
+
+  const result = await evaluate(`(() => {
+    const saved = {
+      position: p1.pos.clone(),
+      yaw: p1.yaw,
+      pitch: p1.pitch,
+      vy: p1.vy,
+      onGround: p1.onGround,
+    };
+    function walk(x, y, z, dz) {
+      p1.pos.set(x, y, z);
+      p1.prevY = y;
+      p1.vy = 0;
+      p1.onGround = true;
+      if (p1.input) {
+        p1.input.forward = 0;
+        p1.input.right = 0;
+        p1.input.jump = false;
+      }
+      for (let i = 0; i < 110; i++) {
+        p1.pos.z += dz;
+        p1.prevY = p1.pos.y;
+        collideWorld(p1);
+      }
+      return {
+        x: Number(p1.pos.x.toFixed(3)),
+        y: Number(p1.pos.y.toFixed(3)),
+        z: Number(p1.pos.z.toFixed(3)),
+      };
+    }
+    const routes = {
+      west12: walk(-14, 0, 12.7, -0.08),
+      east12: walk(14, 0, 12.7, -0.08),
+      west23: walk(-22, 4.2, -5, -0.08),
+      east23: walk(22, 4.2, 5, 0.08),
+    };
+    p1.pos.copy(saved.position);
+    p1.yaw = saved.yaw;
+    p1.pitch = saved.pitch;
+    p1.vy = saved.vy;
+    p1.onGround = saved.onGround;
+    return {
+      mapId: getCurrentMapId(),
+      listed: getAvailableMaps().some(map => map.id === 'medieval_manor'),
+      colliders: colliders.length,
+      routes,
+      thirdFloorCeiling: Math.max(...colliders
+        .filter(c => (c.bottom || 0) >= 13)
+        .map(c => c.bottom || 0)),
+    };
+  })()`);
+
+  const expected = [
+    ['west12', -14, 4.2],
+    ['east12', 14, 4.2],
+    ['west23', -22, 8.4],
+    ['east23', 22, 8.4],
+  ];
+  for (const [route, x, y] of expected) {
+    const actual = result.routes[route];
+    if (Math.abs(actual.x - x) > 0.05 || actual.y < y - 0.15) {
+      throw new Error(`Stair route failed: ${route} ${JSON.stringify(actual)}`);
+    }
+  }
+  if (!result.listed || result.mapId !== 'medieval_manor') {
+    throw new Error('Manor is not available in the map selector');
+  }
+  if (result.thirdFloorCeiling < 13.2) {
+    throw new Error(`Third floor height is too low: ${result.thirdFloorCeiling}`);
+  }
+  console.log(JSON.stringify(result, null, 2));
+}
+
+async function cleanup() {
+  try { socket?.close(); } catch {}
+  try { child?.kill(); } catch {}
+  await sleep(250);
+  const base = path.resolve(os.tmpdir()) + path.sep;
+  const resolved = path.resolve(tempRoot);
+  if (resolved.startsWith(base)) {
+    try { fs.rmSync(resolved, { recursive: true, force: true }); } catch {}
+  }
+}
+
+main().catch(error => {
+  console.error(error.stack || error.message || error);
+  process.exitCode = 1;
+}).finally(cleanup);

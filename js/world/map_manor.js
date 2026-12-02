@@ -9,6 +9,8 @@
     const FLOOR_H = 4.2;
     const SLAB_H = 0.32;
     const WALL_H = 3.9;
+    const THIRD_FLOOR_H = 5.0;
+    const ROOF_BASE_Y = FLOOR_H * 2 + THIRD_FLOOR_H;
     const WALL_T = 0.5;
     const DOOR_H = 3.0;
 
@@ -169,20 +171,20 @@
         return mesh;
     }
 
-    function wallZ(z, baseY, x0, x1, gaps, material, floor) {
+    function wallZ(z, baseY, x0, x1, gaps, material, floor, wallHeight = WALL_H) {
         const ordered = (gaps || []).slice().sort((a, b) => a[0] - b[0]);
         let cursor = x0;
         for (const [gapStart, gapEnd, openTop] of ordered) {
             if (gapStart > cursor) {
                 const width = gapStart - cursor;
-                addBox((cursor + gapStart) / 2, baseY, z, width, WALL_H, WALL_T, material, {
+                addBox((cursor + gapStart) / 2, baseY, z, width, wallHeight, WALL_T, material, {
                     minimapKind: 'wall',
                     minimapFloor: floor,
                 });
             }
             if (gapEnd > gapStart && openTop !== true) {
                 addBox((gapStart + gapEnd) / 2, baseY + DOOR_H, z,
-                    gapEnd - gapStart, WALL_H - DOOR_H, WALL_T, material, {
+                    gapEnd - gapStart, wallHeight - DOOR_H, WALL_T, material, {
                         minimapKind: 'wall',
                         minimapFloor: floor,
                         platform: false,
@@ -191,27 +193,27 @@
             cursor = Math.max(cursor, gapEnd);
         }
         if (cursor < x1) {
-            addBox((cursor + x1) / 2, baseY, z, x1 - cursor, WALL_H, WALL_T, material, {
+            addBox((cursor + x1) / 2, baseY, z, x1 - cursor, wallHeight, WALL_T, material, {
                 minimapKind: 'wall',
                 minimapFloor: floor,
             });
         }
     }
 
-    function wallX(x, baseY, z0, z1, gaps, material, floor) {
+    function wallX(x, baseY, z0, z1, gaps, material, floor, wallHeight = WALL_H) {
         const ordered = (gaps || []).slice().sort((a, b) => a[0] - b[0]);
         let cursor = z0;
-        for (const [gapStart, gapEnd] of ordered) {
+        for (const [gapStart, gapEnd, openTop] of ordered) {
             if (gapStart > cursor) {
                 const depth = gapStart - cursor;
-                addBox(x, baseY, (cursor + gapStart) / 2, WALL_T, WALL_H, depth, material, {
+                addBox(x, baseY, (cursor + gapStart) / 2, WALL_T, wallHeight, depth, material, {
                     minimapKind: 'wall',
                     minimapFloor: floor,
                 });
             }
-            if (gapEnd > gapStart) {
+            if (gapEnd > gapStart && openTop !== true) {
                 addBox(x, baseY + DOOR_H, (gapStart + gapEnd) / 2,
-                    WALL_T, WALL_H - DOOR_H, gapEnd - gapStart, material, {
+                    WALL_T, wallHeight - DOOR_H, gapEnd - gapStart, material, {
                         minimapKind: 'wall',
                         minimapFloor: floor,
                         platform: false,
@@ -220,7 +222,7 @@
             cursor = Math.max(cursor, gapEnd);
         }
         if (cursor < z1) {
-            addBox(x, baseY, (cursor + z1) / 2, WALL_T, WALL_H, z1 - cursor, material, {
+            addBox(x, baseY, (cursor + z1) / 2, WALL_T, wallHeight, z1 - cursor, material, {
                 minimapKind: 'wall',
                 minimapFloor: floor,
             });
@@ -323,10 +325,11 @@
             // 二、三层外墙。
             for (const floor of [1, 2]) {
                 const base = floor * FLOOR_H;
-                wallZ(HOUSE_Z, base, -HOUSE_X, HOUSE_X, [], plasterMat, floor);
-                wallZ(-HOUSE_Z, base, -HOUSE_X, HOUSE_X, [], plasterMat, floor);
-                wallX(-HOUSE_X, base, -HOUSE_Z, HOUSE_Z, [], plasterMat, floor);
-                wallX(HOUSE_X, base, -HOUSE_Z, HOUSE_Z, [], plasterMat, floor);
+                const height = floor === 2 ? THIRD_FLOOR_H : WALL_H;
+                wallZ(HOUSE_Z, base, -HOUSE_X, HOUSE_X, [], plasterMat, floor, height);
+                wallZ(-HOUSE_Z, base, -HOUSE_X, HOUSE_X, [], plasterMat, floor, height);
+                wallX(-HOUSE_X, base, -HOUSE_Z, HOUSE_Z, [], plasterMat, floor, height);
+                wallX(HOUSE_X, base, -HOUSE_Z, HOUSE_Z, [], plasterMat, floor, height);
             }
 
             // 二、三层楼板，中央挑空；楼梯上方留出洞口。
@@ -358,26 +361,26 @@
             }
 
             // 一层大厅与侧房隔墙。
-            wallX(-14, 0, -HOUSE_Z, HOUSE_Z, [[-15, -11], [5, 13]], plasterMat, 0);
-            wallX(14, 0, -HOUSE_Z, HOUSE_Z, [[-13, -9], [5, 13]], plasterMat, 0);
+            wallX(-14, 0, -HOUSE_Z, HOUSE_Z, [[-15, -11], [5, 13, true]], plasterMat, 0);
+            wallX(14, 0, -HOUSE_Z, HOUSE_Z, [[-13, -9], [5, 13, true]], plasterMat, 0);
             wallZ(8, 0, -HOUSE_X, -14, [[-23, -19], [-16, -14, true]], plasterMat, 0);
             wallZ(8, 0, 14, HOUSE_X, [[14, 16, true], [19, 23]], plasterMat, 0);
             wallZ(-8, 0, -HOUSE_X, -14, [[-23, -19]], plasterMat, 0);
             wallZ(-8, 0, 14, HOUSE_X, [[19, 23]], plasterMat, 0);
 
             // 二层回廊与房间。
-            wallX(-14, FLOOR_H, -HOUSE_Z, HOUSE_Z, [[-15, -11], [5, 13]], plasterMat, 1);
-            wallX(14, FLOOR_H, -HOUSE_Z, HOUSE_Z, [[-14, -10], [5, 13]], plasterMat, 1);
+            wallX(-14, FLOOR_H, -HOUSE_Z, HOUSE_Z, [[-15, -11], [5, 13, true]], plasterMat, 1);
+            wallX(14, FLOOR_H, -HOUSE_Z, HOUSE_Z, [[-14, -10], [5, 13, true]], plasterMat, 1);
             wallZ(-10, FLOOR_H, -HOUSE_X, -14, [[-23, -19, true]], plasterMat, 1);
             wallZ(-10, FLOOR_H, 14, HOUSE_X, [[19, 23]], plasterMat, 1);
             wallZ(10, FLOOR_H, -HOUSE_X, -14, [[-23, -19], [-16, -14, true]], plasterMat, 1);
             wallZ(10, FLOOR_H, 14, HOUSE_X, [[14, 16, true], [19, 23, true]], plasterMat, 1);
 
             // 三层阁楼隔墙。
-            wallX(-13, FLOOR_H * 2, -HOUSE_Z, HOUSE_Z, [[-14, -10], [8, 12]], plasterMat, 2);
-            wallX(13, FLOOR_H * 2, -HOUSE_Z, HOUSE_Z, [[-12, -8], [11, 15]], plasterMat, 2);
-            wallZ(-8, FLOOR_H * 2, -HOUSE_X, -13, [[-23, -19]], plasterMat, 2);
-            wallZ(8, FLOOR_H * 2, 13, HOUSE_X, [[19, 23]], plasterMat, 2);
+            wallX(-13, FLOOR_H * 2, -HOUSE_Z, HOUSE_Z, [[-14, -10], [8, 12]], plasterMat, 2, THIRD_FLOOR_H);
+            wallX(13, FLOOR_H * 2, -HOUSE_Z, HOUSE_Z, [[-12, -8], [11, 15]], plasterMat, 2, THIRD_FLOOR_H);
+            wallZ(-8, FLOOR_H * 2, -HOUSE_X, -13, [[-23, -19]], plasterMat, 2, THIRD_FLOOR_H);
+            wallZ(8, FLOOR_H * 2, 13, HOUSE_X, [[19, 23]], plasterMat, 2, THIRD_FLOOR_H);
 
             // 四条长楼梯：西侧大楼梯、东侧服务楼梯、西北阁楼楼梯、东南钟楼楼梯。
             addStairRun(-14, 12.7, 0, -1, 2.6, 0, FLOOR_H, 14, 0.55, 0);
@@ -422,22 +425,22 @@
             });
 
             // 屋顶与中央采光井。
-            addBox(0, FLOOR_H * 3 - 0.25, -12.5, HOUSE_X * 2 + 3, 0.3, 15, roofMat, {
+            addBox(0, ROOF_BASE_Y - 0.08, -12.5, HOUSE_X * 2 + 3, 0.3, 15, roofMat, {
                 minimapHidden: true,
                 minimapFloor: 2,
                 platform: false,
             });
-            addBox(0, FLOOR_H * 3 - 0.25, 12.5, HOUSE_X * 2 + 3, 0.3, 15, roofMat, {
+            addBox(0, ROOF_BASE_Y - 0.08, 12.5, HOUSE_X * 2 + 3, 0.3, 15, roofMat, {
                 minimapHidden: true,
                 minimapFloor: 2,
                 platform: false,
             });
-            addBox(-16.5, FLOOR_H * 3 - 0.25, 0, 19, 0.3, 10, roofMat, {
+            addBox(-16.5, ROOF_BASE_Y - 0.08, 0, 19, 0.3, 10, roofMat, {
                 minimapHidden: true,
                 minimapFloor: 2,
                 platform: false,
             });
-            addBox(16.5, FLOOR_H * 3 - 0.25, 0, 19, 0.3, 10, roofMat, {
+            addBox(16.5, ROOF_BASE_Y - 0.08, 0, 19, 0.3, 10, roofMat, {
                 minimapHidden: true,
                 minimapFloor: 2,
                 platform: false,
