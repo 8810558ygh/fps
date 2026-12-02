@@ -346,6 +346,11 @@ window.addEventListener('blur', () => {
 });
 
 document.addEventListener('mousedown', e => {
+    if (window.__CAPTURE_CLICK_ACTIVE__) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
     if (_isAnyPanelOpen()) return;
     if (typeof window.SECURITY_HandleMouseDown === 'function'
@@ -415,6 +420,11 @@ document.addEventListener('mousedown', e => {
 });
 
 document.addEventListener('mouseup', e => {
+    if (window.__CAPTURE_CLICK_ACTIVE__) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
     if (typeof window.SECURITY_HandleMouseUp === 'function'
         && window.SECURITY_HandleMouseUp(e)) {

@@ -33,20 +33,32 @@ function _initTracerPool() {
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-        const mat = new THREE.LineBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 1 });
+        const mat = new THREE.LineBasicMaterial({
+            color: 0xffe28a,
+            transparent: true,
+            opacity: 1,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
         const line = new THREE.Line(geo, mat);
         line.frustumCulled = false;
         line.visible = false;
         line.renderOrder = 3;
         scene.add(line);
-        _tracerPool.push({ line, geo, mat, until: 0 });
+        _tracerPool.push({ line, geo, mat, until: 0, lifetime: TRACER_LIFETIME_MS });
     }
 }
 _initTracerPool();
 
-function spawnTracer(from, to) {
+function spawnTracer(from, to, options = {}) {
     const t = _tracerPool[_tracerPoolIdx];
     _tracerPoolIdx = (_tracerPoolIdx + 1) % TRACER_POOL_SIZE;
+    const duration = Math.max(
+        40,
+        Number(typeof options === 'number' ? options : options.durationMs)
+            || TRACER_LIFETIME_MS
+    );
+    const color = Number(options && typeof options === 'object' ? options.color : NaN);
 
     const arr = t.geo.attributes.position.array;
     arr[0] = from.x; arr[1] = from.y; arr[2] = from.z;
@@ -54,8 +66,10 @@ function spawnTracer(from, to) {
     t.geo.attributes.position.needsUpdate = true;
 
     t.mat.opacity = 1;
+    if (Number.isFinite(color)) t.mat.color.setHex(color);
+    t.lifetime = duration;
     t.line.visible = true;
-    t.until = performance.now() + TRACER_LIFETIME_MS;
+    t.until = performance.now() + duration;
 }
 window.spawnTracer = spawnTracer;
 
@@ -68,10 +82,13 @@ function updateTracers(now) {
             t.line.visible = false;
             continue;
         }
-        t.mat.opacity = Math.max(0, remain / TRACER_LIFETIME_MS);
+        t.mat.opacity = Math.max(0, remain / t.lifetime);
     }
 }
 window.updateTracers = updateTracers;
+window.EFFECTS_GetVisibleTracerCount = () => (
+    _tracerPool.reduce((count, tracer) => count + (tracer.line.visible ? 1 : 0), 0)
+);
 
 // ============================================================
 // 火花（对象池化：预建 128 个 Mesh，用完隐藏归还）

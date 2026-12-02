@@ -44,6 +44,7 @@ const _aiSightTarget  = new THREE.Vector3();
 const _aiSightDir     = new THREE.Vector3();
 
 const _aiEye     = new THREE.Vector3();
+const _aiMuzzle  = new THREE.Vector3();
 const _aiDir     = new THREE.Vector3();
 const _aiEuler   = new THREE.Euler(0, 0, 0, 'YXZ');
 const _aiRandDir = new THREE.Vector3();
@@ -52,6 +53,15 @@ const _aiUp      = new THREE.Vector3(0, 1, 0);
 const _aiAxis    = new THREE.Vector3();
 const _aiQ1      = new THREE.Quaternion();
 const _aiQ2      = new THREE.Quaternion();
+
+function aiMuzzleWorld(out) {
+    if (p2?.mesh) p2.mesh.updateMatrixWorld(true);
+    const muzzle = p2?.gunHolder?.getObjectByName?.('muzzlePoint');
+    if (muzzle) return muzzle.getWorldPosition(out);
+    return out
+        .set(p2.pos.x, p2.pos.y + p2.eyeH, p2.pos.z)
+        .addScaledVector(_aiDir, 0.82);
+}
 
 function aiResetRound(now) {
     // ★ 靶子模式：不再随机换枪，保持当前武器；只重置内部 AI 状态
@@ -153,6 +163,9 @@ function aiFire(now) {
     if (p2.deadUntil > now) return;
 
     const w = p2.weapon;
+    const hitRange = typeof _weaponHitRange === 'function'
+        ? _weaponHitRange(w)
+        : (w.key === 'sniper' ? 300 : 150);
     if (p2.ammo <= 0) {
         emitWorldSound('empty', p2.pos.x, p2.pos.y + p2.eyeH, p2.pos.z, false);
         p2.nextShot = now + 300;
@@ -179,6 +192,7 @@ function aiFire(now) {
     _aiEye.set(p2.pos.x, eyeY, p2.pos.z);
     _aiEuler.set(p2.pitch, p2.yaw, 0, 'YXZ');
     _aiDir.set(0, 0, -1).applyEuler(_aiEuler);
+    const tracerStart = aiMuzzleWorld(_aiMuzzle);
 
     const pellets = w.pellets || 1;
     const spread = typeof _getEffectiveWeaponSpread === 'function'
@@ -293,7 +307,13 @@ function aiFire(now) {
                 }
             }
         }
-        if (i === 0) spawnTracer(_aiEye.clone(), _aiEnd);
+        if (i === 0) {
+            spawnTracer(tracerStart, _aiEnd, {
+                durationMs: 190,
+                color: 0xffd36a,
+            });
+            spawnSparks(tracerStart, 0xffd27a);
+        }
     }
 }
 

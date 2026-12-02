@@ -163,6 +163,9 @@
     // ============================================================
     async function beginSinglePlayerLoading(mode) {
         if (typeof audio === 'function') audio();
+        if (typeof window.enterFullscreenAndLock === 'function') {
+            window.enterFullscreenAndLock();
+        }
 
         const ll = document.getElementById('lobbyOverlay');
         if (ll) ll.style.display = 'none';

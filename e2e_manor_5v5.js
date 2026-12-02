@@ -118,6 +118,17 @@ async function main() {
     90000,
     '5v5 match start'
   );
+  await waitFor(
+    () => evaluate('document.pointerLockElement === renderer.domElement'),
+    5000,
+    '5v5 automatic pointer lock'
+  );
+  const inputCapture = await evaluate(`(async () => ({
+    locked: document.pointerLockElement === renderer.domElement,
+    fullscreen: await window.electronAPI.isFullscreen(),
+    pointerLockError: window.__GAME_POINTER_LOCK_ERROR || ''
+  }))()`);
+  await evaluate('document.exitPointerLock(); true');
   await waitFor(() => evaluate(
     'LAN.playerStates.size === 10 && LAN_AI.units.size === 9'
   ), 20000, '5v5 AI units');
@@ -213,7 +224,9 @@ async function main() {
       || result.activeAi < 6
       || result.movedAi < 6
       || result.render.calls > 850
-      || fpsSample.fps < 45) {
+      || fpsSample.fps < 45
+      || !inputCapture.locked
+      || !inputCapture.fullscreen) {
     throw new Error(`Manor 5v5 test failed: ${JSON.stringify(result)}`);
   }
   if (!aiVertical.ok || aiVertical.y < 4.15 || Math.abs(aiVertical.x + 8.5) > 0.1) {
@@ -221,6 +234,7 @@ async function main() {
   }
   console.log(JSON.stringify({
     initialAi: Object.keys(initial.positions).length,
+    inputCapture,
     result,
     aiVertical,
     fpsSample,

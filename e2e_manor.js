@@ -89,12 +89,94 @@ async function main() {
   await call('Runtime.enable');
 
   await waitFor(
-    () => evaluate('Boolean(window.loadMap && window.PROFILE?.ready)'),
+    () => evaluate('Boolean(window.loadMap && window.PROFILE?.ready && window.LoadingManager)'),
     20000,
     'game scripts'
   );
-  await evaluate("loadMap('medieval_manor'); enterGame('ai'); true");
+  await evaluate("loadMap('medieval_manor'); buildMapSelect(); true");
+  const aiButton = await evaluate(`(() => {
+    const rect = document.getElementById('lobbyAiBtn').getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  await call('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: aiButton.x,
+    y: aiButton.y,
+    button: 'left',
+    clickCount: 1,
+  });
+  await call('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: aiButton.x,
+    y: aiButton.y,
+    button: 'left',
+    clickCount: 1,
+  });
   await waitFor(() => evaluate('running && gameMode === "ai"'), 30000, 'AI match');
+  try {
+    await waitFor(
+      () => evaluate('document.pointerLockElement === renderer.domElement'),
+      5000,
+      'automatic pointer lock'
+    );
+  } catch (error) {
+    const debug = await evaluate(`(async () => ({
+      running,
+      fullscreen: await window.electronAPI.isFullscreen(),
+      pointerLockError: window.__GAME_POINTER_LOCK_ERROR || '',
+      userActivation: navigator.userActivation
+        ? {
+            active: navigator.userActivation.isActive,
+            hasBeenActive: navigator.userActivation.hasBeenActive,
+          }
+        : null,
+      captureClickActive: window.__CAPTURE_CLICK_ACTIVE__ || false
+    }))()`);
+    throw new Error(`${error.message}: ${JSON.stringify(debug)}`);
+  }
+  const inputCapture = await evaluate(`(async () => ({
+    locked: document.pointerLockElement === renderer.domElement,
+    fullscreen: await window.electronAPI.isFullscreen(),
+    pointerLockError: window.__GAME_POINTER_LOCK_ERROR || ''
+  }))()`);
+  await evaluate('document.exitPointerLock(); true');
+
+  const aiFireVisual = await evaluate(`(() => {
+    const before = EFFECTS_GetVisibleTracerCount();
+    const saved = {
+      p1: p1.pos.clone(),
+      p2: p2.pos.clone(),
+      p2Yaw: p2.yaw,
+      p2Pitch: p2.pitch,
+      state: gameState,
+    };
+    gameState = 'combat';
+    aiEnabled = true;
+    p1.deadUntil = 0;
+    p2.deadUntil = 0;
+    p1.pos.set(0, 0, 33);
+    p2.pos.set(0, 0, 22);
+    p2.yaw = 0;
+    p2.pitch = 0;
+    p2.ammo = Math.max(1, p2.weapon.mag);
+    p2.nextShot = 0;
+    p2.reloadEnd = 0;
+    p2.isMelee = false;
+    p2.mesh.position.copy(p2.pos);
+    p2.mesh.rotation.y = p2.yaw;
+    aiFire(performance.now());
+    const after = EFFECTS_GetVisibleTracerCount();
+    const muzzleIntensity = p2.muzzle?.intensity || 0;
+    p1.pos.copy(saved.p1);
+    p2.pos.copy(saved.p2);
+    p2.yaw = saved.p2Yaw;
+    p2.pitch = saved.p2Pitch;
+    gameState = saved.state;
+    return { before, after, muzzleIntensity };
+  })()`);
+  if (!inputCapture.locked || !inputCapture.fullscreen || aiFireVisual.after <= aiFireVisual.before) {
+    throw new Error(`Input capture or AI tracer failed: ${JSON.stringify({ inputCapture, aiFireVisual })}`);
+  }
 
   const result = await evaluate(`(() => {
     const saved = {
@@ -263,7 +345,13 @@ async function main() {
       || minimapFloors.activeButton !== '2') {
     throw new Error(`Manor minimap floor test failed: ${JSON.stringify(minimapFloors)}`);
   }
-  console.log(JSON.stringify({ ...result, aiNavigation, minimapFloors }, null, 2));
+  console.log(JSON.stringify({
+    ...result,
+    inputCapture,
+    aiFireVisual,
+    aiNavigation,
+    minimapFloors,
+  }, null, 2));
 }
 
 async function cleanup() {

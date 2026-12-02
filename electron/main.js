@@ -503,18 +503,25 @@ function isTrustedMediaOrigin(origin) {
 
 function configureMediaPermissions() {
   const appSession = session.defaultSession;
+  const allowedWindowPermission = permission => (
+    permission === 'pointerLock' || permission === 'fullscreen'
+  );
   appSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => (
-    permission === 'media' && isTrustedMediaOrigin(requestingOrigin)
+    isTrustedMediaOrigin(requestingOrigin)
+    && (permission === 'media' || allowedWindowPermission(permission))
   ));
   appSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
     const mediaTypes = Array.isArray(details?.mediaTypes) ? details.mediaTypes : [];
     const audioOnly = mediaTypes.length === 0
       ? true
       : mediaTypes.includes('audio') && !mediaTypes.includes('video');
+    const trustedOrigin = isTrustedMediaOrigin(details?.requestingUrl || '');
     callback(
-      permission === 'media'
-      && audioOnly
-      && isTrustedMediaOrigin(details?.requestingUrl || '')
+      trustedOrigin
+      && (
+        (permission === 'media' && audioOnly)
+        || allowedWindowPermission(permission)
+      )
     );
   });
 }
@@ -557,6 +564,44 @@ async function createWindow() {
 
 ipcMain.handle('lan:resolve-room', (_event, code) => resolveRoom(code));
 ipcMain.handle('lan:local-info', () => localEndpoint());
+ipcMain.handle('window:set-fullscreen', (event, enabled) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  if (!win) return false;
+  win.setFullScreen(enabled !== false);
+  return win.isFullScreen();
+});
+ipcMain.handle('window:is-fullscreen', event => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  return !!win?.isFullScreen();
+});
+ipcMain.handle('window:capture-game', async event => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  if (!win) return false;
+  win.show();
+  win.focus();
+  win.webContents.focus();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const [width, height] = win.getContentSize();
+  const point = {
+    x: Math.max(4, width - 18),
+    y: Math.max(4, height - 18),
+  };
+  win.webContents.sendInputEvent({
+    type: 'mouseDown',
+    ...point,
+    button: 'left',
+    clickCount: 1,
+  });
+  win.webContents.sendInputEvent({
+    type: 'mouseUp',
+    ...point,
+    button: 'left',
+    clickCount: 1,
+  });
+  await new Promise(resolve => setTimeout(resolve, 120));
+  win.setFullScreen(true);
+  return true;
+});
 ipcMain.handle('profile:get', () => playerProfilePayload(profileWasCreated));
 ipcMain.handle('profile:set-id', (_event, playerId) => updatePlayerId(playerId));
 ipcMain.handle('profile:set-skin', (_event, type, skinId) => updatePlayerSkin(type, skinId));

@@ -11,17 +11,39 @@ async function lockLandscape() {
 
 let _lastLockAttempt = 0;
 let _pointerLockRetryCount = 0;
+let _nativeCaptureTimer = 0;
 
 function requestGamePointerLock() {
     if (typeof window.MINIMAP_IsLarge === 'function'
         && window.MINIMAP_IsLarge()) return;
     if (!renderer || !renderer.domElement) return;
+    if (document.pointerLockElement === renderer.domElement) return Promise.resolve(true);
     try {
         const req = renderer.domElement.requestPointerLock();
-        if (req && typeof req.catch === 'function') req.catch(() => {});
-    } catch (e) {}
+        return Promise.resolve(req)
+            .then(() => true)
+            .catch(error => {
+                window.__GAME_POINTER_LOCK_ERROR = error?.message || String(error || '');
+                return false;
+            });
+    } catch (error) {
+        window.__GAME_POINTER_LOCK_ERROR = error?.message || String(error || '');
+        return Promise.resolve(false);
+    }
 }
 window.requestGamePointerLock = requestGamePointerLock;
+
+function requestElectronNativeCapture() {
+    if (!window.electronAPI || typeof window.electronAPI.captureGame !== 'function') {
+        return Promise.resolve(false);
+    }
+    clearTimeout(_nativeCaptureTimer);
+    window.__CAPTURE_CLICK_ACTIVE__ = true;
+    _nativeCaptureTimer = setTimeout(() => {
+        window.__CAPTURE_CLICK_ACTIVE__ = false;
+    }, 1200);
+    return window.electronAPI.captureGame();
+}
 
 async function tryLockOnInteract() {
     if (!isTouchDevice) return;
@@ -45,6 +67,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && is
 window.addEventListener('orientationchange', () => { if (isTouchDevice) lockLandscape(); });
 
 renderer.domElement.addEventListener('click', () => {
+    if (window.__CAPTURE_CLICK_ACTIVE__) {
+        window.__CAPTURE_CLICK_ACTIVE__ = false;
+        clearTimeout(_nativeCaptureTimer);
+        requestGamePointerLock();
+        return;
+    }
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
     if (typeof window.MINIMAP_IsLarge === 'function'
         && window.MINIMAP_IsLarge()) return;
@@ -100,32 +128,35 @@ function enterFullscreenAndLock() {
     }
     if (NET.isSpectator()) return;
     _pointerLockRetryCount = 0;
+    if (document.pointerLockElement === renderer.domElement) {
+        if (window.electronAPI?.setFullscreen) window.electronAPI.setFullscreen(true);
+        return;
+    }
+    if (window.electronAPI?.setFullscreen || window.electronAPI?.captureGame) {
+        const hasActivation = !navigator.userActivation
+            || navigator.userActivation.isActive;
+        if (hasActivation) {
+            requestGamePointerLock().finally(() => {
+                window.electronAPI.setFullscreen?.(true);
+            });
+        } else {
+            requestElectronNativeCapture();
+        }
+        return;
+    }
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
         const el = document.documentElement;
         if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
         else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
     }
-    function tryLock() {
-        if (!running) return;
-        if (typeof window.MINIMAP_IsLarge === 'function'
-            && window.MINIMAP_IsLarge()) return;
-        if (typeof isChatOpen === 'function' && isChatOpen()) return;
-        if (NET.isSpectator()) return;
-        if (document.pointerLockElement !== renderer.domElement) {
-            if (_pointerLockRetryCount >= 3) {
-                console.warn('[input] 鼠标锁定被浏览器拒绝，点击游戏画面可再次尝试');
-                return;
-            }
-            _pointerLockRetryCount++;
-            requestGamePointerLock();
-            setTimeout(() => {
-                if (document.pointerLockElement !== renderer.domElement) tryLock();
-            }, 500);
-        }
-    }
-    setTimeout(tryLock, 300);
+    requestGamePointerLock();
 }
 window.enterFullscreenAndLock = enterFullscreenAndLock;
+
+document.addEventListener('pointerlockerror', () => {
+    window.__GAME_POINTER_LOCK_ERROR = 'pointerlockerror';
+    console.warn('[input] 鼠标锁定请求失败，点击游戏画面可再次尝试');
+});
 
 document.addEventListener('fullscreenchange', () => {
     if (isTouchDevice) lockLandscape();
