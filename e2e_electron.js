@@ -4007,6 +4007,54 @@ async function main() {
       return Math.hypot(p1.pos.x - spawn.x, p1.pos.z - spawn.z) < 0.05;
     })()`, 5000, 'joiner survival spawn position'),
   ]);
+  const survivalScoreboardUi = await host.evaluate(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      code: 'Tab',
+      bubbles: true,
+      cancelable: true
+    }));
+    const states = Array.from(LAN.playerStates.values()).sort((a, b) => (
+      ((Number(a.spawnSlot) || 0) - (Number(b.spawnSlot) || 0))
+      || String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN')
+    ));
+    const expected = states.map(state => ({
+      hp: String(Math.max(0, Math.round(Number(state.hp) || 0)))
+        + ' / '
+        + String(Math.max(1, Math.round(Number(state.maxHp) || 100))),
+      armor: String(Math.max(0, Math.round(Number(state.armor) || 0))),
+      coins: String(Math.max(0, Math.round(Number(state.survivalCoins) || 0)))
+    }));
+    const rows = Array.from(document.querySelectorAll('#spPlayerRows .sp-player-row')).map(row => ({
+      hp: row.querySelector('.sp-hp')?.textContent || '',
+      armor: row.querySelector('.sp-armor')?.textContent || '',
+      coins: row.querySelector('.sp-coins')?.textContent || ''
+    }));
+    return {
+      visible: document.getElementById('scorePanel').classList.contains('visible'),
+      title: document.getElementById('spTitle').textContent,
+      headers: Array.from(document.querySelectorAll('#scorePanel .sp-table-head span'))
+        .map(el => el.textContent.trim()),
+      scoreLineHidden: document.getElementById('spScoreLine').style.display === 'none',
+      expected,
+      rows
+    };
+  })()`);
+  if (!survivalScoreboardUi.visible
+      || survivalScoreboardUi.title !== '生存小队'
+      || survivalScoreboardUi.headers.join('|') !== '玩家|血量|护甲|金币'
+      || !survivalScoreboardUi.scoreLineHidden
+      || JSON.stringify(survivalScoreboardUi.rows)
+        !== JSON.stringify(survivalScoreboardUi.expected)) {
+    throw new Error(`Survival TAB scoreboard failed: ${JSON.stringify(survivalScoreboardUi)}`);
+  }
+  await host.evaluate(`
+    window.dispatchEvent(new KeyboardEvent('keyup', {
+      code: 'Tab',
+      bubbles: true,
+      cancelable: true
+    }));
+    true;
+  `);
   const lanNewMatchReset = await Promise.all([
     host.evaluate(`(() => {
       const state = LAN.playerStates.get(LAN.selfId);

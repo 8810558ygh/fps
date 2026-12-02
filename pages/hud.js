@@ -5,9 +5,9 @@ document.write(`
     <div id="slowIndicator">🎵 减速 -5%</div>
 
     <div id="scorePanel">
-        <div class="sp-title">战 绩</div>
+        <div class="sp-title" id="spTitle">战 绩</div>
         <div class="sp-divider"></div>
-        <div class="sp-scoreline">
+        <div class="sp-scoreline" id="spScoreLine">
             <div class="sp-score-side blue">
                 <span id="spBlueName">蓝队</span>
                 <strong id="spBlueScore">0</strong>
@@ -19,10 +19,10 @@ document.write(`
             </div>
         </div>
         <div class="sp-table-head">
-            <span>玩家</span>
-            <span>击杀</span>
-            <span>死亡</span>
-            <span>助攻</span>
+            <span id="spColumnPlayer">玩家</span>
+            <span id="spColumnStat1">击杀</span>
+            <span id="spColumnStat2">死亡</span>
+            <span id="spColumnStat3">助攻</span>
         </div>
         <div id="spPlayerRows" class="sp-player-rows"></div>
         <div class="sp-hint">按住 TAB 显示 · 松开关闭</div>

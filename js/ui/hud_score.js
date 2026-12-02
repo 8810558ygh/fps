@@ -9,6 +9,12 @@ const _spRedNameEl = document.getElementById('spRedName');
 const _spBlueScoreEl = document.getElementById('spBlueScore');
 const _spRedScoreEl = document.getElementById('spRedScore');
 const _spPlayerRowsEl = document.getElementById('spPlayerRows');
+const _spTitleEl = document.getElementById('spTitle');
+const _spScoreLineEl = document.getElementById('spScoreLine');
+const _spColumnPlayerEl = document.getElementById('spColumnPlayer');
+const _spColumnStat1El = document.getElementById('spColumnStat1');
+const _spColumnStat2El = document.getElementById('spColumnStat2');
+const _spColumnStat3El = document.getElementById('spColumnStat3');
 
 let _scorePanelVisible = false;
 
@@ -19,6 +25,13 @@ const _spCache = {
     redLeading: null,
     rowsKey: '',
 };
+
+function _isLanSurvivalScoreboard() {
+    return typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof LAN !== 'undefined'
+        && LAN.mode === 'survival';
+}
 
 function showScorePanel() {
     if (_scorePanelVisible || !_scorePanelEl) return;
@@ -54,6 +67,40 @@ function _finishScoreboardData(blueScore, redScore, rows) {
 }
 
 function _getScoreboardData() {
+    if (_isLanSurvivalScoreboard()) {
+        const rows = Array.from(LAN.playerStates.values()).map(state => {
+            const maxHp = Math.max(1, Math.round(Number(state.maxHp) || 100));
+            return {
+                id: state.id,
+                name: state.name || '玩家',
+                team: state.team === 'red' ? 'red' : 'blue',
+                hp: Math.max(0, Math.round(Number(state.hp) || 0)),
+                maxHp,
+                armor: Math.max(0, Math.round(Number(state.armor) || 0)),
+                coins: Math.max(0, Math.round(
+                    Number(state.survivalCoins ?? state.coins) || 0
+                )),
+                spawnSlot: Number(state.spawnSlot) || 0,
+                alive: state.alive !== false && state.connected !== false,
+                downed: !!state.downed,
+                disconnected: state.connected === false,
+                self: state.id === LAN.selfId,
+            };
+        }).sort((a, b) => (
+            (a.spawnSlot - b.spawnSlot)
+            || a.name.localeCompare(b.name, 'zh-CN')
+        ));
+
+        return {
+            survival: true,
+            blueScore: 0,
+            redScore: 0,
+            blueName: '生存小队',
+            redName: '生存小队',
+            rows,
+        };
+    }
+
     if (typeof gameMode !== 'undefined' && gameMode === 'lan') {
         const blueScore = Number(LAN.blueScore) || 0;
         const redScore = Number(LAN.redScore) || 0;
@@ -159,6 +206,15 @@ function _getScoreboardData() {
 function _updateScorePanelContent() {
     if (!_scorePanelEl) return;
     const data = _getScoreboardData();
+    const survivalBoard = data.survival === true;
+
+    _scorePanelEl.classList.toggle('survival-board', survivalBoard);
+    if (_spTitleEl) _spTitleEl.textContent = survivalBoard ? '生存小队' : '战 绩';
+    if (_spScoreLineEl) _spScoreLineEl.style.display = survivalBoard ? 'none' : '';
+    if (_spColumnPlayerEl) _spColumnPlayerEl.textContent = '玩家';
+    if (_spColumnStat1El) _spColumnStat1El.textContent = survivalBoard ? '血量' : '击杀';
+    if (_spColumnStat2El) _spColumnStat2El.textContent = survivalBoard ? '护甲' : '死亡';
+    if (_spColumnStat3El) _spColumnStat3El.textContent = survivalBoard ? '金币' : '助攻';
 
     if (_spBlueNameEl) _spBlueNameEl.textContent = data.blueName;
     if (_spRedNameEl) _spRedNameEl.textContent = data.redName;
@@ -184,7 +240,9 @@ function _updateScorePanelContent() {
     }
 
     const rowsKey = data.rows.map(row => (
-        `${row.id}|${row.name}|${row.team}|${row.kills}|${row.deaths}|${row.assists}|${row.alive}|${row.self}`
+        `${row.id}|${row.name}|${row.team}|${row.kills}|${row.deaths}|${row.assists}`
+        + `|${row.hp}|${row.maxHp}|${row.armor}|${row.coins}`
+        + `|${row.alive}|${row.downed}|${row.self}`
     )).join(';');
     if (rowsKey === _spCache.rowsKey || !_spPlayerRowsEl) return;
     _spCache.rowsKey = rowsKey;
@@ -201,24 +259,40 @@ function _updateScorePanelContent() {
         name.className = 'sp-player-name';
         const team = document.createElement('i');
         team.className = `sp-team-mark ${player.team}`;
-        team.textContent = player.team === 'red' ? '红' : '蓝';
+        team.textContent = survivalBoard ? '队' : (player.team === 'red' ? '红' : '蓝');
         const nameText = document.createElement('span');
         nameText.textContent = player.name;
         name.append(team, nameText);
 
-        const kills = document.createElement('strong');
-        kills.className = 'sp-kills';
-        kills.textContent = player.kills;
+        if (survivalBoard) {
+            const hp = document.createElement('strong');
+            hp.className = 'sp-hp';
+            hp.textContent = `${player.hp} / ${player.maxHp}`;
 
-        const deaths = document.createElement('strong');
-        deaths.className = 'sp-deaths';
-        deaths.textContent = player.deaths;
+            const armor = document.createElement('strong');
+            armor.className = 'sp-armor';
+            armor.textContent = player.armor;
 
-        const assists = document.createElement('strong');
-        assists.className = 'sp-assists';
-        assists.textContent = player.assists;
+            const coins = document.createElement('strong');
+            coins.className = 'sp-coins';
+            coins.textContent = player.coins;
 
-        row.append(name, kills, deaths, assists);
+            row.append(name, hp, armor, coins);
+        } else {
+            const kills = document.createElement('strong');
+            kills.className = 'sp-kills';
+            kills.textContent = player.kills;
+
+            const deaths = document.createElement('strong');
+            deaths.className = 'sp-deaths';
+            deaths.textContent = player.deaths;
+
+            const assists = document.createElement('strong');
+            assists.className = 'sp-assists';
+            assists.textContent = player.assists;
+
+            row.append(name, kills, deaths, assists);
+        }
         _spPlayerRowsEl.appendChild(row);
     }
 }

@@ -973,6 +973,26 @@ body.online-mode #opponentInfo {
 #scorePanel .sp-deaths { color: #ff9d94; }
 #scorePanel .sp-assists { color: #83c5ff; }
 
+#scorePanel.survival-board {
+    width: min(620px, 92vw);
+}
+#scorePanel.survival-board .sp-title {
+    letter-spacing: 5px;
+}
+#scorePanel.survival-board .sp-table-head,
+#scorePanel.survival-board .sp-player-row {
+    grid-template-columns: minmax(160px, 1fr) 100px 76px 84px;
+}
+#scorePanel .sp-hp,
+#scorePanel .sp-armor,
+#scorePanel .sp-coins {
+    text-align: center;
+    font: 700 15px/1 Consolas, "Courier New", monospace;
+}
+#scorePanel .sp-hp { color: #75e89a; }
+#scorePanel .sp-armor { color: #83c5ff; }
+#scorePanel .sp-coins { color: #ffd24a; }
+
 #scorePanel .sp-hint {
     margin-top: 12px;
     padding-top: 10px;
@@ -1002,7 +1022,15 @@ body.online-mode #opponentInfo {
     #scorePanel .sp-player-name { font-size: 12px; }
     #scorePanel .sp-kills,
     #scorePanel .sp-deaths,
-    #scorePanel .sp-assists { font-size: 14px; }
+    #scorePanel .sp-assists,
+    #scorePanel .sp-hp,
+    #scorePanel .sp-armor,
+    #scorePanel .sp-coins { font-size: 14px; }
+    #scorePanel.survival-board .sp-table-head,
+    #scorePanel.survival-board .sp-player-row {
+        grid-template-columns: minmax(88px, 1fr) 76px 48px 52px;
+        gap: 6px;
+    }
 }
 
 /* ============================================================
