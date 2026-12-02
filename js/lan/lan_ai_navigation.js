@@ -15,7 +15,7 @@
             return { minX: -42, maxX: 42, minZ: -34, maxZ: 34, step: 2.5 };
         }
         if (mapId === 'medieval_manor') {
-            return { minX: -40, maxX: 40, minZ: -30, maxZ: 30, step: 2 };
+            return { minX: -46, maxX: 46, minZ: -36, maxZ: 36, step: 2 };
         }
         if (mapId === 'desert') {
             return { minX: -55, maxX: 55, minZ: -55, maxZ: 55, step: 5 };

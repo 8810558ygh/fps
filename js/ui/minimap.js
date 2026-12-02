@@ -35,7 +35,7 @@
             return { minX: -44, maxX: 44, minZ: -36, maxZ: 36 };
         }
         if (mapId === 'medieval_manor') {
-            return { minX: -42, maxX: 42, minZ: -32, maxZ: 32 };
+            return { minX: -48, maxX: 48, minZ: -38, maxZ: 38 };
         }
         const half = typeof window.currentArenaHalf === 'number'
             ? window.currentArenaHalf

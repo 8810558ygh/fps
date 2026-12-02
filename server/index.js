@@ -36,8 +36,8 @@ const TEAM_MAP_SPAWNS = Object.freeze({
     red: { x: 34, z: 25, yaw: Math.PI / 2 },
   },
   medieval_manor: {
-    blue: { x: 0, z: 27, yaw: 0 },
-    red: { x: 0, z: -27, yaw: Math.PI },
+    blue: { x: 0, z: 33, yaw: 0 },
+    red: { x: 0, z: -31, yaw: Math.PI },
   },
 });
 
@@ -1222,7 +1222,7 @@ function teamPlayers(room, team) {
 
 function mapPingBounds(mapId) {
   if (mapId === 'indoor_complex') return { halfX: 44, halfZ: 36 };
-  if (mapId === 'medieval_manor') return { halfX: 42, halfZ: 32 };
+  if (mapId === 'medieval_manor') return { halfX: 48, halfZ: 38 };
   if (mapId === 'desert') return { halfX: 80, halfZ: 80 };
   return { halfX: 26, halfZ: 26 };
 }

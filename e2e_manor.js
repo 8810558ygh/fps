@@ -114,22 +114,40 @@ async function main() {
         p1.input.right = 0;
         p1.input.jump = false;
       }
+      let firstDeviation = null;
       for (let i = 0; i < 110; i++) {
         p1.pos.z += dz;
         p1.prevY = p1.pos.y;
         collideWorld(p1);
+        if (!firstDeviation && Math.abs(p1.pos.x - x) > 0.08) {
+          firstDeviation = {
+            i,
+            x: Number(p1.pos.x.toFixed(3)),
+            y: Number(p1.pos.y.toFixed(3)),
+            z: Number(p1.pos.z.toFixed(3)),
+            blockers: colliders.filter(c => (
+              c.x1 >= p1.pos.x - 0.5
+              && c.x0 <= p1.pos.x + 0.5
+              && c.z1 >= p1.pos.z - 0.5
+              && c.z0 <= p1.pos.z + 0.5
+              && c.top >= p1.pos.y - 0.2
+              && c.bottom <= p1.pos.y + 1.9
+            )).slice(0, 8),
+          };
+        }
       }
       return {
         x: Number(p1.pos.x.toFixed(3)),
         y: Number(p1.pos.y.toFixed(3)),
         z: Number(p1.pos.z.toFixed(3)),
+        firstDeviation,
       };
     }
     const routes = {
-      west12: walk(-14, 0, 12.7, -0.08),
-      east12: walk(14, 0, 12.7, -0.08),
-      west23: walk(-22, 4.2, -5, -0.08),
-      east23: walk(22, 4.2, 5, 0.08),
+      west12: walk(-8.5, 0, 12.7, -0.08),
+      east12: walk(17.5, 0, 10, -0.08),
+      west23: walk(-18.5, 4.3, 8, -0.08),
+      east23: walk(21, 4.3, 2, -0.08),
     };
     p1.pos.copy(saved.position);
     p1.yaw = saved.yaw;
@@ -148,10 +166,10 @@ async function main() {
   })()`);
 
   const expected = [
-    ['west12', -14, 4.2],
-    ['east12', 14, 4.2],
-    ['west23', -22, 8.4],
-    ['east23', 22, 8.4],
+    ['west12', -8.5, 4.3],
+    ['east12', 17.5, 4.3],
+    ['west23', -18.5, 8.6],
+    ['east23', 21, 8.6],
   ];
   for (const [route, x, y] of expected) {
     const actual = result.routes[route];
@@ -162,7 +180,7 @@ async function main() {
   if (!result.listed || result.mapId !== 'medieval_manor') {
     throw new Error('Manor is not available in the map selector');
   }
-  if (result.thirdFloorCeiling < 13.2) {
+  if (result.thirdFloorCeiling < 13.4) {
     throw new Error(`Third floor height is too low: ${result.thirdFloorCeiling}`);
   }
   console.log(JSON.stringify(result, null, 2));
