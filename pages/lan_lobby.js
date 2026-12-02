@@ -33,6 +33,7 @@ document.write(`
                                 <option value="battlefield">战场</option>
                                 <option value="desert">沙漠</option>
                                 <option value="indoor_complex">设备间</option>
+                                <option value="medieval_manor">中世纪庄园</option>
                             </select>
                         </div>
                     </div>

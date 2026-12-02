@@ -35,6 +35,10 @@ const TEAM_MAP_SPAWNS = Object.freeze({
     blue: { x: -34, z: -25, yaw: -Math.PI / 2 },
     red: { x: 34, z: 25, yaw: Math.PI / 2 },
   },
+  medieval_manor: {
+    blue: { x: 0, z: 27, yaw: 0 },
+    red: { x: 0, z: -27, yaw: Math.PI },
+  },
 });
 
 const TEAM_SPAWN_OFFSETS = Object.freeze([
@@ -1218,6 +1222,7 @@ function teamPlayers(room, team) {
 
 function mapPingBounds(mapId) {
   if (mapId === 'indoor_complex') return { halfX: 44, halfZ: 36 };
+  if (mapId === 'medieval_manor') return { halfX: 42, halfZ: 32 };
   if (mapId === 'desert') return { halfX: 80, halfZ: 80 };
   return { halfX: 26, halfZ: 26 };
 }
@@ -1772,7 +1777,9 @@ wss.on('connection', ws => {
       const room = {
         code,
         ownerId: client.id,
-        mapId: ['battlefield', 'desert', 'indoor_complex'].includes(msg.mapId) ? msg.mapId : 'battlefield',
+        mapId: ['battlefield', 'desert', 'indoor_complex', 'medieval_manor'].includes(msg.mapId)
+          ? msg.mapId
+          : 'battlefield',
         mode: 'team',
         memberIds: new Set([client.id]),
         states: new Map(),
@@ -2002,7 +2009,7 @@ wss.on('connection', ws => {
     if (msg.type === 'setMap') {
       if (room.ownerId !== client.id || room.phase !== 'lobby') return;
       if (room.mode === 'survival') return;
-      if (['battlefield', 'desert', 'indoor_complex'].includes(msg.mapId)) {
+      if (['battlefield', 'desert', 'indoor_complex', 'medieval_manor'].includes(msg.mapId)) {
         room.mapId = msg.mapId;
         broadcastLobby(room);
       }

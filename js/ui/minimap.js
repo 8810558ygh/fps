@@ -16,6 +16,7 @@
     let largeTitle = null;
     let largeMapKeyHeld = false;
     let pingMapId = null;
+    let renderedFloor = null;
     const teamPings = new Map();
     let localPingSequence = 0;
     const MAP_PING_TTL_MS = 5000;
@@ -33,10 +34,28 @@
         if (mapId === 'indoor_complex') {
             return { minX: -44, maxX: 44, minZ: -36, maxZ: 36 };
         }
+        if (mapId === 'medieval_manor') {
+            return { minX: -42, maxX: 42, minZ: -32, maxZ: 32 };
+        }
         const half = typeof window.currentArenaHalf === 'number'
             ? window.currentArenaHalf
             : (typeof ARENA === 'number' ? ARENA : 26);
         return { minX: -half, maxX: half, minZ: -half, maxZ: half };
+    }
+
+    function _currentMinimapFloor() {
+        const mapId = typeof getCurrentMapId === 'function' ? getCurrentMapId() : '';
+        if (mapId !== 'medieval_manor' || typeof p1 === 'undefined' || !p1) return null;
+        const y = Number(p1.pos?.y) || 0;
+        if (y >= 6.3) return 2;
+        if (y >= 2.1) return 1;
+        return 0;
+    }
+
+    function _colliderVisibleOnFloor(collider, floor) {
+        if (floor == null) return true;
+        return !Number.isFinite(collider?.minimapFloor)
+            || collider.minimapFloor === floor;
     }
 
     function _projection(size) {
@@ -304,6 +323,8 @@
         const mapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
             : 'battlefield';
+        const minimapFloor = _currentMinimapFloor();
+        renderedFloor = minimapFloor;
         staticCtx.clearRect(0, 0, s, s);
 
         const voidBg = staticCtx.createLinearGradient(0, 0, s, s);
@@ -316,7 +337,9 @@
             ? ['#223944', '#162a34']
             : (mapId === 'desert'
                 ? ['#2c3532', '#1b2828']
-                : ['#193442', '#102731']);
+                : (mapId === 'medieval_manor'
+                    ? ['#473b30', '#211d19']
+                    : ['#193442', '#102731']));
         const roadBg = staticCtx.createLinearGradient(
             projection.drawX,
             projection.drawY,
@@ -343,7 +366,7 @@
         );
         staticCtx.clip();
 
-        if (mapId !== 'indoor_complex') {
+        if (mapId !== 'indoor_complex' && mapId !== 'medieval_manor') {
             staticCtx.strokeStyle = 'rgba(157, 197, 218, 0.075)';
             staticCtx.lineWidth = 1;
             const step = Math.max(14, projection.scale * 10);
@@ -372,6 +395,7 @@
             wall: [],
         };
         for (const collider of colliders) {
+            if (!_colliderVisibleOnFloor(collider, minimapFloor)) continue;
             const width = collider.x1 - collider.x0;
             const depth = collider.z1 - collider.z0;
             if (!(width > 0) || !(depth > 0)) continue;
@@ -652,6 +676,13 @@
             teamPings.clear();
             pingMapId = currentMapId;
         }
+        const minimapFloor = _currentMinimapFloor();
+        if (minimapFloor !== renderedFloor) {
+            drawStatic();
+            if (expanded && largeTitle && minimapFloor != null) {
+                largeTitle.textContent = `${_mapDisplayName()} · ${minimapFloor + 1}F · 战术地图`;
+            }
+        }
 
         // ★ 修改：动态半宽
         const projection = _projection(s);
@@ -816,7 +847,12 @@
         if (expanded || typeof running === 'undefined' || !running || isOver()) return;
         _ensureLargeOverlay();
         expanded = true;
-        if (largeTitle) largeTitle.textContent = `${_mapDisplayName()} · 战术地图`;
+        if (largeTitle) {
+            const floor = _currentMinimapFloor();
+            largeTitle.textContent = floor == null
+                ? `${_mapDisplayName()} · 战术地图`
+                : `${_mapDisplayName()} · ${floor + 1}F · 战术地图`;
+        }
         largeOverlay.appendChild(canvas);
         largeOverlay.style.display = 'flex';
         largeOverlay.setAttribute('aria-hidden', 'false');
@@ -952,7 +988,7 @@
             wall: 0,
             obstacle: 0,
             lowCover: 0,
-            grid: mapId !== 'indoor_complex',
+            grid: mapId !== 'indoor_complex' && mapId !== 'medieval_manor',
             overheadHidden: 0,
             ziplines: mapId === 'desert'
                 && typeof ZIPLINES !== 'undefined'
@@ -961,7 +997,9 @@
                 : 0,
         };
         if (typeof colliders !== 'undefined' && Array.isArray(colliders)) {
+            const floor = _currentMinimapFloor();
             for (const collider of colliders) {
+                if (!_colliderVisibleOnFloor(collider, floor)) continue;
                 const kind = _colliderKind(collider);
                 if (kind) summary[kind]++;
                 else summary.overheadHidden++;
