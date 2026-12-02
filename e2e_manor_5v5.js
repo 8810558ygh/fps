@@ -190,12 +190,30 @@ async function main() {
       z: unit.player.pos.z,
     };
   })()`);
+  const fpsSample = await evaluate(`new Promise(resolve => {
+    const startedAt = performance.now();
+    let frames = 0;
+    function sample(now) {
+      frames++;
+      if (now - startedAt < 3000) {
+        requestAnimationFrame(sample);
+        return;
+      }
+      resolve({
+        fps: Number((frames * 1000 / (now - startedAt)).toFixed(1)),
+        frameMs: Number(((now - startedAt) / frames).toFixed(2)),
+      });
+    }
+    requestAnimationFrame(sample);
+  })`);
 
   if (result.roomPlayers !== 10
       || result.statePlayers !== 10
       || result.aiUnits !== 9
       || result.activeAi < 6
-      || result.movedAi < 6) {
+      || result.movedAi < 6
+      || result.render.calls > 850
+      || fpsSample.fps < 45) {
     throw new Error(`Manor 5v5 test failed: ${JSON.stringify(result)}`);
   }
   if (!aiVertical.ok || aiVertical.y < 4.15 || Math.abs(aiVertical.x + 8.5) > 0.1) {
@@ -205,6 +223,7 @@ async function main() {
     initialAi: Object.keys(initial.positions).length,
     result,
     aiVertical,
+    fpsSample,
   }, null, 2));
 }
 

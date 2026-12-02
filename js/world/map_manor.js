@@ -121,13 +121,118 @@
         }
     }, 5, 4);
 
+    const timberTex = canvasTex(256, (ctx, s) => {
+        ctx.fillStyle = '#3a2418';
+        ctx.fillRect(0, 0, s, s);
+        for (let i = 0; i < 24; i++) {
+            const y = Math.random() * s;
+            ctx.strokeStyle = i % 3
+                ? 'rgba(117, 73, 39, 0.2)'
+                : 'rgba(12, 7, 4, 0.45)';
+            ctx.lineWidth = 1 + Math.random() * 2.2;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.bezierCurveTo(s * 0.32, y + 7, s * 0.7, y - 6, s, y + 3);
+            ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(194, 135, 72, 0.08)';
+        for (let i = 0; i < 30; i++) {
+            ctx.fillRect(Math.random() * s, Math.random() * s, 10 + Math.random() * 34, 1);
+        }
+    }, 2, 2);
+
+    const stoneFloorTex = canvasTex(512, (ctx, s) => {
+        ctx.fillStyle = '#5f5a50';
+        ctx.fillRect(0, 0, s, s);
+        const cell = s / 4;
+        for (let row = 0; row < 4; row++) {
+            for (let col = 0; col < 4; col++) {
+                const shade = 78 + ((row + col) % 2) * 18 + (Math.random() * 12 | 0);
+                ctx.fillStyle = `rgb(${shade + 12},${shade + 8},${shade})`;
+                ctx.fillRect(col * cell + 3, row * cell + 3, cell - 6, cell - 6);
+                ctx.strokeStyle = 'rgba(30, 27, 23, 0.44)';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(col * cell + 3, row * cell + 3, cell - 6, cell - 6);
+            }
+        }
+        noise(ctx, s, 700, 0.1);
+    }, 5, 5);
+
+    const rugTex = canvasTex(512, (ctx, s) => {
+        ctx.fillStyle = '#661c20';
+        ctx.fillRect(0, 0, s, s);
+        ctx.strokeStyle = '#c99a3c';
+        ctx.lineWidth = 18;
+        ctx.strokeRect(20, 20, s - 40, s - 40);
+        ctx.lineWidth = 5;
+        ctx.strokeRect(44, 44, s - 88, s - 88);
+        ctx.strokeStyle = 'rgba(229, 190, 90, 0.62)';
+        ctx.lineWidth = 4;
+        for (let r = 0; r < 4; r++) {
+            const inset = 90 + r * 42;
+            ctx.beginPath();
+            ctx.moveTo(s / 2, inset);
+            ctx.lineTo(s - inset, s / 2);
+            ctx.lineTo(s / 2, s - inset);
+            ctx.lineTo(inset, s / 2);
+            ctx.closePath();
+            ctx.stroke();
+        }
+        noise(ctx, s, 350, 0.08);
+    });
+
+    function heraldicTexture(baseColor) {
+        return canvasTex(256, (ctx, s) => {
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(0, 0, s, s);
+            ctx.strokeStyle = '#d2a747';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(10, 10, s - 20, s - 20);
+            ctx.fillStyle = '#d2a747';
+            ctx.fillRect(s * 0.43, s * 0.18, s * 0.14, s * 0.64);
+            ctx.fillRect(s * 0.2, s * 0.43, s * 0.6, s * 0.14);
+            ctx.beginPath();
+            ctx.moveTo(s * 0.5, s * 0.66);
+            ctx.lineTo(s * 0.66, s * 0.82);
+            ctx.lineTo(s * 0.5, s * 0.76);
+            ctx.lineTo(s * 0.34, s * 0.82);
+            ctx.closePath();
+            ctx.fill();
+        });
+    }
+
+    const tapestryTex = canvasTex(512, (ctx, s) => {
+        ctx.fillStyle = '#21352d';
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#a98943';
+        ctx.fillRect(0, 0, s, 18);
+        ctx.fillRect(0, s - 18, s, 18);
+        ctx.fillStyle = '#56704b';
+        for (let i = 0; i < 9; i++) {
+            const x = 28 + i * 58;
+            ctx.beginPath();
+            ctx.moveTo(x, s * 0.72);
+            ctx.lineTo(x + 18, s * 0.32);
+            ctx.lineTo(x + 36, s * 0.72);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillRect(x + 15, s * 0.64, 7, s * 0.22);
+        }
+        ctx.fillStyle = '#c7b37b';
+        ctx.beginPath();
+        ctx.arc(s * 0.72, s * 0.24, 22, 0, Math.PI * 2);
+        ctx.fill();
+        noise(ctx, s, 500, 0.08);
+    });
+
     const stoneMat = _getStaticMat(stoneTex);
     const plasterMat = _getStaticMat(plasterTex);
     const floorMat = _getStaticMat(woodFloorTex);
+    const stoneFloorMat = _getStaticMat(stoneFloorTex);
     const roofMat = _getStaticMat(roofTex);
     const grassMat = _getStaticMat(grassTex);
     const pathMat = _getStaticMat(pathTex);
-    const timberMat = _getColorMat(0x2d1c13);
+    const timberMat = _getStaticMat(timberTex);
     const darkMat = _getColorMat(0x151b1b);
     const ironMat = _getColorMat(0x2b2c29);
     const glassMat = new THREE.MeshBasicMaterial({ color: 0x25343a, toneMapped: false });
@@ -136,6 +241,11 @@
     const clothRedMat = new THREE.MeshLambertMaterial({ color: 0x6e171b, side: THREE.DoubleSide });
     const clothBlueMat = new THREE.MeshLambertMaterial({ color: 0x172d4d, side: THREE.DoubleSide });
     const clothGreenMat = new THREE.MeshLambertMaterial({ color: 0x284128, side: THREE.DoubleSide });
+    const rugMat = _getStaticMat(rugTex);
+    const bannerRedMat = _getStaticMat(heraldicTexture('#781d22'));
+    const bannerBlueMat = _getStaticMat(heraldicTexture('#18365e'));
+    const bannerGreenMat = _getStaticMat(heraldicTexture('#284b2d'));
+    const tapestryMat = _getStaticMat(tapestryTex);
     const goldMat = new THREE.MeshLambertMaterial({ color: 0xa77a2c });
     const linenMat = _getColorMat(0xd8ceb5);
     const bookMats = [
@@ -412,7 +522,7 @@
         currentMapGroup.add(light);
     }
 
-    function addRug(x, z, w, d, y, material = clothRedMat) {
+    function addRug(x, z, w, d, y, material = rugMat) {
         const rug = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
         rug.rotation.x = -Math.PI / 2;
         rug.position.set(x, y + 0.012, z);
@@ -468,6 +578,9 @@
     }
 
     function addBannerZ(x, y, z, width, height, facing, material = clothRedMat) {
+        if (material === clothRedMat) material = bannerRedMat;
+        else if (material === clothBlueMat) material = bannerBlueMat;
+        else if (material === clothGreenMat) material = bannerGreenMat;
         const banner = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
         banner.position.set(x, y, z + facing * 0.055);
         banner.rotation.y = facing > 0 ? 0 : Math.PI;
@@ -483,6 +596,9 @@
     }
 
     function addBannerX(x, y, z, width, height, facing, material = clothBlueMat) {
+        if (material === clothRedMat) material = bannerRedMat;
+        else if (material === clothBlueMat) material = bannerBlueMat;
+        else if (material === clothGreenMat) material = bannerGreenMat;
         const banner = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
         banner.position.set(x + facing * 0.055, y, z);
         banner.rotation.y = facing > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -723,6 +839,12 @@
             addFlatRect(0, 0.005, 25, 8.5, 21, pathMat);
             addFlatRect(0, 0.006, 18, 14, 8, pathMat);
             addFlatRect(0, 0.007, -25, 7, 21, pathMat);
+            addFlatRect(0, 0.012, 2.5, 22, 23, stoneFloorMat);
+            addFlatRect(-17, 0.012, 1, 12, 18, stoneFloorMat);
+            addFlatRect(17.5, 0.012, 1, 13, 20, stoneFloorMat);
+            addFlatRect(0, 0.012, -17, 12, 10, stoneFloorMat);
+            addFlatRect(-18, 0.012, -14.5, 10, 11, stoneFloorMat);
+            addFlatRect(0, 0.012, 26.75, 6.2, 6.5, stoneFloorMat);
 
             // 庄园外墙与入口。
             addBox(0, 0, HALF_Z, HALF_X * 2, 2.6, 0.9, stoneMat, { minimapKind: 'wall' });
@@ -802,6 +924,8 @@
             addBannerZ(10.68, 5.2, 3.8, 1.6, 3.2, -1, clothBlueMat);
             addBannerZ(-6.7, 5.6, 13.65, 1.45, 3.0, -1, clothGreenMat);
             addBannerZ(6.7, 5.6, 13.65, 1.45, 3.0, -1, clothRedMat);
+            addBannerZ(-10.64, 3.1, 7.5, 2.5, 2.6, 1, tapestryMat);
+            addBannerZ(10.64, 3.1, -5.8, 2.5, 2.6, -1, tapestryMat);
             for (const [x, z] of [[-3.8, 3.1], [-3.8, 7.8], [3.8, 3.1], [3.8, 7.8], [-2.7, -5.1], [2.7, -5.1]]) {
                 addBox(x, 0.92, z, 0.07, 0.5, 0.07, candleMat, {
                     collider: false,
@@ -1119,8 +1243,10 @@
                 });
             }
             addPointLight(0, 6.8, 2, 0.82);
+            addPointLight(6.5, 1.9, -7.2, 0.68);
             addPointLight(-17, 5.8, 1, 0.55);
             addPointLight(18, 10, 1, 0.58);
+            addPointLight(18.1, 5.8, 9.1, 0.48);
 
             // 陡坡屋顶和山墙在视觉上形成多段剪影。
             addBox(-11, 8.8, 2.5, 0.35, 4.7, 23.5, timberMat, {
