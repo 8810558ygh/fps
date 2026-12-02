@@ -56,7 +56,7 @@ const LAN_MAP_NAMES = Object.freeze({
     battlefield: '战场',
     desert: '沙漠',
     indoor_complex: '设备间',
-    medieval_manor: '中世纪庄园',
+    medieval_manor: '庄园',
 });
 
 const LAN_ROOM_MODE_NAMES = Object.freeze({

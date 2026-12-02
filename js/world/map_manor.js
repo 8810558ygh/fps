@@ -1,4 +1,4 @@
-// ===== js/world/map_manor.js – 中世纪庄园灰盒（大厅 + 双翼 + 塔楼） =====
+// ===== js/world/map_manor.js – 庄园（大厅 + 双翼 + 塔楼） =====
 (function () {
     'use strict';
 
@@ -819,7 +819,7 @@
     }
 
     registerMap('medieval_manor', {
-        name: '中世纪庄园',
+        name: '庄园',
         hideGround: true,
         arenaHalf: HALF_X,
         shadowHalf: 54,

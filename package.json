@@ -1,6 +1,6 @@
 {
   "name": "heroes-duel-lan",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "双雄对决局域网团队战",
   "main": "electron/main.js",
