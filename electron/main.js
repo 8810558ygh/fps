@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, session } = require('electron');
 const path = require('path');
 const net = require('net');
 const dgram = require('dgram');
@@ -490,9 +490,39 @@ function resolveRoom(code) {
   return { ...endpoint };
 }
 
+function isTrustedMediaOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'http:'
+      && ['127.0.0.1', 'localhost'].includes(url.hostname)
+      && Number(url.port) === serverPort;
+  } catch {
+    return false;
+  }
+}
+
+function configureMediaPermissions() {
+  const appSession = session.defaultSession;
+  appSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => (
+    permission === 'media' && isTrustedMediaOrigin(requestingOrigin)
+  ));
+  appSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    const mediaTypes = Array.isArray(details?.mediaTypes) ? details.mediaTypes : [];
+    const audioOnly = mediaTypes.length === 0
+      ? true
+      : mediaTypes.includes('audio') && !mediaTypes.includes('video');
+    callback(
+      permission === 'media'
+      && audioOnly
+      && isTrustedMediaOrigin(details?.requestingUrl || '')
+    );
+  });
+}
+
 async function createWindow() {
   profileWasCreated = initializePlayerData().createdProfile;
   await startEmbeddedServer();
+  configureMediaPermissions();
   setupDiscovery();
 
   mainWindow = new BrowserWindow({

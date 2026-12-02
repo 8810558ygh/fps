@@ -10,7 +10,8 @@
     "electron": "electron .",
     "dist": "electron-builder --win nsis",
     "dist:installer": "electron-builder --win nsis",
-    "test:e2e": "node e2e_electron.js"
+    "test:e2e": "node e2e_electron.js",
+    "test:voice": "node e2e_voice.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

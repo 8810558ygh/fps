@@ -81,6 +81,14 @@ document.write(`
                 <div class="lan-actions">
                     <button id="lanSwitchBlue" class="lan-secondary-btn">加入蓝队</button>
                     <button id="lanSwitchRed" class="lan-secondary-btn">加入红队</button>
+                    <button id="lanRoomVoiceBtn" class="lan-voice-toggle" type="button"
+                            aria-pressed="false" title="开启麦克风">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/>
+                            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>
+                        </svg>
+                        <span id="lanRoomVoiceText">语音关闭</span>
+                    </button>
                     <button id="lanReadyBtn" class="lan-primary-btn">准 备</button>
                     <button id="lanStartBtn" class="lan-primary-btn" style="display:none;">开始比赛</button>
                     <button id="lanLeaveRoomBtn" class="lan-danger-btn">离开房间</button>
@@ -127,6 +135,19 @@ document.write(`
     </div>
 
     <div id="lanNotice"></div>
+
+    <div id="lanVoiceHud" style="display:none;">
+        <button id="lanGameVoiceBtn" class="lan-voice-toggle" type="button"
+                aria-pressed="false" title="开启麦克风">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/>
+                <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>
+            </svg>
+            <span id="lanGameVoiceText">语音关闭</span>
+        </button>
+        <div id="lanVoicePeers"></div>
+    </div>
+    <div id="lanVoiceAudio" aria-hidden="true"></div>
 
     <div id="lanScoreboard">
         <div class="lan-board-head">蓝队 <span id="lanBoardBlueScore">0</span> : <span id="lanBoardRedScore">0</span> 红队</div>

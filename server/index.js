@@ -530,6 +530,53 @@ function broadcastTeam(room, team, message, except = null) {
   }
 }
 
+function voiceScopeFor(room) {
+  if (room.phase === 'lobby' || room.phase === 'loading' || room.mode === 'survival') {
+    return 'room';
+  }
+  return 'team';
+}
+
+function canHearVoice(room, first, second, scope = voiceScopeFor(room)) {
+  if (!first || !second || first === second || first.isAI || second.isAI) return false;
+  if (first.connected === false || second.connected === false) return false;
+  return scope === 'room' || first.team === second.team;
+}
+
+function voiceParticipant(client) {
+  return {
+    id: client.id,
+    name: client.name || '玩家',
+    team: client.team,
+    micEnabled: !!client.voiceMicEnabled,
+    speaking: !!client.voiceMicEnabled && !!client.voiceSpeaking,
+  };
+}
+
+function broadcastVoicePresence(room) {
+  if (!room) return;
+  const scope = voiceScopeFor(room);
+  const speakers = connectedHumanPlayers(room).filter(client => client.voiceJoined);
+  for (const recipient of connectedHumanPlayers(room)) {
+    const participants = speakers
+      .filter(client => canHearVoice(room, recipient, client, scope))
+      .map(voiceParticipant);
+    send(recipient.ws, {
+      type: 'voicePresence',
+      scope,
+      participants,
+    });
+  }
+}
+
+function resetClientVoice(client) {
+  if (!client) return;
+  client.voiceJoined = false;
+  client.voiceMicEnabled = false;
+  client.voiceSpeaking = false;
+  client.lastVoiceStateAt = 0;
+}
+
 function makeCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -743,6 +790,7 @@ function tryMatchReconnect(room, newClient) {
     id: newId,
     room: roomLobby(room),
   });
+  broadcastVoicePresence(room);
   if (room.survival) {
     sendSurvivalProfile(newClient);
     broadcastSurvivalState(room);
@@ -753,6 +801,7 @@ function tryMatchReconnect(room, newClient) {
 
 function broadcastLobby(room) {
   broadcastRoom(room, { type: 'lobby', room: roomLobby(room) });
+  broadcastVoicePresence(room);
 }
 
 function survivalPortalCenter(mapId) {
@@ -1117,6 +1166,7 @@ function leaveRoom(client, notify = true) {
   const room = client.roomId ? rooms.get(client.roomId) : null;
   if (!room) return;
   const previousTeam = client.team;
+  resetClientVoice(client);
 
   if (room.security?.controllerId === client.id) {
     room.security.controllerId = null;
@@ -1280,6 +1330,7 @@ function startSurvivalMatch(room) {
     mode: 'survival',
     mapId,
   });
+  broadcastVoicePresence(room);
   for (const id of room.memberIds) {
     const member = clients.get(id);
     if (member) sendSurvivalProfile(member);
@@ -1373,6 +1424,7 @@ function startMatch(room) {
       .filter(Boolean)
   );
   broadcastRoom(room, { type: 'matchStart', mapId: room.mapId });
+  broadcastVoicePresence(room);
   beginPrep(room);
 }
 
@@ -1688,6 +1740,10 @@ wss.on('connection', ws => {
     matchAssists: 0,
     matchDamage: 0,
     roundStats: createRoundStats(),
+    voiceJoined: false,
+    voiceMicEnabled: false,
+    voiceSpeaking: false,
+    lastVoiceStateAt: 0,
   };
   clients.set(client.id, client);
   send(ws, { type: 'welcome', id: client.id, serverTime: Date.now() });
@@ -1785,6 +1841,57 @@ wss.on('connection', ws => {
 
     const room = client.roomId ? rooms.get(client.roomId) : null;
     if (!room) return;
+
+    if (msg.type === 'voiceJoin') {
+      if (client.isAI) return;
+      client.voiceJoined = true;
+      client.voiceSpeaking = false;
+      broadcastVoicePresence(room);
+      return;
+    }
+
+    if (msg.type === 'voiceLeave') {
+      resetClientVoice(client);
+      broadcastVoicePresence(room);
+      return;
+    }
+
+    if (msg.type === 'voiceState') {
+      if (client.isAI || !client.voiceJoined) return;
+      const now = Date.now();
+      const micEnabled = !!msg.micEnabled;
+      const speaking = micEnabled && !!msg.speaking;
+      const micChanged = micEnabled !== !!client.voiceMicEnabled;
+      if (!micChanged && now - (client.lastVoiceStateAt || 0) < 90) return;
+      client.lastVoiceStateAt = now;
+      client.voiceMicEnabled = micEnabled;
+      client.voiceSpeaking = speaking;
+      broadcastVoicePresence(room);
+      return;
+    }
+
+    if (msg.type === 'voiceSignal') {
+      if (client.isAI || !client.voiceJoined) return;
+      const target = clients.get(String(msg.targetId || ''));
+      if (!target || target.isAI || !target.voiceJoined || !canHearVoice(room, client, target)) {
+        return;
+      }
+      const signal = msg.signal;
+      if (!signal || typeof signal !== 'object' || Array.isArray(signal)) return;
+      let serialized;
+      try {
+        serialized = JSON.stringify(signal);
+      } catch {
+        return;
+      }
+      if (!serialized || Buffer.byteLength(serialized, 'utf8') > 64 * 1024) return;
+      send(target.ws, {
+        type: 'voiceSignal',
+        fromId: client.id,
+        signal,
+      });
+      return;
+    }
 
     if (msg.type === 'mapPing') {
       if (client.isAI) return;
@@ -3252,6 +3359,7 @@ wss.on('connection', ws => {
           }
         }
         client.ready = false;
+        broadcastVoicePresence(room);
         send(ws, {
           type: 'returnedToLobby',
           room: roomLobby(room),
@@ -3311,6 +3419,8 @@ wss.on('connection', ws => {
       client.connected = false;
       client.ws = null;
       client.ready = false;
+      resetClientVoice(client);
+      broadcastVoicePresence(room);
       checkElimination(room);
       return;
     }

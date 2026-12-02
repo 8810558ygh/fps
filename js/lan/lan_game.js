@@ -194,6 +194,7 @@ async function _lanCopyInviteUrl() {
 function _lanReturnToMainAfterHostExit(message) {
     if (LAN.hostExitHandled) return;
     LAN.hostExitHandled = true;
+    window.LAN_VOICE_stop?.();
     clearTimeout(LAN.connectionLostTimer);
     LAN.connectionLostTimer = 0;
     LAN.reconnectPending = false;
@@ -251,6 +252,7 @@ function _lanHandleReconnected(msg) {
         LAN.room = msg.room;
         LAN.mode = msg.room.mode || LAN.mode;
         LAN.phase = msg.room.phase || LAN.phase;
+        window.LAN_VOICE_syncRoom?.(msg.room);
     }
     if (LAN.mode === 'survival' && msg.room?.survival && !running) {
         lanStartMatch(msg.room.survival.mapId || msg.room.mapId, 'survival');
@@ -356,6 +358,7 @@ function _lanRenderLobby(room) {
                 continue;
             }
             const row = document.createElement('div');
+            row.dataset.playerId = player.id;
             row.className = 'lan-player-row'
                 + (player.id === LAN.selfId ? ' me' : '')
                 + (player.isAI ? ' is-ai' : '')
@@ -372,6 +375,7 @@ function _lanRenderLobby(room) {
                     <small>${playerMeta}</small>
                 </span>
                 <span class="lan-player-tags">
+                    ${player.isAI ? '' : '<span class="lan-voice-seat">语音关闭</span>'}
                     ${player.owner ? '<span class="owner-tag">房主</span>' : ''}
                     ${player.isAI ? '<span class="ai-tag">AI</span>' : ''}
                     ${isOwner && lobbyActive && player.isAI
@@ -382,6 +386,7 @@ function _lanRenderLobby(room) {
             list.appendChild(row);
         }
     }
+    window.LAN_VOICE_refreshRoster?.();
 
     if (_lanEl('lanReadyBtn')) {
         _lanEl('lanReadyBtn').textContent = me && me.ready ? '取消准备' : '准 备';
@@ -398,6 +403,7 @@ function _lanRenderLobby(room) {
             || !(blueCount > 0 && redCount > 0 && enoughPlayers && readyForMode);
         _lanEl('lanStartBtn').title = '';
     }
+    window.LAN_VOICE_syncRoom?.(room);
 }
 
 function _lanPreloadKey(room) {
@@ -1666,6 +1672,10 @@ function _lanHandleEvent(msg) {
 window.LAN_handleMessage = function (msg) {
     if (typeof window.SECURITY_HandleLANMessage === 'function'
         && window.SECURITY_HandleLANMessage(msg)) {
+        return;
+    }
+    if (typeof window.LAN_VOICE_handleMessage === 'function'
+        && window.LAN_VOICE_handleMessage(msg)) {
         return;
     }
     if (msg.type === 'welcome') {
