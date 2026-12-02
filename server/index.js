@@ -1912,6 +1912,13 @@ wss.on('connection', ws => {
       if (String(msg.mapId || '') !== activeMapId) return;
       const x = Number(msg.x);
       const z = Number(msg.z);
+      const requestedFloor = Number(msg.floor);
+      if (activeMapId === 'medieval_manor'
+          && (!Number.isInteger(requestedFloor)
+            || requestedFloor < 0
+            || requestedFloor > 2)) {
+        return;
+      }
       const bounds = mapPingBounds(activeMapId);
       if (!Number.isFinite(x) || !Number.isFinite(z)
           || Math.abs(x) > bounds.halfX + 0.5
@@ -1929,6 +1936,7 @@ wss.on('connection', ws => {
         name: client.name || '玩家',
         team: client.team,
         mapId: activeMapId,
+        floor: activeMapId === 'medieval_manor' ? requestedFloor : null,
         x,
         z,
         createdAt: now,

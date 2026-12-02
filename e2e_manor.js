@@ -230,7 +230,40 @@ async function main() {
       || aiNavigation.redToHallLength <= 0) {
     throw new Error(`Manor AI navigation failed: ${JSON.stringify(aiNavigation)}`);
   }
-  console.log(JSON.stringify({ ...result, aiNavigation }, null, 2));
+  const minimapFloors = await evaluate(`(() => {
+    p1.pos.set(0, 4.3, 5);
+    MINIMAP_ToggleLarge();
+    const buttons = [...document.querySelectorAll('#minimapFloorTabs button')];
+    const initialFloor = MINIMAP_GetActiveFloor();
+    MINIMAP_SetFloor(0);
+    MINIMAP_SendTeamPing(4, 5, 0);
+    const firstFloorPing = MINIMAP_GetTeamPings().at(-1);
+    MINIMAP_SetFloor(2);
+    MINIMAP_SendTeamPing(9, -2, 2);
+    const thirdFloorPing = MINIMAP_GetTeamPings().at(-1);
+    const activeThirdFloor = MINIMAP_GetActiveFloor();
+    const activeButton = document.querySelector('#minimapFloorTabs button.active')?.dataset.floor;
+    MINIMAP_ToggleLarge();
+    return {
+      tabsVisible: getComputedStyle(document.getElementById('minimapFloorTabs')).display !== 'none',
+      labels: buttons.map(button => button.textContent),
+      initialFloor,
+      firstFloorPing: firstFloorPing?.floor,
+      thirdFloorPing: thirdFloorPing?.floor,
+      activeThirdFloor,
+      activeButton,
+    };
+  })()`);
+  if (!minimapFloors.tabsVisible
+      || minimapFloors.labels.join('|') !== '1F|2F|3F'
+      || minimapFloors.initialFloor !== 1
+      || minimapFloors.firstFloorPing !== 0
+      || minimapFloors.thirdFloorPing !== 2
+      || minimapFloors.activeThirdFloor !== 2
+      || minimapFloors.activeButton !== '2') {
+    throw new Error(`Manor minimap floor test failed: ${JSON.stringify(minimapFloors)}`);
+  }
+  console.log(JSON.stringify({ ...result, aiNavigation, minimapFloors }, null, 2));
 }
 
 async function cleanup() {

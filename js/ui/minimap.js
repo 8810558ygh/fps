@@ -14,9 +14,11 @@
     let expanded = false;
     let largeOverlay = null;
     let largeTitle = null;
+    let floorTabs = null;
     let largeMapKeyHeld = false;
     let pingMapId = null;
     let renderedFloor = null;
+    let selectedFloor = null;
     const teamPings = new Map();
     let localPingSequence = 0;
     const MAP_PING_TTL_MS = 5000;
@@ -50,6 +52,19 @@
         if (y >= 6.3) return 2;
         if (y >= 2.1) return 1;
         return 0;
+    }
+
+    function _floorFromY(y) {
+        const value = Number(y) || 0;
+        if (value >= 6.3) return 2;
+        if (value >= 2.1) return 1;
+        return 0;
+    }
+
+    function _activeMinimapFloor() {
+        const currentFloor = _currentMinimapFloor();
+        if (currentFloor == null) return null;
+        return expanded && selectedFloor != null ? selectedFloor : currentFloor;
     }
 
     function _colliderVisibleOnFloor(collider, floor) {
@@ -139,12 +154,16 @@
         if (!Number.isFinite(x) || !Number.isFinite(z)) return;
         const createdAt = Number(source.createdAt) || Date.now();
         const expiresAt = Number(source.expiresAt) || (createdAt + MAP_PING_TTL_MS);
+        const floor = Number.isInteger(Number(source.floor))
+            ? Math.max(0, Math.min(2, Number(source.floor)))
+            : null;
         teamPings.set(id, {
             id,
             x,
             z,
             team: source.team || p1?.team || 'blue',
             mapId: String(source.mapId || ''),
+            floor,
             name: String(source.name || ''),
             createdAt,
             expiresAt,
@@ -152,7 +171,7 @@
         _pruneTeamPings();
     }
 
-    function _sendTeamPing(x, z) {
+    function _sendTeamPing(x, z, floorOverride = null) {
         const mapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
             : 'battlefield';
@@ -161,12 +180,16 @@
             : 'self';
         const pingId = `${Date.now().toString(36)}-${(++localPingSequence).toString(36)}`;
         const createdAt = Date.now();
+        const floor = Number.isInteger(Number(floorOverride))
+            ? Math.max(0, Math.min(2, Number(floorOverride)))
+            : _currentMinimapFloor();
         const ping = {
             type: 'mapPing',
             id: `${ownerId}:${pingId}`,
             x,
             z,
             mapId,
+            floor,
             team: p1?.team || 'blue',
             name: typeof window.PROFILE_GetId === 'function'
                 ? window.PROFILE_GetId()
@@ -179,7 +202,7 @@
             && window.LAN?.active
             && window.LANNET?.connected
             && typeof window.LANNET.send === 'function') {
-            window.LANNET.send({ type: 'mapPing', pingId, mapId, x, z });
+            window.LANNET.send({ type: 'mapPing', pingId, mapId, x, z, floor });
         }
     }
 
@@ -189,6 +212,7 @@
         const currentMapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
             : 'battlefield';
+        const activeFloor = _activeMinimapFloor();
         const fontSize = Math.max(13, mapSize * (expanded ? 0.028 : 0.042));
         const radius = fontSize * 0.82;
         ctx.save();
@@ -198,6 +222,7 @@
         for (const ping of teamPings.values()) {
             if (ping.mapId !== currentMapId) continue;
             if (ping.team && p1?.team && ping.team !== p1.team) continue;
+            if (activeFloor != null && ping.floor != null && ping.floor !== activeFloor) continue;
             const point = _project(ping.x, ping.z, projection);
             ctx.beginPath();
             ctx.arc(point.x, point.y, radius + 1.6, 0, Math.PI * 2);
@@ -323,7 +348,7 @@
         const mapId = typeof getCurrentMapId === 'function'
             ? getCurrentMapId()
             : 'battlefield';
-        const minimapFloor = _currentMinimapFloor();
+        const minimapFloor = _activeMinimapFloor();
         renderedFloor = minimapFloor;
         staticCtx.clearRect(0, 0, s, s);
 
@@ -594,6 +619,7 @@
             if (target && state?.alive && state.connected !== false) {
                 return {
                     x: target.pos.x,
+                    y: target.pos.y,
                     z: target.pos.z,
                     yaw: target.yaw,
                     fov: p1.cam.fov,
@@ -605,6 +631,7 @@
         if (p1.deadUntil === Infinity) return null;
         return {
             x: p1.pos.x,
+            y: p1.pos.y,
             z: p1.pos.z,
             yaw: p1.yaw,
             fov: p1.cam.fov,
@@ -676,7 +703,7 @@
             teamPings.clear();
             pingMapId = currentMapId;
         }
-        const minimapFloor = _currentMinimapFloor();
+        const minimapFloor = _activeMinimapFloor();
         if (minimapFloor !== renderedFloor) {
             drawStatic();
             if (expanded && largeTitle && minimapFloor != null) {
@@ -699,7 +726,11 @@
             ? window.SECURITY_GetMinimapCameraInfo()
             : null;
         const marker = _currentViewMarker(cameraMarker);
-        if (marker) {
+        const activeFloor = _activeMinimapFloor();
+        const markerOnFloor = marker?.source === 'camera'
+            || activeFloor == null
+            || _floorFromY(marker?.y) === activeFloor;
+        if (marker && markerOnFloor) {
             const projectedMarker = _project(marker.x, marker.z, projection);
             const px = projectedMarker.x;
             const py = projectedMarker.y;
@@ -757,7 +788,7 @@
         }
 
         // ---- 摄像头操作者本人仍以普通队友点显示 ----
-        if (cameraMarker) {
+        if (cameraMarker && (activeFloor == null || _floorFromY(p1.pos.y) === activeFloor)) {
             const operator = _project(p1.pos.x, p1.pos.z, projection);
             const ox = operator.x;
             const oy = operator.y;
@@ -773,6 +804,7 @@
         // ---- 队友始终显示 ----
         const teammates = getMinimapTeammates();
         for (const teammate of teammates) {
+            if (activeFloor != null && _floorFromY(teammate.pos.y) !== activeFloor) continue;
             if (marker?.source === 'spectate' && teammate.netId === marker.targetId) {
                 continue;
             }
@@ -791,6 +823,7 @@
         // ---- 敌人：本人或任一队友/摄像头看到后显示 ----
         const enemies = getMinimapEnemies();
         for (const enemy of enemies) {
+            if (activeFloor != null && _floorFromY(enemy.pos.y) !== activeFloor) continue;
             if (!enemyVisible(enemy)) continue;
             // ★ 修改：坐标换算用 half
             const enemyPos = _project(enemy.pos.x, enemy.pos.z, projection);
@@ -836,23 +869,59 @@
         largeOverlay.innerHTML = [
             '<div class="minimap-large-head">',
             '  <strong id="minimapLargeTitle">战术地图</strong>',
+            '  <div class="minimap-floor-tabs" id="minimapFloorTabs">',
+            '    <button type="button" data-floor="0">1F</button>',
+            '    <button type="button" data-floor="1">2F</button>',
+            '    <button type="button" data-floor="2">3F</button>',
+            '  </div>',
             '  <span>点击地图标点 · 按 M 关闭</span>',
             '</div>',
         ].join('');
         document.body.appendChild(largeOverlay);
         largeTitle = largeOverlay.querySelector('#minimapLargeTitle');
+        floorTabs = largeOverlay.querySelector('#minimapFloorTabs');
+        floorTabs?.addEventListener('click', event => {
+            const button = event.target.closest('button[data-floor]');
+            if (!button) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setSelectedFloor(Number(button.dataset.floor));
+        });
+    }
+
+    function setSelectedFloor(floor) {
+        if (!Number.isInteger(floor) || floor < 0 || floor > 2) return;
+        selectedFloor = floor;
+        updateFloorTabs();
+        drawStatic();
+        draw();
+    }
+
+    function updateFloorTabs() {
+        if (!floorTabs) return;
+        const manor = getCurrentMapId?.() === 'medieval_manor';
+        floorTabs.style.display = manor ? 'flex' : 'none';
+        floorTabs.querySelectorAll('button[data-floor]').forEach(button => {
+            const floor = Number(button.dataset.floor);
+            button.classList.toggle('active', floor === selectedFloor);
+        });
+        if (largeTitle && manor) {
+            const floor = selectedFloor ?? _currentMinimapFloor();
+            largeTitle.textContent = `${_mapDisplayName()} · ${floor + 1}F · 战术地图`;
+        }
     }
 
     function openLargeMap() {
         if (expanded || typeof running === 'undefined' || !running || isOver()) return;
         _ensureLargeOverlay();
         expanded = true;
+        selectedFloor = _currentMinimapFloor();
         if (largeTitle) {
-            const floor = _currentMinimapFloor();
-            largeTitle.textContent = floor == null
+            largeTitle.textContent = selectedFloor == null
                 ? `${_mapDisplayName()} · 战术地图`
-                : `${_mapDisplayName()} · ${floor + 1}F · 战术地图`;
+                : `${_mapDisplayName()} · ${selectedFloor + 1}F · 战术地图`;
         }
+        updateFloorTabs();
         largeOverlay.appendChild(canvas);
         largeOverlay.style.display = 'flex';
         largeOverlay.setAttribute('aria-hidden', 'false');
@@ -866,6 +935,7 @@
     function closeLargeMap() {
         if (!expanded) return;
         expanded = false;
+        selectedFloor = null;
         document.body.classList.remove('minimap-large-open');
         canvas.classList.remove('minimap-expanded');
         if (largeOverlay) {
@@ -912,12 +982,14 @@
             event.clientY,
             _projection(mapSize)
         );
-        if (world) _sendTeamPing(world.x, world.z);
+        if (world) _sendTeamPing(world.x, world.z, _activeMinimapFloor());
     });
 
     window.MINIMAP_ToggleLarge = toggleLargeMap;
     window.MINIMAP_CloseLarge = closeLargeMap;
     window.MINIMAP_IsLarge = () => expanded;
+    window.MINIMAP_GetActiveFloor = () => _activeMinimapFloor();
+    window.MINIMAP_SetFloor = setSelectedFloor;
     window.MINIMAP_ApplyTeamPing = _applyTeamPing;
     window.MINIMAP_ClearTeamPings = () => teamPings.clear();
     window.MINIMAP_GetTeamPings = () => {

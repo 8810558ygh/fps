@@ -72,6 +72,35 @@ canvas {
     letter-spacing: 4px;
 }
 
+.minimap-floor-tabs {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    pointer-events: auto;
+}
+
+.minimap-floor-tabs button {
+    min-width: 42px;
+    padding: 5px 9px;
+    color: #8fa6b8;
+    border: 1px solid rgba(143, 166, 184, 0.3);
+    border-radius: 6px;
+    background: rgba(8, 18, 27, 0.8);
+    font: 800 11px Consolas, monospace;
+    cursor: pointer;
+}
+
+.minimap-floor-tabs button:hover {
+    color: #dcecf7;
+    border-color: rgba(109, 179, 255, 0.55);
+}
+
+.minimap-floor-tabs button.active {
+    color: #07111a;
+    border-color: #ffd24a;
+    background: #ffd24a;
+}
+
 #minimapLargeOverlay #minimap {
     position: relative !important;
     top: auto;
@@ -482,6 +511,11 @@ canvas {
     #minimapLargeOverlay { padding: 14px; gap: 9px; }
     .minimap-large-head { width: min(88vw, 760px); font-size: 9px; }
     .minimap-large-head strong { font-size: 12px; }
+    .minimap-floor-tabs button {
+        min-width: 34px;
+        padding: 4px 6px;
+        font-size: 10px;
+    }
     .throw-countdown {
         top: 38px;
         font-size: 13px;
