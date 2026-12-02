@@ -132,6 +132,22 @@
     const ironMat = _getColorMat(0x2b2c29);
     const glassMat = new THREE.MeshBasicMaterial({ color: 0x25343a, toneMapped: false });
     const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb868, toneMapped: false });
+    const candleMat = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
+    const clothRedMat = new THREE.MeshLambertMaterial({ color: 0x6e171b, side: THREE.DoubleSide });
+    const clothBlueMat = new THREE.MeshLambertMaterial({ color: 0x172d4d, side: THREE.DoubleSide });
+    const clothGreenMat = new THREE.MeshLambertMaterial({ color: 0x284128, side: THREE.DoubleSide });
+    const goldMat = new THREE.MeshLambertMaterial({ color: 0xa77a2c });
+    const linenMat = _getColorMat(0xd8ceb5);
+    const bookMats = [
+        _getColorMat(0x6b1f22),
+        _getColorMat(0x1f3b4c),
+        _getColorMat(0x3f5224),
+        _getColorMat(0x73562a),
+    ];
+    const plateGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.035, 12);
+    plateGeo._shared = true;
+    const gobletGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.22, 8);
+    gobletGeo._shared = true;
 
     function addBox(x, y, z, w, h, d, material, options = {}) {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -396,6 +412,296 @@
         currentMapGroup.add(light);
     }
 
+    function addRug(x, z, w, d, y, material = clothRedMat) {
+        const rug = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+        rug.rotation.x = -Math.PI / 2;
+        rug.position.set(x, y + 0.012, z);
+        rug.receiveShadow = true;
+        currentMapGroup.add(rug);
+        addBox(x, y + 0.02, z - d / 2 + 0.08, w, 0.02, 0.16, goldMat, {
+            collider: false,
+            castShadow: false,
+        });
+        addBox(x, y + 0.02, z + d / 2 - 0.08, w, 0.02, 0.16, goldMat, {
+            collider: false,
+            castShadow: false,
+        });
+    }
+
+    function addTable(x, z, w, d, baseY, floor) {
+        addBox(x, baseY + 0.76, z, w, 0.16, d, timberMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: floor,
+        });
+        for (const dx of [-w * 0.38, w * 0.38]) {
+            for (const dz of [-d * 0.34, d * 0.34]) {
+                addBox(x + dx, baseY, z + dz, 0.16, 0.76, 0.16, timberMat, {
+                    collider: false,
+                    platform: false,
+                });
+            }
+        }
+    }
+
+    function addBench(x, z, w, d, baseY, floor) {
+        addBox(x, baseY + 0.42, z, w, 0.14, d, timberMat, {
+            minimapKind: 'lowCover',
+            minimapFloor: floor,
+        });
+        for (const dx of [-w * 0.4, w * 0.4]) {
+            addBox(x + dx, baseY, z, 0.15, 0.42, d, timberMat, {
+                collider: false,
+                platform: false,
+            });
+        }
+    }
+
+    function addChair(x, z, baseY, facing = 0, floor = 0) {
+        addBox(x, baseY + 0.42, z, 0.72, 0.13, 0.68, timberMat, {
+            minimapKind: 'lowCover',
+            minimapFloor: floor,
+        });
+        addBox(x, baseY + 0.55, z + (facing >= 0 ? 0.3 : -0.3), 0.78, 1.05, 0.12, timberMat, {
+            collider: false,
+            platform: false,
+        });
+    }
+
+    function addBannerZ(x, y, z, width, height, facing, material = clothRedMat) {
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+        banner.position.set(x, y, z + facing * 0.055);
+        banner.rotation.y = facing > 0 ? 0 : Math.PI;
+        currentMapGroup.add(banner);
+        addBox(x, y + height / 2, z + facing * 0.07, width + 0.2, 0.12, 0.12, goldMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, y, z + facing * 0.075, 0.13, height, 0.1, goldMat, {
+            collider: false,
+            platform: false,
+        });
+    }
+
+    function addBannerX(x, y, z, width, height, facing, material = clothBlueMat) {
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+        banner.position.set(x + facing * 0.055, y, z);
+        banner.rotation.y = facing > 0 ? Math.PI / 2 : -Math.PI / 2;
+        currentMapGroup.add(banner);
+        addBox(x + facing * 0.07, y + height / 2, z, 0.12, 0.12, width + 0.2, goldMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x + facing * 0.075, y, z, 0.1, height, 0.13, goldMat, {
+            collider: false,
+            platform: false,
+        });
+    }
+
+    function addChandelier(x, ceilingY, z) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.07, 8, 28), ironMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(x, ceilingY - 1.25, z);
+        ring.castShadow = true;
+        currentMapGroup.add(ring);
+        addBox(x, ceilingY - 1.22, z, 0.08, 1.22, 0.08, ironMat, {
+            collider: false,
+            platform: false,
+        });
+        for (let i = 0; i < 10; i++) {
+            const angle = i * Math.PI * 2 / 10;
+            const cx = x + Math.cos(angle) * 1.55;
+            const cz = z + Math.sin(angle) * 1.55;
+            addBox(cx, ceilingY - 1.2, cz, 0.08, 0.35, 0.08, candleMat, {
+                collider: false,
+                platform: false,
+                castShadow: false,
+            });
+        }
+    }
+
+    function addFireplaceZ(x, z, baseY, width = 4.6, facing = -1) {
+        addBox(x - width / 2, baseY, z, 0.55, 3.0, 0.78, stoneMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: Math.round(baseY / STOREY_H),
+        });
+        addBox(x + width / 2, baseY, z, 0.55, 3.0, 0.78, stoneMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: Math.round(baseY / STOREY_H),
+        });
+        addBox(x, baseY + 2.55, z, width + 0.55, 0.55, 0.85, stoneMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: Math.round(baseY / STOREY_H),
+            platform: false,
+        });
+        addBox(x, baseY + 0.15, z + facing * 0.05, width - 0.8, 1.9, 0.12, darkMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, baseY + 0.18, z + facing * 0.15, width - 1.7, 0.13, 0.16, glowMat, {
+            collider: false,
+            platform: false,
+            castShadow: false,
+        });
+    }
+
+    function addBed(x, z, baseY, floor, blanketMat = clothBlueMat) {
+        addBox(x, baseY + 0.35, z, 3.0, 0.32, 4.1, timberMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: floor,
+        });
+        addBox(x, baseY + 0.62, z + 0.1, 2.75, 0.35, 3.6, linenMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, baseY + 0.82, z + 0.65, 2.8, 0.16, 2.2, blanketMat, {
+            collider: false,
+            platform: false,
+        });
+        for (const dx of [-1.35, 1.35]) {
+            for (const dz of [-1.9, 1.9]) {
+                addBox(x + dx, baseY, z + dz, 0.16, 2.4, 0.16, timberMat, {
+                    collider: false,
+                    platform: false,
+                });
+            }
+        }
+        addBox(x, baseY + 2.38, z, 3.2, 0.18, 4.35, clothBlueMat, {
+            collider: false,
+            platform: false,
+        });
+    }
+
+    function addBookshelfX(x, z, baseY, floor, width = 3.2, height = 2.35, facing = 1) {
+        addBox(x, baseY, z, 0.5, height, width, timberMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: floor,
+        });
+        for (let row = 0; row < 4; row++) {
+            const y = baseY + 0.35 + row * 0.48;
+            for (let i = 0; i < 7; i++) {
+                const bookH = 0.26 + (i % 3) * 0.035;
+                addBox(x + facing * 0.27, y, z - width * 0.4 + i * width * 0.13,
+                    0.15, bookH, 0.2, bookMats[(row + i) % bookMats.length], {
+                        collider: false,
+                        platform: false,
+                        castShadow: false,
+                    });
+            }
+        }
+    }
+
+    function addArmorStand(x, z, baseY, floor) {
+        addBox(x, baseY, z, 1.0, 0.25, 1.0, stoneMat, {
+            minimapKind: 'lowCover',
+            minimapFloor: floor,
+        });
+        addBox(x, baseY + 0.25, z, 0.22, 1.15, 0.22, ironMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, baseY + 1.35, z, 0.85, 0.65, 0.38, ironMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, baseY + 1.95, z, 0.43, 0.55, 0.4, ironMat, {
+            collider: false,
+            platform: false,
+        });
+        const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.8, 8), timberMat);
+        spear.position.set(x + 0.72, baseY + 1.6, z);
+        spear.castShadow = true;
+        currentMapGroup.add(spear);
+    }
+
+    function addWoodBarrel(x, y, z) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.48, 1.0, 12), timberMat);
+        barrel.position.set(x, y + 0.5, z);
+        barrel.castShadow = barrel.receiveShadow = true;
+        barrel.userData.mapStatic = true;
+        currentMapGroup.add(barrel);
+        wallMeshes.push(barrel);
+        colliders.push({
+            x0: x - 0.48, x1: x + 0.48,
+            z0: z - 0.48, z1: z + 0.48,
+            bottom: y, top: y + 1.0,
+            minimapKind: 'lowCover',
+            minimapFloor: Math.round(y / STOREY_H),
+        });
+    }
+
+    function addSconceTorch(x, y, z) {
+        addBox(x, y, z, 0.18, 0.55, 0.18, ironMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, y + 0.55, z, 0.14, 0.28, 0.14, glowMat, {
+            collider: false,
+            platform: false,
+            castShadow: false,
+        });
+    }
+
+    function addTableSetting(x, y, z) {
+        const plate = new THREE.Mesh(plateGeo, goldMat);
+        plate.position.set(x, y, z);
+        plate.castShadow = false;
+        currentMapGroup.add(plate);
+        const goblet = new THREE.Mesh(gobletGeo, goldMat);
+        goblet.position.set(x + 0.28, y + 0.09, z);
+        goblet.castShadow = false;
+        currentMapGroup.add(goblet);
+    }
+
+    function addChest(x, z, baseY, floor, rotationY = 0) {
+        addBox(x, baseY, z, 1.7, 0.75, 0.95, timberMat, {
+            minimapKind: 'obstacle',
+            minimapFloor: floor,
+            rotationY,
+        });
+        addBox(x, baseY + 0.63, z, 1.76, 0.12, 1.0, ironMat, {
+            collider: false,
+            platform: false,
+            rotationY,
+        });
+    }
+
+    function addPaintingZ(x, y, z, width, height, facing, color = 0x345065) {
+        const painting = new THREE.Mesh(
+            new THREE.PlaneGeometry(width, height),
+            _getColorMat(color)
+        );
+        painting.position.set(x, y, z + facing * 0.045);
+        painting.rotation.y = facing > 0 ? 0 : Math.PI;
+        currentMapGroup.add(painting);
+        addBox(x, y - height / 2 - 0.09, z + facing * 0.06, width + 0.25, 0.15, 0.12, goldMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x, y + height / 2 + 0.09, z + facing * 0.06, width + 0.25, 0.15, 0.12, goldMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x - width / 2 - 0.09, y, z + facing * 0.06, 0.15, height + 0.22, 0.12, goldMat, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x + width / 2 + 0.09, y, z + facing * 0.06, 0.15, height + 0.22, 0.12, goldMat, {
+            collider: false,
+            platform: false,
+        });
+    }
+
+    function addCurtainsZ(x, y, z, width, height, facing, material = clothRedMat) {
+        addBox(x - width / 2 - 0.2, y - height / 2, z + facing * 0.08, 0.42, height, 0.18, material, {
+            collider: false,
+            platform: false,
+        });
+        addBox(x + width / 2 + 0.2, y - height / 2, z + facing * 0.08, 0.42, height, 0.18, material, {
+            collider: false,
+            platform: false,
+        });
+    }
+
     registerMap('medieval_manor', {
         name: '中世纪庄园',
         hideGround: true,
@@ -420,10 +726,29 @@
 
             // 庄园外墙与入口。
             addBox(0, 0, HALF_Z, HALF_X * 2, 2.6, 0.9, stoneMat, { minimapKind: 'wall' });
-            addBox(-35, 0, -HALF_Z, 24, 2.6, 0.9, stoneMat, { minimapKind: 'wall' });
-            addBox(35, 0, -HALF_Z, 24, 2.6, 0.9, stoneMat, { minimapKind: 'wall' });
+            addBox(0, 0, -HALF_Z, HALF_X * 2, 2.6, 0.9, stoneMat, { minimapKind: 'wall' });
             addBox(-HALF_X, 0, 0, 0.9, 2.6, HALF_Z * 2, stoneMat, { minimapKind: 'wall' });
             addBox(HALF_X, 0, 0, 0.9, 2.6, HALF_Z * 2, stoneMat, { minimapKind: 'wall' });
+            for (const x of [-40, -28, -16, -4, 8, 20, 32, 40]) {
+                addBox(x, 2.6, -HALF_Z, 1.15, 0.22, 1.12, stoneMat, {
+                    collider: false,
+                    platform: false,
+                });
+                addBox(x, 2.6, HALF_Z, 1.15, 0.22, 1.12, stoneMat, {
+                    collider: false,
+                    platform: false,
+                });
+            }
+            for (const z of [-30, -18, -6, 6, 18, 30]) {
+                addBox(-HALF_X, 2.6, z, 1.12, 0.22, 1.15, stoneMat, {
+                    collider: false,
+                    platform: false,
+                });
+                addBox(HALF_X, 2.6, z, 1.12, 0.22, 1.15, stoneMat, {
+                    collider: false,
+                    platform: false,
+                });
+            }
 
             // 中央大厅：石砌底层、高大山墙和陡坡屋顶。
             wallZ(14, 0, -11, 11, [[-3.2, 3.2]], stoneMat, 0, 9.1);
@@ -460,6 +785,45 @@
                 minimapKind: 'obstacle',
                 minimapFloor: 0,
             });
+            addRug(0, 4.2, 6.2, 15.5, 0.015);
+            addRug(0, -4.8, 8.2, 3.0, 0.64, clothRedMat);
+            addTable(-3.8, 5.6, 2.8, 7.4, 0, 0);
+            addTable(3.8, 5.6, 2.8, 7.4, 0, 0);
+            addBench(-2.0, 5.6, 0.55, 6.1, 0, 0);
+            addBench(2.0, 5.6, 0.55, 6.1, 0, 0);
+            addTable(0, -5.15, 7.8, 1.35, 0.62, 0);
+            addChair(-3.1, -6.35, 0.62, -1, 0);
+            addChair(0, -6.45, 0.62, -1, 0);
+            addChair(3.1, -6.35, 0.62, -1, 0);
+            addFireplaceZ(6.5, -8.55, 0, 4.4, 1);
+            addArmorStand(-8.4, -6.0, 0, 0);
+            addArmorStand(8.3, -2.2, 0, 0);
+            addBannerZ(-10.68, 5.2, -2.0, 1.6, 3.2, 1, clothRedMat);
+            addBannerZ(10.68, 5.2, 3.8, 1.6, 3.2, -1, clothBlueMat);
+            addBannerZ(-6.7, 5.6, 13.65, 1.45, 3.0, -1, clothGreenMat);
+            addBannerZ(6.7, 5.6, 13.65, 1.45, 3.0, -1, clothRedMat);
+            for (const [x, z] of [[-3.8, 3.1], [-3.8, 7.8], [3.8, 3.1], [3.8, 7.8], [-2.7, -5.1], [2.7, -5.1]]) {
+                addBox(x, 0.92, z, 0.07, 0.5, 0.07, candleMat, {
+                    collider: false,
+                    platform: false,
+                    castShadow: false,
+                });
+            }
+            for (const z of [2.8, 4.5, 6.2, 7.9]) {
+                addTableSetting(-3.8, 0.95, z);
+                addTableSetting(3.8, 0.95, z);
+                addTableSetting(-3.25, 0.95, z + 0.18);
+                addTableSetting(4.35, 0.95, z - 0.18);
+            }
+            for (const x of [-2.5, 0, 2.5]) {
+                addTableSetting(x, 1.57, -5.15);
+            }
+            for (const x of [-8.5, -4.2, 4.2, 8.5]) {
+                addCurtainsZ(x, 6.3, 14.18, 1.6, 3.15, 1, clothRedMat);
+            }
+            addChest(-2.2, 12.1, 0, 0, Math.PI / 2);
+            addChest(2.2, 12.1, 0, 0, -Math.PI / 2);
+            addChandelier(0, 9.0, 4.2);
 
             // 2F 回廊：中央大厅挑空，四边走道。
             addFloorPiece(-10.3, 2.5, 1.4, 23, 1);
@@ -518,6 +882,35 @@
             addWindowZ(-17, 2.2, 10.3, 1.6, 1.9, 1);
             addWindowZ(-20.3, 6.2, 10.3, 1.35, 1.85, 1);
             addWindowZ(-14, 6.2, 10.3, 1.35, 1.85, 1);
+            addTable(-17.1, 3.7, 5.4, 2.0, 0, 0);
+            addBench(-17.1, 5.2, 4.3, 0.48, 0, 0);
+            addBox(-21.8, 0, -3.6, 1.4, 2.9, 4.5, stoneMat, {
+                minimapKind: 'obstacle',
+                minimapFloor: 0,
+            });
+            addBox(-21.05, 0.18, -3.6, 0.14, 1.35, 3.3, glowMat, {
+                collider: false,
+                platform: false,
+                castShadow: false,
+            });
+            for (const [x, z] of [[-20.8, 7.6], [-19.5, 8.2], [-13.2, 7.4]]) {
+                addWoodBarrel(x, 0, z);
+            }
+            for (const x of [-19.0, -17.2, -15.4]) {
+                addTableSetting(x, 0.95, 4.0);
+            }
+            addBookshelfX(-22.55, 4.2, 0, 0, 3.4, 2.35, 1);
+            addArmorStand(-12.2, -5.8, 0, 0);
+            addBed(-20.0, -3.8, F2, 1, clothGreenMat);
+            addTable(-21.0, 4.6, 2.7, 1.6, F2, 1);
+            addChair(-21.0, 6.0, F2, 1, 1);
+            addRug(-17.0, 2.4, 7.4, 9.5, F2 + 0.015, clothBlueMat);
+            addFireplaceZ(-15.0, 9.68, F2, 4.0, -1);
+            addBannerX(-22.7, 6.5, 1.3, 1.5, 2.8, 1, clothBlueMat);
+            addChest(-21.3, -6.5, F2, 1, Math.PI / 2);
+            addChest(-12.3, -5.6, F2, 1, -Math.PI / 2);
+            addPaintingZ(-17.0, 6.1, 10.62, 2.3, 1.65, -1, 0x40536b);
+            addCurtainsZ(-17.0, 6.2, 10.18, 1.6, 2.6, 1, clothBlueMat);
 
             // 东侧领主套房翼：石砌底层、木构上层、三层和烟囱。
             wallZ(11, 0, 11, 24, [[15, 19]], stoneMat, 0, F2);
@@ -541,6 +934,40 @@
             for (const [z, y] of [[-5, 2.1], [4, 2.1], [-5, 6.4], [4, 6.4], [-5, 10.6], [4, 10.6]]) {
                 addWindowX(24.33, y, z, 1.35, 1.8, 1);
             }
+            addBookshelfX(23.4, -5.3, 0, 0, 4.0, 2.4, -1);
+            addBookshelfX(23.4, 5.2, 0, 0, 3.4, 2.4, -1);
+            for (const [x, z] of [[13.1, 7.4], [14.2, 8.1], [22.5, -7.3]]) {
+                addWoodBarrel(x, 0, z);
+            }
+            addTable(16.8, -0.4, 4.6, 2.0, 0, 0);
+            for (const x of [15.5, 17.0, 18.5]) addTableSetting(x, 0.95, -0.4);
+            addArmorStand(13.3, -6.1, 0, 0);
+            addArmorStand(22.1, 8.1, 0, 0);
+
+            addRug(14.1, -2.1, 5.0, 9.8, F2 + 0.015, clothBlueMat);
+            addBed(14.2, -4.0, F2, 1, clothBlueMat);
+            addTable(14.6, 5.2, 3.2, 1.8, F2, 1);
+            addChair(14.6, 6.7, F2, 1, 1);
+            addBookshelfX(23.45, 5.8, F2, 1, 3.4, 2.45, -1);
+            addFireplaceZ(18.1, 10.65, F2, 4.1, -1);
+            addBannerZ(13.8, 6.4, 10.65, 1.55, 3.1, -1, clothBlueMat);
+            addBannerZ(21.0, 6.4, 10.65, 1.55, 3.1, -1, clothRedMat);
+            addArmorStand(22.2, -2.6, F2, 1);
+            addChest(22.0, -8.2, F2, 1, Math.PI / 2);
+            addChest(12.4, 8.2, F2, 1, -Math.PI / 2);
+            addPaintingZ(16.4, 6.9, 10.58, 2.2, 1.7, -1, 0x59452b);
+            addCurtainsZ(14.0, 6.4, 10.18, 1.35, 2.6, 1, clothBlueMat);
+            addCurtainsZ(21.0, 6.4, 10.18, 1.35, 2.6, 1, clothRedMat);
+            addRug(14.2, -1.5, 5.2, 8.8, F3 + 0.015, clothGreenMat);
+            addBed(14.2, -3.7, F3, 2, clothGreenMat);
+            addTable(14.5, 5.4, 3.0, 1.7, F3, 2);
+            addBookshelfX(23.45, 4.3, F3, 2, 3.2, 2.35, -1);
+            addBannerX(23.68, 10.8, 0.8, 1.45, 2.8, -1, clothGreenMat);
+            addChest(23.2, -8.0, F3, 2, Math.PI / 2);
+            addChest(12.4, 8.1, F3, 2, -Math.PI / 2);
+            addPaintingZ(16.2, 11.0, 10.58, 2.2, 1.6, -1, 0x334323);
+            addCurtainsZ(14.0, 10.6, 10.18, 1.35, 2.5, 1, clothGreenMat);
+            addCurtainsZ(21.0, 10.6, 10.18, 1.35, 2.5, 1, clothGreenMat);
 
             // 北侧石塔。
             const towerTop = 13.65;
@@ -563,6 +990,23 @@
                 minimapHidden: true,
                 minimapFloor: 2,
             });
+            addTable(0, -17.1, 5.6, 2.1, 0, 0);
+            addArmorStand(-4.1, -18.4, 0, 0);
+            addArmorStand(4.1, -18.4, 0, 0);
+            addBannerZ(-3.2, 5.2, -11.65, 1.35, 3.0, -1, clothRedMat);
+            addBannerZ(3.2, 5.2, -11.65, 1.35, 3.0, -1, clothBlueMat);
+            addBed(-2.1, -18.1, F2, 1, clothRedMat);
+            addTable(3.8, -17.0, 2.8, 1.8, F2, 1);
+            addChair(3.8, -15.8, F2, 1, 1);
+            addRug(0, -17.0, 7.2, 7.8, F3 + 0.015, clothRedMat);
+            addTable(0, -17.0, 6.2, 2.4, F3, 2);
+            for (const [x, z] of [[-3.8, -17], [3.8, -17], [0, -19.4]]) {
+                addChair(x, z, F3, z < -17 ? 1 : -1, 2);
+            }
+            addBannerZ(-3.5, 11.3, -11.65, 1.35, 3.0, -1, clothBlueMat);
+            addBannerZ(3.5, 11.3, -11.65, 1.35, 3.0, -1, clothRedMat);
+            addSconceTorch(-5.62, 5.5, -16.8);
+            addSconceTorch(5.62, 5.5, -16.8);
 
             // 小礼拜堂：西北侧高窄山墙，打破左右对称。
             wallZ(-9, 0, -23, -13, [[-19, -16]], stoneMat, 0, 7.7);
@@ -572,6 +1016,25 @@
             addGableRoofZ(-18, -14.5, 10.4, 11, 7.7, 4.2);
             addWindowZ(-19.6, 5.0, -8.72, 1.25, 3.4, 1);
             addWindowZ(-16.2, 5.0, -8.72, 1.25, 3.4, 1);
+            addTable(-18, -18.5, 5.4, 1.45, 0, 0);
+            addBox(-18, 1.0, -18.5, 3.8, 0.14, 0.7, goldMat, {
+                collider: false,
+                platform: false,
+            });
+            for (const z of [-11.5, -13.2, -14.9]) {
+                addBench(-20.1, z, 3.2, 0.55, 0, 0);
+                addBench(-15.9, z, 3.2, 0.55, 0, 0);
+            }
+            for (const x of [-20.2, -18, -15.8]) {
+                addBox(x, 1.12, -18.45, 0.08, 0.52, 0.08, candleMat, {
+                    collider: false,
+                    platform: false,
+                    castShadow: false,
+                });
+            }
+            addBannerZ(-18, 4.7, -8.7, 2.0, 3.8, 1, clothGreenMat);
+            addSconceTorch(-22.6, 3.2, -14.5);
+            addSconceTorch(-13.4, 3.2, -14.5);
 
             // 前门楼与双塔。
             wallZ(30, 0, -9, 9, [[-3.1, 3.1]], stoneMat, 0, 8.3);
@@ -592,6 +1055,10 @@
                 collider: false,
                 platform: false,
             });
+            addBannerZ(-6.0, 4.5, 23.15, 1.45, 3.0, -1, clothRedMat);
+            addBannerZ(6.0, 4.5, 23.15, 1.45, 3.0, -1, clothBlueMat);
+            addSconceTorch(-2.8, 2.0, 23.2);
+            addSconceTorch(2.8, 2.0, 23.2);
 
             // 前院石墙、马厩、水井和花园。
             wallX(-30, 0, 14, 24, [[17, 21]], stoneMat, 0, 2.2);
