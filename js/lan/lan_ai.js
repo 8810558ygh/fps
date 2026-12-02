@@ -1012,7 +1012,13 @@ function _lanAIPrepTick(unit, dt, now) {
     if (!unit.prepGoal || now >= unit.nextPrepGoalAt
         || Math.hypot(player.pos.x - unit.prepGoal.x, player.pos.z - unit.prepGoal.z) < 0.8) {
         const center = unit.spawn || player.pos;
-        unit.prepGoal = window.LAN_AI_NAV?.randomPointNear(center.x, center.z, 9, 2.5)
+        unit.prepGoal = window.LAN_AI_NAV?.randomPointNear(
+            center.x,
+            center.z,
+            9,
+            2.5,
+            player.pos.y
+        )
             || { x: center.x, y: player.pos.y, z: center.z };
         unit.nextPrepGoalAt = now + 2200 + Math.random() * 2200;
     }
@@ -1044,12 +1050,14 @@ function _lanAIPatrolGoal(unit, now) {
             minDistance: LAN.mode === 'survival' ? 7 : 14,
             towardX: enemySpawn?.x,
             towardZ: enemySpawn?.z,
+            fromY: unit.player.pos.y,
         }
     ) || window.LAN_AI_NAV?.randomPointNear(
         unit.player.pos.x,
         unit.player.pos.z,
         18,
-        7
+        7,
+        unit.player.pos.y
     ) || null;
     unit.nextPatrolGoalAt = now + 5600 + Math.random() * 3400;
     return unit.patrolGoal;
@@ -1183,8 +1191,14 @@ function _lanAIUpdateUnit(unit, state, now, dt) {
             y: target.player.pos.y,
             z: target.player.pos.z - nz * keepDistance + tz * 1.8,
         };
-        if (!window.LAN_AI_NAV?.isWalkable(goal.x, goal.z, 0.45)) {
-            goal = window.LAN_AI_NAV?.randomPointNear(player.pos.x, player.pos.z, 5, 2) || null;
+        if (!window.LAN_AI_NAV?.isWalkable(goal.x, goal.z, 0.45, goal.y)) {
+            goal = window.LAN_AI_NAV?.randomPointNear(
+                player.pos.x,
+                player.pos.z,
+                5,
+                2,
+                player.pos.y
+            ) || null;
         }
     } else if (target.lastKnownPos) {
         unit.brainState = 'investigate';

@@ -715,7 +715,7 @@
         },
         spawns: {
             p1: { x: 0, z: 33, yaw: 0 },
-            p2: { x: 0, z: -31, yaw: Math.PI },
+            p2: { x: 0, z: -26, yaw: Math.PI },
         },
 
         build() {

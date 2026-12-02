@@ -164,6 +164,45 @@ async function main() {
         .map(c => c.bottom || 0)),
     };
   })()`);
+  const aiNavigation = await evaluate(`(() => {
+    const paths = {
+      blueToThird: LAN_AI_NAV.findPath(
+        { x: 0, y: 0, z: 32 },
+        { x: 14, y: 8.6, z: 1 }
+      ),
+      redToThird: LAN_AI_NAV.findPath(
+        { x: 0, y: 0, z: -26 },
+        { x: -17, y: 8.6, z: 1 }
+      ),
+      blueToHall: LAN_AI_NAV.findPath(
+        { x: 0, y: 0, z: 32 },
+        { x: 0, y: 0, z: 4.8 }
+      ),
+      redToHall: LAN_AI_NAV.findPath(
+        { x: 0, y: 0, z: -26 },
+        { x: 0, y: 0, z: 4.8 }
+      ),
+    };
+    const length = path => path.reduce((total, point, index) => {
+      if (!index) return total;
+      const previous = path[index - 1];
+      return total + Math.hypot(
+        point.x - previous.x,
+        point.y - previous.y,
+        point.z - previous.z
+      );
+    }, 0);
+    return {
+      blueToThirdMaxY: Math.max(0, ...paths.blueToThird.map(point => point.y)),
+      redToThirdMaxY: Math.max(0, ...paths.redToThird.map(point => point.y)),
+      blueToThirdLength: length(paths.blueToThird),
+      redToThirdLength: length(paths.redToThird),
+      blueToHallLength: length(paths.blueToHall),
+      redToHallLength: length(paths.redToHall),
+      blueToThirdPoints: paths.blueToThird.length,
+      redToThirdPoints: paths.redToThird.length,
+    };
+  })()`);
 
   const expected = [
     ['west12', -8.5, 4.3],
@@ -183,7 +222,15 @@ async function main() {
   if (result.thirdFloorCeiling < 13.4) {
     throw new Error(`Third floor height is too low: ${result.thirdFloorCeiling}`);
   }
-  console.log(JSON.stringify(result, null, 2));
+  if (aiNavigation.blueToThirdMaxY < 8.5
+      || aiNavigation.redToThirdMaxY < 8.5
+      || aiNavigation.blueToThirdPoints < 8
+      || aiNavigation.redToThirdPoints < 8
+      || aiNavigation.blueToHallLength <= 0
+      || aiNavigation.redToHallLength <= 0) {
+    throw new Error(`Manor AI navigation failed: ${JSON.stringify(aiNavigation)}`);
+  }
+  console.log(JSON.stringify({ ...result, aiNavigation }, null, 2));
 }
 
 async function cleanup() {

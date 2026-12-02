@@ -37,7 +37,7 @@ const TEAM_MAP_SPAWNS = Object.freeze({
   },
   medieval_manor: {
     blue: { x: 0, z: 33, yaw: 0 },
-    red: { x: 0, z: -31, yaw: Math.PI },
+    red: { x: 0, z: -26, yaw: Math.PI },
   },
 });
 
