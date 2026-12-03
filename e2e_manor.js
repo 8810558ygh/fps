@@ -139,7 +139,23 @@ async function main() {
     fullscreen: await window.electronAPI.isFullscreen(),
     pointerLockError: window.__GAME_POINTER_LOCK_ERROR || ''
   }))()`);
-  await evaluate('document.exitPointerLock(); true');
+  await evaluate(`
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true
+    }));
+    true;
+  `);
+  await waitFor(
+    () => evaluate(`(async () => (
+      !document.pointerLockElement
+      && !(await window.electronAPI.isFullscreen())
+    ))()`),
+    5000,
+    'Escape fullscreen exit'
+  );
 
   const aiFireVisual = await evaluate(`(() => {
     const before = EFFECTS_GetVisibleTracerCount();

@@ -16,6 +16,7 @@ const PROFILE_SCHEMA_VERSION = 1;
 const MAX_MATCH_HISTORY = 500;
 
 let mainWindow = null;
+let escapeShouldExitFullscreen = false;
 let serverProcess = null;
 let serverPort = 0;
 let discoverySocket = null;
@@ -556,6 +557,23 @@ async function createWindow() {
   });
   mainWindow.webContents.setZoomFactor(1);
   mainWindow.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
+    const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    if (!win?.isFullScreen() || !escapeShouldExitFullscreen) return;
+    escapeShouldExitFullscreen = false;
+    win.setFullScreen(false);
+    win.webContents.executeJavaScript(
+      'if (document.pointerLockElement) document.exitPointerLock();',
+      true
+    ).catch(() => {});
+  });
+  mainWindow.on('enter-full-screen', () => {
+    escapeShouldExitFullscreen = true;
+  });
+  mainWindow.on('leave-full-screen', () => {
+    escapeShouldExitFullscreen = false;
+  });
   mainWindow.loadURL(`http://127.0.0.1:${serverPort}/`);
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -573,6 +591,10 @@ ipcMain.handle('window:set-fullscreen', (event, enabled) => {
 ipcMain.handle('window:is-fullscreen', event => {
   const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
   return !!win?.isFullScreen();
+});
+ipcMain.handle('window:set-escape-fullscreen', (_event, enabled) => {
+  escapeShouldExitFullscreen = enabled !== false;
+  return escapeShouldExitFullscreen;
 });
 ipcMain.handle('window:capture-game', async event => {
   const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;

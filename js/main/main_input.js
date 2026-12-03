@@ -83,10 +83,21 @@ renderer.domElement.addEventListener('click', () => {
 });
 
 document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === renderer.domElement) {
+    const locked = document.pointerLockElement === renderer.domElement;
+    window.electronAPI?.setEscapeFullscreen?.(locked);
+    if (locked) {
         _pointerLockRetryCount = 0;
     }
 });
+
+window.addEventListener('keydown', event => {
+    if (event.code !== 'Escape' || event.defaultPrevented) return;
+    const target = event.target;
+    if (target instanceof HTMLElement
+        && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    window.electronAPI?.setFullscreen?.(false);
+}, false);
 
 document.addEventListener('mousemove', e => {
     if (document.pointerLockElement === renderer.domElement && running && !isOver()) {
