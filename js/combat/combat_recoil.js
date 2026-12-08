@@ -101,16 +101,26 @@ function updateRecoilRecovery(p, dt, now) {
 
     const r = p.recoil;
     const timeSinceLastShot = now - r.lastShotTime;
+    const override = p.weapon?.recoilRecovery || {};
+    const delayMs = Number.isFinite(override.delayMs)
+        ? override.delayMs
+        : RECOIL_RECOVER_DELAY_MS;
+    const recoverRate = Number.isFinite(override.rate)
+        ? override.rate
+        : RECOIL_RECOVER_RATE;
+    const minThreshold = Number.isFinite(override.minThreshold)
+        ? override.minThreshold
+        : RECOIL_MIN_THRESHOLD;
 
-    if (timeSinceLastShot < RECOIL_RECOVER_DELAY_MS) return;
+    if (timeSinceLastShot < delayMs) return;
 
-    const decay = 1 - Math.exp(-RECOIL_RECOVER_RATE * dt);
+    const decay = 1 - Math.exp(-recoverRate * dt);
 
     r.offsetPitch *= (1 - decay);
     r.offsetYaw   *= (1 - decay);
 
-    if (Math.abs(r.offsetPitch) < RECOIL_MIN_THRESHOLD) r.offsetPitch = 0;
-    if (Math.abs(r.offsetYaw)   < RECOIL_MIN_THRESHOLD) r.offsetYaw   = 0;
+    if (Math.abs(r.offsetPitch) < minThreshold) r.offsetPitch = 0;
+    if (Math.abs(r.offsetYaw)   < minThreshold) r.offsetYaw   = 0;
 
     if (r.offsetPitch === 0 && r.offsetYaw === 0) {
         r.bulletCount = 0;

@@ -182,7 +182,8 @@ function updateHUD(now) {
             const remain = (p.reloadEnd - now) / 1000;
             ammoText = `换弹中 ${remain.toFixed(1)}s`;
         }
-        ammoHtml = ammoText + ` <span class="rsv">/ ${p.reserve}</span>`;
+        const reserveText = p.weapon?.infiniteReserve ? '∞' : p.reserve;
+        ammoHtml = ammoText + ` <span class="rsv">/ ${reserveText}</span>`;
         wtagText = p.weapon.name;
 
         const tips = [];

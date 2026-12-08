@@ -910,9 +910,9 @@
             addRug(0, 4.2, 6.2, 15.5, 0.015);
             addRug(0, -4.8, 8.2, 3.0, 0.64, clothRedMat);
             addTable(-3.8, 5.6, 2.8, 7.4, 0, 0);
-            addTable(3.8, 5.6, 2.8, 7.4, 0, 0);
+            addTable(2.8, 5.6, 2.2, 7.4, 0, 0);
             addBench(-2.0, 5.6, 0.55, 6.1, 0, 0);
-            addBench(2.0, 5.6, 0.55, 6.1, 0, 0);
+            addBench(1.35, 5.6, 0.55, 6.1, 0, 0);
             addTable(0, -5.15, 7.8, 1.35, 0.62, 0);
             addChair(-3.1, -6.35, 0.62, -1, 0);
             addChair(0, -6.45, 0.62, -1, 0);
@@ -926,7 +926,7 @@
             addBannerZ(6.7, 5.6, 13.65, 1.45, 3.0, -1, clothRedMat);
             addBannerZ(-10.64, 3.1, 7.5, 2.5, 2.6, 1, tapestryMat);
             addBannerZ(10.64, 3.1, -5.8, 2.5, 2.6, -1, tapestryMat);
-            for (const [x, z] of [[-3.8, 3.1], [-3.8, 7.8], [3.8, 3.1], [3.8, 7.8], [-2.7, -5.1], [2.7, -5.1]]) {
+            for (const [x, z] of [[-3.8, 3.1], [-3.8, 7.8], [2.8, 3.1], [2.8, 7.8], [-2.7, -5.1], [2.7, -5.1]]) {
                 addBox(x, 0.92, z, 0.07, 0.5, 0.07, candleMat, {
                     collider: false,
                     platform: false,
@@ -935,9 +935,9 @@
             }
             for (const z of [2.8, 4.5, 6.2, 7.9]) {
                 addTableSetting(-3.8, 0.95, z);
-                addTableSetting(3.8, 0.95, z);
+                addTableSetting(2.8, 0.95, z);
                 addTableSetting(-3.25, 0.95, z + 0.18);
-                addTableSetting(4.35, 0.95, z - 0.18);
+                addTableSetting(3.35, 0.95, z - 0.18);
             }
             for (const x of [-2.5, 0, 2.5]) {
                 addTableSetting(x, 1.57, -5.15);
@@ -968,7 +968,9 @@
             // 东西翼楼板。东翼三层，西翼两层。
             addFloorPiece(13.7, 1, 5.4, 20, 1);
             addFloorPiece(21.3, 1, 5.4, 20, 1);
-            addFloorPiece(17.5, -3.35, 2.2, 11.3, 1);
+            // 东翼一层楼梯的井口覆盖整段梯跑，并保留顶部连接平台。
+            addFloorPiece(17.5, -3.6, 2.2, 10.8, 1);
+            addFloorPiece(17.5, 1.75, 2.2, 0.9, 1);
             addFloorPiece(17.5, 10.5, 2.2, 1, 1);
             addFloorPiece(-17, 1, 12, 18, 1);
             addFloorPiece(0, -15.5, 12, 13, 1);
@@ -985,11 +987,18 @@
             addFloorPiece(0, -15.5, 12, 13, 2);
             addFloorPiece(0, -7, 22, 4, 2);
 
-            // 四条主楼梯：大厅西侧、东翼下层、东翼上层、西翼上层。
+            // 五条主楼梯：大厅西侧、大厅中央、东翼下层、东翼上层、西翼上层。
+            // 大厅中央楼梯位于挑空中，避免蓝队出生侧独占二楼入口。
             addStairRun(-8.5, 12.7, 2.2, 0, 0);
+            addStairRun(4.9, 0, 1.8, 0, 0, 1);
+            addFloorPiece(5.1, 7.8, 1.8, 2.0, 1);
             addStairRun(17.5, 10, 2.2, 0, 0);
             addStairRun(21, 2, 2.2, F2, 1);
             addStairRun(-18.5, 8, 2.2, F2, 1);
+            // 两侧和南侧护栏防止从二楼直接跌入东翼楼梯井。
+            addRailX(F2, 16.42, 2.2, 10, 1);
+            addRailX(F2, 18.58, 2.2, 10, 1);
+            addRailZ(F2, 10, 16.4, 18.6, 1);
 
             // 西侧厨房/服务翼。
             const westLowerH = F2;

@@ -3,10 +3,11 @@
     'use strict';
 
     const STORAGE_KEY = 'pvp_weapon_skins_v1';
-    const WEAPON_TYPES = ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'];
+    const WEAPON_TYPES = ['rifle', 'revolver', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'];
 
     const SKINS = {
         rifle: [{ id: 'default', name: '原版' }],
+        revolver: [{ id: 'default', name: '原版' }],
         sniper: [{ id: 'default', name: '原版' }],
         shotgun: [{ id: 'default', name: '原版' }],
         odin: [{ id: 'default', name: '原版' }],
@@ -76,6 +77,7 @@
         }
         const globals = {
             rifle: window.__HD_RIFLE,
+            revolver: window.__HD_REVOLVER,
             sniper: window.__HD_SNIPER,
             shotgun: window.__HD_SHOTGUN,
             odin: window.__HD_ODIN,

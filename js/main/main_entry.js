@@ -6,6 +6,8 @@
 function exitToLobby() {
     audio();
 
+    if (typeof window.PAUSE_MENU_Hide === 'function') window.PAUSE_MENU_Hide();
+    if (typeof window.AIM_LOCK_Reset === 'function') window.AIM_LOCK_Reset();
     running = false;
     gameState = 'idle';
     if (typeof SETTINGS_CancelPerformanceMode === 'function') {
@@ -46,6 +48,8 @@ window.exitToLobby = exitToLobby;
 function returnToOnlineRoom(isRemote) {
     audio();
 
+    if (typeof window.PAUSE_MENU_Hide === 'function') window.PAUSE_MENU_Hide();
+    if (typeof window.AIM_LOCK_Reset === 'function') window.AIM_LOCK_Reset();
     running = false;
     gameState = 'idle';
     if (typeof SETTINGS_CancelPerformanceMode === 'function') {
@@ -106,6 +110,8 @@ document.getElementById('exitBtn').addEventListener('click', (e) => {
 function enterGame(mode) {
     audio();
 
+    if (typeof window.PAUSE_MENU_Hide === 'function') window.PAUSE_MENU_Hide();
+    if (typeof window.AIM_LOCK_Reset === 'function') window.AIM_LOCK_Reset();
     if (typeof window.SETTINGS_Close === 'function') window.SETTINGS_Close();
 
     if (!window.getCurrentMapId() && window.loadMap) {
@@ -134,6 +140,8 @@ window.enterGame = enterGame;
 // ============================================================
 function enterSurvival() {
     audio();
+    if (typeof window.PAUSE_MENU_Hide === 'function') window.PAUSE_MENU_Hide();
+    if (typeof window.AIM_LOCK_Reset === 'function') window.AIM_LOCK_Reset();
     if (typeof window.SETTINGS_Close === 'function') window.SETTINGS_Close();
 
     window.GAME_setMode('survival');
@@ -174,6 +182,19 @@ document.getElementById('lobbyOnlineBtn').addEventListener('click', () => {
 
 document.getElementById('lobbyLanBtn').addEventListener('click', () => {
     audio();
+    if (typeof window.LAN_DOMAIN_ShouldUseEntry === 'function') {
+        window.LAN_DOMAIN_ShouldUseEntry().then(useEntry => {
+            if (useEntry && typeof window.LAN_DOMAIN_OpenEntry === 'function') {
+                window.LAN_DOMAIN_OpenEntry();
+                return;
+            }
+            if (typeof lanShowLobby === 'function') lanShowLobby();
+        }).catch(error => {
+            console.warn('[lan-domain] 入口状态判断失败', error);
+            if (typeof lanShowLobby === 'function') lanShowLobby();
+        });
+        return;
+    }
     if (typeof lanShowLobby === 'function') lanShowLobby();
 });
 

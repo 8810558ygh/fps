@@ -9,10 +9,10 @@
         return;
     }
 
-    const ALL_WEAPON_TYPES = ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'];
+    const ALL_WEAPON_TYPES = ['rifle', 'revolver', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'];
 
     const WEAPON_NAMES = {
-        rifle: '狂徒', sniper: '冥驹', shotgun: '判官',
+        rifle: '狂徒', revolver: '正义', sniper: '冥驹', shotgun: '判官',
         odin: '奥丁', knife: '军刀',
         smoke: '烟雾弹', flash: '闪光弹',
         medkit: '医疗包',
@@ -81,6 +81,7 @@
 
             const soundFns = [
                 ['sShootRifle',    () => sShootRifle(silent)],
+                ['sShootRevolver', () => sShootRevolver(silent)],
                 ['sShootSniper',   () => sShootSniper(silent)],
                 ['sShootShotgun',  () => sShootShotgun(silent)],
                 ['sShootOdin',     () => sShootOdin(silent)],

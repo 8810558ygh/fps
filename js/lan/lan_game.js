@@ -25,7 +25,11 @@ const LAN = {
     roundReportCache: null,
     roundReportVisible: false,
     localInfo: null,
-    inviteUrl: '',
+    localDirectAddress: '',
+    inviteCode: '',
+    remoteDomain: '',
+    codeGeneratePromise: null,
+    codeRoomCode: '',
     reconnectPending: false,
     hostExitHandled: false,
     returnedToRoom: false,
@@ -51,6 +55,7 @@ const LAN_TEAM_COLORS = {
 };
 
 const LAN_MATCH_OUTCOME_MS = 2200;
+const LAN_REMOTE_DOMAIN_STORAGE_KEY = 'heroes-duel-remote-domain-v1';
 
 const LAN_MAP_NAMES = Object.freeze({
     battlefield: '战场',
@@ -123,78 +128,212 @@ function _lanPrepareHitMeshes(player) {
     player.team = player === p1 ? LAN.playerStates.get(LAN.selfId)?.team : player.team;
 }
 
+function _lanSetCodeHint(text, isError = false) {
+    const hint = _lanEl('lanAlternateUrls');
+    if (!hint) return;
+    hint.textContent = text || '';
+    hint.classList.toggle('error', !!isError);
+}
+
+function _lanRemoteDomainHint(text, isError = false) {
+    const hint = _lanEl('lanRemoteDomainHint');
+    if (!hint) return;
+    hint.textContent = text || '';
+    hint.classList.toggle('error', !!isError);
+}
+
+function _lanStoredRemoteDomain() {
+    const value = String(
+        localStorage.getItem(LAN_REMOTE_DOMAIN_STORAGE_KEY) || ''
+    ).trim().toLowerCase();
+    if (!value) return '';
+    try {
+        return window.LAN_DOMAIN_NormalizeInput(value).host;
+    } catch {
+        return '';
+    }
+}
+
+function _lanGenerateHostCode(room) {
+    if (!window.electronAPI
+        || typeof window.electronAPI.getLocalInfo !== 'function'
+        || typeof window.LAN_DOMAIN_EncodeAddress !== 'function') {
+        LAN.inviteCode = '';
+        _lanSetCodeHint('房主联机码仅支持 Electron 安装版', true);
+        return Promise.resolve(false);
+    }
+    if (LAN.inviteCode && LAN.codeRoomCode === room.code) return Promise.resolve(true);
+    LAN.codeRoomCode = room.code;
+    LAN.codeGeneratePromise = window.electronAPI.getLocalInfo()
+        .then(local => {
+            LAN.localInfo = local;
+            const endpoint = (local?.httpUrls || []).find(item => (
+                /^http:\/\/(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(item.url)
+            ));
+            if (!endpoint?.url) {
+                throw new Error('未检测到可用的局域网 IPv4 地址');
+            }
+            LAN.localDirectAddress = endpoint.url
+                .replace(/^http:\/\//i, '')
+                .replace(/\/+$/, '');
+            return window.LAN_DOMAIN_EncodeAddress(endpoint.url);
+        })
+        .then(domain => {
+            LAN.inviteCode = String(domain || '').toLowerCase();
+            _lanSetCodeHint(
+                `网页玩家可输入此联机码，或直接输入 IP：${LAN.localDirectAddress}`
+            );
+            return true;
+        })
+        .catch(error => {
+            LAN.inviteCode = '';
+            _lanSetCodeHint(
+                error.message || '房主联机码生成失败',
+                true
+            );
+            return false;
+        })
+        .finally(() => {
+            LAN.codeGeneratePromise = null;
+            const input = _lanEl('lanInviteDomain');
+            if (input) input.value = LAN.inviteCode || '';
+        });
+    return LAN.codeGeneratePromise;
+}
+
+async function _lanStopPublishingDomain() {
+    LAN.inviteCode = '';
+    LAN.localDirectAddress = '';
+    LAN.codeRoomCode = '';
+    LAN.codeGeneratePromise = null;
+}
+
 async function _lanUpdateRoomInvite(room, isOwner) {
     const panel = _lanEl('lanShareInvite');
-    const input = _lanEl('lanInviteUrl');
-    const alternate = _lanEl('lanAlternateUrls');
+    const input = _lanEl('lanInviteDomain');
+    const remoteInput = _lanEl('lanRemoteDomainInput');
+    const remoteValue = _lanEl('lanRemoteDomain');
     const copyButton = _lanEl('lanCopyInviteBtn');
     if (!panel || !input) return;
 
     if (!isOwner) {
-        LAN.inviteUrl = '';
+        LAN.inviteCode = '';
         panel.style.display = 'none';
+        await _lanStopPublishingDomain();
         return;
     }
 
-    let urls = [];
-    try {
-        if (window.electronAPI && typeof window.electronAPI.getLocalInfo === 'function') {
-            if (!LAN.localInfo) LAN.localInfo = await window.electronAPI.getLocalInfo();
-            urls = (LAN.localInfo?.httpUrls || [])
-                .map(item => item.url)
-                .filter(Boolean);
-        } else if (/^https?:$/.test(location.protocol)
-            && !['127.0.0.1', 'localhost'].includes(location.hostname)) {
-            urls = [location.origin];
-        }
-    } catch (error) {
-        console.warn('[lan] 获取局域网地址失败', error);
-    }
-
-    urls = [...new Set(urls)];
     panel.style.display = 'block';
-    if (urls.length === 0) {
-        LAN.inviteUrl = '';
-        input.value = '未检测到可用的局域网地址';
-        if (copyButton) copyButton.disabled = true;
-        if (alternate) alternate.textContent = '请确认电脑已连接 Wi-Fi 或网线';
-        return;
+    input.value = LAN.inviteCode || '';
+    if (copyButton) copyButton.disabled = !LAN.inviteCode;
+    if (!LAN.inviteCode) {
+        _lanSetCodeHint('正在把房主地址编译为短联机码…');
     }
+    await _lanGenerateHostCode(room);
+    input.value = LAN.inviteCode || '';
+    if (copyButton) copyButton.disabled = !LAN.inviteCode;
 
-    LAN.inviteUrl = `${urls[0]}/?lanRoom=${encodeURIComponent(room.code)}`;
-    input.value = LAN.inviteUrl;
-    if (copyButton) copyButton.disabled = false;
-    if (alternate) {
-        alternate.textContent = urls.length > 1
-            ? `备用地址：${urls.slice(1).map(url => `${url}/?lanRoom=${encodeURIComponent(room.code)}`).join('  ·  ')}`
-            : '朋友需要和房主连接到同一个局域网';
-    }
+    LAN.remoteDomain = _lanStoredRemoteDomain();
+    if (remoteInput) remoteInput.value = LAN.remoteDomain;
+    if (remoteValue) remoteValue.value = LAN.remoteDomain;
+    const remoteCopy = _lanEl('lanCopyRemoteDomainBtn');
+    if (remoteCopy) remoteCopy.disabled = !LAN.remoteDomain;
+    let localPort = '';
+    try {
+        if (window.electronAPI
+            && typeof window.electronAPI.getLocalInfo === 'function') {
+            if (!LAN.localInfo) LAN.localInfo = await window.electronAPI.getLocalInfo();
+            localPort = new URL(LAN.localInfo.httpUrl).port;
+        }
+    } catch {}
+    _lanRemoteDomainHint(
+        LAN.remoteDomain
+            ? `远程域名已保存。Sakura 本地端口：${localPort || '8090'}；不玩时请关闭隧道。`
+            : `不同网络联机时，把 Sakura 本地端口映射到 ${localPort || '8090'}，再填写服务商给出的域名。`
+    );
 }
 
-async function _lanCopyInviteUrl() {
-    const input = _lanEl('lanInviteUrl');
-    if (!input || !LAN.inviteUrl) {
-        lanNotify('当前没有可复制的局域网网址');
+async function _lanCopyDomain(value, emptyMessage, successMessage) {
+    if (!value) {
+        lanNotify(emptyMessage);
         return;
     }
     try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(LAN.inviteUrl);
+            await navigator.clipboard.writeText(value);
         } else {
-            input.select();
+            const helper = document.createElement('textarea');
+            helper.value = value;
+            helper.style.position = 'fixed';
+            helper.style.opacity = '0';
+            document.body.appendChild(helper);
+            helper.select();
             document.execCommand('copy');
+            helper.remove();
         }
-        lanNotify('邀请网址已复制，发给同一局域网内的朋友');
+        lanNotify(successMessage);
     } catch {
-        input.select();
-        document.execCommand('copy');
-        lanNotify('邀请网址已选中，请按 Ctrl+C 复制');
+        lanNotify('复制失败，请手动选择域名');
     }
+}
+
+async function _lanCopyInviteCode() {
+    await _lanCopyDomain(
+        LAN.inviteCode,
+        '当前没有可复制的局域网联机码',
+        '局域网联机码已复制'
+    );
+}
+
+function _lanSaveRemoteDomain() {
+    const input = _lanEl('lanRemoteDomainInput');
+    const raw = input ? input.value.trim() : '';
+    if (!raw) {
+        localStorage.removeItem(LAN_REMOTE_DOMAIN_STORAGE_KEY);
+        LAN.remoteDomain = '';
+        const value = _lanEl('lanRemoteDomain');
+        if (value) value.value = '';
+        const copy = _lanEl('lanCopyRemoteDomainBtn');
+        if (copy) copy.disabled = true;
+        _lanRemoteDomainHint('远程联机域名已清除');
+        return;
+    }
+    try {
+        const normalized = window.LAN_DOMAIN_NormalizeInput(raw);
+        if (normalized.protocol !== 'https:') {
+            throw new Error('远程联机域名必须使用 HTTPS');
+        }
+        LAN.remoteDomain = normalized.host;
+        localStorage.setItem(
+            LAN_REMOTE_DOMAIN_STORAGE_KEY,
+            LAN.remoteDomain
+        );
+        if (input) input.value = LAN.remoteDomain;
+        const value = _lanEl('lanRemoteDomain');
+        if (value) value.value = LAN.remoteDomain;
+        const copy = _lanEl('lanCopyRemoteDomainBtn');
+        if (copy) copy.disabled = false;
+        _lanRemoteDomainHint(
+            '远程联机域名已保存；玩家需要把它填写到网页版的联机入口。'
+        );
+    } catch (error) {
+        _lanRemoteDomainHint(error.message || '远程联机域名格式不正确', true);
+        input?.focus();
+    }
+}
+
+async function _lanCopyRemoteDomain() {
+    await _lanCopyDomain(
+        LAN.remoteDomain,
+        '尚未填写远程联机域名',
+        '远程联机域名已复制'
+    );
 }
 
 function _lanReturnToMainAfterHostExit(message) {
     if (LAN.hostExitHandled) return;
     LAN.hostExitHandled = true;
+    void _lanStopPublishingDomain();
     window.LAN_VOICE_stop?.();
     clearTimeout(LAN.connectionLostTimer);
     LAN.connectionLostTimer = 0;
@@ -556,8 +695,8 @@ function lanShowLobby() {
     const serverHint = _lanEl('lanServerHint');
     if (serverHint) {
         serverHint.textContent = window.electronAPI
-            ? '房主点击创建房间后分享房间码；其他玩家在同一局域网内输入房间码即可加入。'
-            : '请通过主机启动的局域网地址打开游戏。房间状态与回合由局域网服务器统一管理。';
+            ? '房主创建房间后会获得短联机码；其他玩家从网页版输入联机码或 IP 进入大厅，再输入房间码加入。'
+            : '这是房主的游戏大厅。输入 5 位房间码即可加入当前服务器。';
     }
     if (_lanEl('lobbyOverlay')) _lanEl('lobbyOverlay').style.display = 'none';
     if (_lanEl('lanLobbyOverlay')) _lanEl('lanLobbyOverlay').style.display = 'flex';
@@ -679,12 +818,15 @@ function _lanBindUI() {
 
     on('lanBackBtn', () => {
         if (typeof SETTINGS_CancelLanPreload === 'function') SETTINGS_CancelLanPreload();
+        void _lanStopPublishingDomain();
         _lanHideLobby();
         if (_lanEl('lobbyOverlay')) _lanEl('lobbyOverlay').style.display = 'flex';
     });
     on('lanCreateBtn', _lanCreateRoom);
     on('lanJoinBtn', _lanJoinRoom);
-    on('lanCopyInviteBtn', _lanCopyInviteUrl);
+    on('lanCopyInviteBtn', _lanCopyInviteCode);
+    on('lanSaveRemoteDomainBtn', _lanSaveRemoteDomain);
+    on('lanCopyRemoteDomainBtn', _lanCopyRemoteDomain);
     on('lanSwitchBlue', () => LANNET.send({ type: 'switchTeam', team: 'blue' }));
     on('lanSwitchRed', () => LANNET.send({ type: 'switchTeam', team: 'red' }));
     on('lanReadyBtn', () => {
@@ -693,7 +835,7 @@ function _lanBindUI() {
     });
     on('lanStartBtn', () => LANNET.send({ type: 'startMatch' }));
     on('lanLeaveRoomBtn', () => {
-        location.reload();
+        void _lanStopPublishingDomain().finally(() => location.reload());
     });
     on('lanReturnRoomBtn', () => {
         if (_historySummaryOpen) {
@@ -1386,6 +1528,7 @@ function LAN_ShowHistorySummary(match) {
             battlefield: '战场',
             desert: '沙漠',
             indoor_complex: '设备间',
+            medieval_manor: '庄园',
         };
         const date = new Date(match.playedAt);
         const dateText = Number.isNaN(date.getTime())
@@ -1621,7 +1764,8 @@ function _lanHandleEvent(msg) {
 
     if (msg.type === 'shotVisual') {
         const p = msg.payload || {};
-        const sound = msg.weapon === 'sniper' ? 'sniper'
+        const sound = msg.weapon === 'revolver' ? 'revolver'
+            : msg.weapon === 'sniper' ? 'sniper'
             : msg.weapon === 'shotgun' ? 'shotgun'
             : msg.weapon === 'odin' ? 'odin' : 'rifle';
         if (typeof emitWorldSound === 'function') {

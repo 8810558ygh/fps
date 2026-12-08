@@ -51,14 +51,32 @@ document.write(`
 
                 <div id="lanShareInvite" class="lan-share-invite" style="display:none;">
                     <div class="lan-share-copy">
-                        <strong>局域网邀请网址</strong>
-                        <small>同一个局域网内的玩家打开这个网址，会自动加入当前房间。</small>
+                        <strong>局域网联机码</strong>
+                        <small>网页玩家输入此联机码或房主 IP，进入本大厅后再输入房间码。</small>
                     </div>
                     <div class="lan-share-row">
-                        <input id="lanInviteUrl" type="text" readonly>
-                        <button id="lanCopyInviteBtn" class="lan-primary-btn" type="button">复制网址</button>
+                        <input id="lanInviteDomain" type="text" readonly
+                               placeholder="正在生成联机码…">
+                        <button id="lanCopyInviteBtn" class="lan-primary-btn" type="button">复制联机码</button>
                     </div>
                     <div id="lanAlternateUrls" class="lan-share-alternate"></div>
+                    <div class="lan-share-divider"></div>
+                    <div class="lan-share-copy">
+                        <strong>远程联机域名</strong>
+                        <small>启动 Sakura 等内网穿透后，在这里填写服务商给出的域名。</small>
+                    </div>
+                    <div class="lan-share-row">
+                        <input id="lanRemoteDomainInput" type="text"
+                               autocomplete="url" spellcheck="false"
+                               placeholder="例如 abc.natfrp.com">
+                        <button id="lanSaveRemoteDomainBtn" class="lan-secondary-btn" type="button">保存域名</button>
+                    </div>
+                    <div class="lan-share-row lan-remote-copy-row">
+                        <input id="lanRemoteDomain" type="text" readonly
+                               placeholder="尚未填写远程联机域名">
+                        <button id="lanCopyRemoteDomainBtn" class="lan-primary-btn" type="button">复制远程域名</button>
+                    </div>
+                    <div id="lanRemoteDomainHint" class="lan-share-alternate"></div>
                 </div>
 
                 <div class="lan-teams">

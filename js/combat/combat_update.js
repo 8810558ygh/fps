@@ -1,6 +1,12 @@
 // ===== js/combat_update.js – 玩家 / 目标 每帧更新 =====
 
 function updatePlayer(p, dt, now) {
+    if (p.id === 1
+        && typeof gameMode !== 'undefined'
+        && (gameMode === 'ai' || gameMode === 'online' || gameMode === 'lan')
+        && typeof window.AIM_LOCK_Update === 'function') {
+        window.AIM_LOCK_Update(p, dt, now);
+    }
     if (now < p.deadUntil) {
         p.baseVisible = false;
         p.aiming = false; p.aimStage = 0;
@@ -11,6 +17,7 @@ function updatePlayer(p, dt, now) {
         return;
     }
     p.baseVisible = true;
+    if (p.input && !p.input.fire) p.input.triggerPressed = false;
 
     // 滑索
     if (typeof updateZiplineMovement === 'function') {
@@ -75,7 +82,12 @@ function updatePlayer(p, dt, now) {
     if (!p.isMelee && !p.isSmoke && !p.isFlash && !p.isMedkit) {
         if (p.reloadEnd > 0 && now >= p.reloadEnd) {
             const w = p.weapon, need = w.mag - p.ammo, take = Math.min(need, p.reserve);
-            p.ammo += take; p.reserve -= take;
+            if (w.infiniteReserve) {
+                p.ammo = Math.min(w.mag, p.ammo + Math.max(0, need));
+                p.reserve = Number.isFinite(w.startReserve) ? w.startReserve : p.reserve;
+            } else {
+                p.ammo += take; p.reserve -= take;
+            }
             p.reloadEnd = 0;
             if (p.id === 1
                 && typeof gameMode !== 'undefined'
@@ -91,9 +103,10 @@ function updatePlayer(p, dt, now) {
         if (p.boltEnd > 0 && now >= p.boltEnd) p.boltEnd = 0;
     }
 
-    const wantAim = !!p.input.aim && !_stunned && !_healing;
+    const weaponCanAim = !p.weapon || p.weapon.canAim !== false;
+    const wantAim = !!p.input.aim && !_stunned && !_healing && weaponCanAim;
     const canAim = !p.isMelee && !p.isSmoke && !p.isFlash && !p.isMedkit && (gameState === 'combat')
-                   && (now >= p.boltEnd) && (p.reloadEnd <= now);
+                   && weaponCanAim && (now >= p.boltEnd) && (p.reloadEnd <= now);
     p.aiming = wantAim && canAim;
 
     let targetFov = BASE_FOV;

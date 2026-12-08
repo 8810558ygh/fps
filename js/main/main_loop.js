@@ -213,6 +213,15 @@ function render() {
 // ============================================================
 function collectLocalInput(p) {
     if (!p) return;
+    if (typeof _isAnyPanelOpen === 'function' && _isAnyPanelOpen()) {
+        p.input.forward = 0;
+        p.input.right = 0;
+        p.input.jump = false;
+        p.input.crouch = false;
+        p.input.fire = false;
+        p.input.aim = false;
+        return;
+    }
     let f = 0, s = 0;
     if (keys['KeyW']) f += 1;
     if (keys['KeyS']) f -= 1;
@@ -257,8 +266,10 @@ function loop() {
     const lanSpectateId = isLan && p1.deadUntil === Infinity
         ? window.LAN?.spectateNetId || null
         : null;
+    const locallyPaused = typeof window.PAUSE_MENU_ShouldFreezeGame === 'function'
+        && window.PAUSE_MENU_ShouldFreezeGame();
 
-    if (running) {
+    if (running && !locallyPaused) {
         if (isLan) {
             const prevPX = p1.pos.x;
             const prevPY = p1.pos.y;

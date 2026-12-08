@@ -5,6 +5,10 @@ function tryFire(p, now) {
     if (gameState !== 'combat') return;
     if (p.isMelee || p.isSmoke || p.isFlash) return;
     if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
+    if (p.weapon?.semiAuto) {
+        if (!p.input?.triggerPressed) return;
+        p.input.triggerPressed = false;
+    }
 
     const w = p.weapon;
     const hitRange = _weaponHitRange(w);
@@ -32,9 +36,16 @@ function tryFire(p, now) {
         if (p.id === 1) mouse.aim = false;
     }
 
+    if (w.key === 'revolver') {
+        const viewmodel = p.vm && p.vm.children[0];
+        const cylinder = viewmodel?.userData?.revolverCylinder;
+        if (cylinder) cylinder.rotation.z += Math.PI / 3;
+    }
+
     const _fxEyeY = p.pos.y + p.eyeH;
     const _fxIsSelf = (p.id === 1);
     switch (w.key) {
+        case 'revolver': emitWorldSound('revolver', p.pos.x, _fxEyeY, p.pos.z, _fxIsSelf); break;
         case 'sniper':  emitWorldSound('sniper',  p.pos.x, _fxEyeY, p.pos.z, _fxIsSelf); break;
         case 'shotgun': emitWorldSound('shotgun', p.pos.x, _fxEyeY, p.pos.z, _fxIsSelf); break;
         case 'odin':    emitWorldSound('odin',    p.pos.x, _fxEyeY, p.pos.z, _fxIsSelf); break;
@@ -42,7 +53,7 @@ function tryFire(p, now) {
     }
     if (p.muzzle) p.muzzle.intensity = 2.2;
 
-    if (typeof window.spawnShellCasing === 'function') {
+    if (w.key !== 'revolver' && typeof window.spawnShellCasing === 'function') {
         window.spawnShellCasing(p, now);
     }
 

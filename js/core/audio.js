@@ -77,6 +77,69 @@ function sShootRifle(dest) {
     o.start(t); o.stop(t + 0.08);
 }
 
+function sShootRevolver(dest) {
+    const ac = audio(), t = ac.currentTime;
+    const dst = _resolveAudioDest(dest);
+
+    const bus = ac.createGain();
+    bus.gain.value = 0.92;
+    bus.connect(dst);
+
+    function noiseBurst(type, fromHz, toHz, q, peak, duration, delay = 0) {
+        const start = t + delay;
+        const src = ac.createBufferSource();
+        src.buffer = noiseBuf;
+        const filter = ac.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.setValueAtTime(fromHz, start);
+        filter.frequency.exponentialRampToValueAtTime(toHz, start + duration);
+        filter.Q.value = q;
+        const gain = ac.createGain();
+        env(gain, start, peak, duration);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(bus);
+        src.start(start);
+        src.stop(start + duration + 0.02);
+    }
+
+    function tone(type, fromHz, toHz, peak, duration, delay = 0) {
+        const start = t + delay;
+        const osc = ac.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(fromHz, start);
+        osc.frequency.exponentialRampToValueAtTime(toHz, start + duration);
+        const gain = ac.createGain();
+        env(gain, start, peak, duration);
+        osc.connect(gain);
+        gain.connect(bus);
+        osc.start(start);
+        osc.stop(start + duration + 0.02);
+    }
+
+    // 第一声：清脆、短促的枪口爆响，不用长低频铺底。
+    noiseBurst('bandpass', 2900, 1050, 0.72, 0.78, 0.095);
+    noiseBurst('highpass', 4300, 2300, 0.42, 0.40, 0.038);
+    noiseBurst('lowpass', 1500, 560, 0.68, 0.40, 0.07, 0.004);
+
+    // 枪体冲击只负责“砰”的力度，衰减更快、音高更高。
+    tone('triangle', 205, 76, 0.50, 0.085);
+    tone('sine', 112, 58, 0.16, 0.13, 0.006);
+
+    // 第二下：短促反射声，形成左轮干净利落的“砰、砰”。
+    noiseBurst('bandpass', 920, 380, 0.82, 0.20, 0.055, 0.066);
+
+    // 左轮特有的短促金属共鸣，压低到辅助层。
+    tone('sine', 1580, 1180, 0.022, 0.075, 0.016);
+    tone('sine', 2100, 1660, 0.013, 0.055, 0.022);
+
+    // 转轮/击锤的轻微机械声。
+    noiseBurst('highpass', 4300, 3200, 0.8, 0.065, 0.026, 0.052);
+
+    // 只保留很短的中低频尾音，避免再次变成低沉的轰声。
+    noiseBurst('lowpass', 460, 220, 0.75, 0.075, 0.115, 0.055);
+}
+
 function sShootSniper(dest) {
     const ac = audio(), t = ac.currentTime;
     const dst = _resolveAudioDest(dest);

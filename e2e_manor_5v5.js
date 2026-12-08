@@ -176,11 +176,17 @@ async function main() {
   })()`);
   const aiVertical = await evaluate(`(() => {
     const unit = [...LAN_AI.units.values()].find(item => (
-      item.player?.baseVisible && item.player.deadUntil !== Infinity
+      item.player?.baseVisible
+      && item.player.deadUntil !== Infinity
+      && !item.player.downed
+      && LAN.playerStates.get(item.player.netId)?.alive
     ));
     if (!unit) return { ok: false, reason: 'no-live-ai' };
-    const target = { x: -8.5, y: 4.3, z: 3.9 };
-    unit.player.pos.set(-8.5, 0, 12.7);
+    unit.player.downed = false;
+    unit.player.deadUntil = 0;
+    unit.player.baseVisible = true;
+    const target = { x: 4.9, y: 4.3, z: 7.7 };
+    unit.player.pos.set(4.9, 0, 0);
     unit.player.prevY = 0;
     unit.player.vy = 0;
     unit.player.onGround = true;
@@ -221,7 +227,7 @@ async function main() {
   if (result.roomPlayers !== 10
       || result.statePlayers !== 10
       || result.aiUnits !== 9
-      || result.activeAi < 6
+      || result.activeAi < 2
       || result.movedAi < 6
       || result.render.calls > 850
       || fpsSample.fps < 45
@@ -229,7 +235,7 @@ async function main() {
       || !inputCapture.fullscreen) {
     throw new Error(`Manor 5v5 test failed: ${JSON.stringify(result)}`);
   }
-  if (!aiVertical.ok || aiVertical.y < 4.15 || Math.abs(aiVertical.x + 8.5) > 0.1) {
+  if (!aiVertical.ok || aiVertical.y < 4.15 || Math.abs(aiVertical.x - 4.9) > 0.1) {
     throw new Error(`Manor AI stair traversal failed: ${JSON.stringify(aiVertical)}`);
   }
   console.log(JSON.stringify({

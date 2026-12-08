@@ -24,6 +24,7 @@ const WORLD_GAIN = 2.2;
 const SOUND_DEFS = {
     //                 maxDist  rolloff  refDist  baseVol  life
     rifle:        { maxDist: 45,  rolloff: 3.2, refDist: 5,   baseVol: 3.60, life: 200 },
+    revolver:     { maxDist: 52,  rolloff: 3.0, refDist: 5,   baseVol: 4.30, life: 260 },
     sniper:       { maxDist: 60,  rolloff: 2.8, refDist: 5,   baseVol: 4.00, life: 450 },
     shotgun:      { maxDist: 42,  rolloff: 3.2, refDist: 5,   baseVol: 3.60, life: 320 },
     odin:         { maxDist: 45,  rolloff: 3.2, refDist: 5,   baseVol: 2.60, life: 150 },
@@ -58,7 +59,7 @@ const SOUND_DEFS = {
 const SELF_GAIN = {
     footstep: 0.22,
     landing:  0.40,
-    rifle: 0.50, sniper: 0.50, shotgun: 0.50, odin: 0.50,
+    rifle: 0.50, revolver: 0.56, sniper: 0.50, shotgun: 0.50, odin: 0.50,
     hit: 0.55, kill: 0.55,
     reload: 0.85, empty: 0.85, pickup: 0.85,
     melee: 0.80, smokeThrow: 0.80, flashThrow: 0.80,
@@ -90,7 +91,7 @@ const SELF_GAIN = {
 //     · 房主开火命中客户端时 → sourceSeat = 房主 ≠ 自己 → 不跳过，正常听到命中
 // ============================================================
 const ACTION_SOUND_NAMES = new Set([
-    'rifle', 'sniper', 'shotgun', 'odin',
+    'rifle', 'revolver', 'sniper', 'shotgun', 'odin',
     'melee', 'reload', 'empty',
     'footstep', 'landing',
     'hit',
@@ -352,6 +353,7 @@ function _createSpatialOutput(x, y, z, def, selfGain, soundName) {
 function _dispatchSound(name, out, extra) {
     switch (name) {
         case 'rifle':         sShootRifle(out);                          break;
+        case 'revolver':      sShootRevolver(out);                       break;
         case 'sniper':        sShootSniper(out);                         break;
         case 'shotgun':       sShootShotgun(out);                        break;
         case 'odin':          sShootOdin(out);                           break;

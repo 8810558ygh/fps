@@ -184,15 +184,30 @@ if (fireBtn) {
             }
             return;
         }
+        if (typeof p1 !== 'undefined' && p1 && p1.input) {
+            p1.input.triggerPressed = true;
+        }
+        if (typeof p1 !== 'undefined' && p1 && p1.weapon?.semiAuto
+            && running && !isOver() && gameState === 'combat'
+            && typeof tryFire === 'function') {
+            tryFire(p1, performance.now());
+            p1.input.triggerPressed = false;
+        }
         mouse.leftDown = true;
     }, { passive: false });
     fireBtn.addEventListener('touchend', (e) => {
         e.preventDefault();
         mouse.leftDown = false;
+        if (typeof p1 !== 'undefined' && p1 && p1.input) {
+            p1.input.triggerPressed = false;
+        }
         _requestFuseRelease();
     }, { passive: false });
     fireBtn.addEventListener('touchcancel', () => {
         mouse.leftDown = false;
+        if (typeof p1 !== 'undefined' && p1 && p1.input) {
+            p1.input.triggerPressed = false;
+        }
         if (typeof p1 !== 'undefined' && p1 && p1.throwFuseActive && typeof cancelThrowFuse === 'function') {
             cancelThrowFuse(p1);
         }
@@ -272,11 +287,22 @@ if (weaponBtn) {
             return;
         }
         if (gameState === 'combat') {
-            let newKey;
-            if (p1.isMelee)      newKey = 'smoke';
-            else if (p1.isSmoke) newKey = 'flash';
-            else if (p1.isFlash) newKey = p1.primaryWeaponKey || 'rifle';
-            else                 newKey = 'knife';
+            const slots = _isSurvivalMode()
+                ? [
+                    p1.primaryWeaponKey || 'rifle',
+                    p1.secondaryWeaponKey || 'revolver',
+                    'knife',
+                    'medkit',
+                ]
+                : [
+                    p1.primaryWeaponKey || 'rifle',
+                    p1.secondaryWeaponKey || 'revolver',
+                    'knife',
+                    'smoke',
+                    'flash',
+                ];
+            const index = Math.max(0, slots.indexOf(p1.weaponKey));
+            const newKey = slots[(index + 1) % slots.length];
             setWeapon(p1, newKey);
             if (_isOnlineClient()) NET.pendingWeaponSwitch = newKey;
         }

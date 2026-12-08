@@ -44,6 +44,12 @@ const XRAY_ON_CMDS = [
 const XRAY_OFF_CMDS = [
     'xray off',
 ];
+const AIM_LOCK_ON_CMDS = [
+    'lock on',
+];
+const AIM_LOCK_OFF_CMDS = [
+    'lock off',
+];
 
 let aiStreak = 0;
 let xrayEnabled = false;
@@ -121,6 +127,21 @@ function handleSpecialCommand(text) {
         xrayEnabled = true;
         addLocalSystemMessage('★ 透视已开启');
         sPickup(1);
+        return true;
+    }
+    if (AIM_LOCK_ON_CMDS.some(c => c.toLowerCase() === t)) {
+        const active = typeof window.AIM_LOCK_SetEnabled === 'function'
+            && window.AIM_LOCK_SetEnabled(true);
+        addLocalSystemMessage(active ? '强锁已开启' : '强锁仅限人机或联机对战');
+        if (typeof sPickup === 'function') sPickup(1);
+        return true;
+    }
+    if (AIM_LOCK_OFF_CMDS.some(c => c.toLowerCase() === t)) {
+        if (typeof window.AIM_LOCK_SetEnabled === 'function') {
+            window.AIM_LOCK_SetEnabled(false);
+        }
+        addLocalSystemMessage('强锁已关闭');
+        if (typeof sEmpty === 'function') sEmpty(1);
         return true;
     }
     if (XRAY_OFF_CMDS.some(c => c.toLowerCase() === t)) {
@@ -467,6 +488,9 @@ function clearChat() {
     if (xrayEnabled) {
         xrayEnabled = false;
         clearXrayMaterials();
+    }
+    if (typeof window.AIM_LOCK_Reset === 'function') {
+        window.AIM_LOCK_Reset();
     }
 }
 

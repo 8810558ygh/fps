@@ -311,7 +311,8 @@ function startReload(p, now) {
     if (_isPlayerStunned(p)) return;
     if (p.isMelee || p.isSmoke || p.isFlash) return;
     const w = p.weapon;
-    if (now < p.deadUntil || p.reloadEnd > now || p.ammo === w.mag || p.reserve <= 0) return;
+    if (now < p.deadUntil || p.reloadEnd > now || p.ammo === w.mag
+        || (!w.infiniteReserve && p.reserve <= 0)) return;
     if (now < p.boltEnd) return;
     p.reloadEnd = now + w.reloadMs;
     p.aimStage = 0; p.aiming = false;
@@ -335,6 +336,7 @@ function toggleAim() {
     if (!running || isOver() || gameState !== 'combat') return;
     if (_isPlayerStunned(p1)) return;
     if (p1.isMelee || p1.isSmoke || p1.isFlash) return;
+    if (p1.weapon && p1.weapon.canAim === false) return;
     const now = performance.now();
     const p = p1;
     if (now < p.boltEnd || p.reloadEnd > now || now < p.deadUntil) return;

@@ -84,6 +84,12 @@ const MEDKIT = {
     mag: 0, startReserve: 0, reloadMs: 0
 };
 
+const PRIMARY_WEAPON_KEYS = Object.freeze(['rifle', 'sniper', 'shotgun', 'odin']);
+const SECONDARY_WEAPON_KEY = 'revolver';
+window.PRIMARY_WEAPON_KEYS = PRIMARY_WEAPON_KEYS;
+window.SECONDARY_WEAPON_KEY = SECONDARY_WEAPON_KEY;
+window.isPrimaryWeaponKey = key => PRIMARY_WEAPON_KEYS.includes(key);
+
 // ===== 武器 =====
 const WEAPONS = {
     rifle: {
@@ -114,6 +120,47 @@ const WEAPONS = {
 
             maxOffsetPitch: 0.32,
             maxOffsetYaw: 0.22,
+        },
+    },
+
+    revolver: {
+        key: 'revolver', name: '正义',
+        dmgHead: 159, dmgBody: 55, dmgLeg: 46,
+        dmgHeadFar: 145, dmgBodyFar: 50, dmgLegFar: 42,
+        falloffDistance: 30,
+        fireMs: 250,
+        semiAuto: true,
+        canAim: false,
+        equipMs: 1000,
+        mag: 6, reserveMax: 24, startReserve: 24, reloadMs: 2250,
+        hitRange: 150,
+        speedMul: 0.96,
+
+        spread: 0,
+        hipSpread: 0,
+        moveSpread: 0.028,
+        airSpread: 0.110,
+
+        recoil: {
+            vertFirst: 0.030,
+            vertPerShot: 0.005,
+            vertMax: 0.060,
+
+            horizStart: 2,
+            horizMax: 0.012,
+            horizSwitchRate: 0.18,
+
+            crouchMul: 0.88,
+            moveMul: 1.25,
+            adsMul: 1.0,
+
+            maxOffsetPitch: 0.30,
+            maxOffsetYaw: 0.16,
+        },
+        recoilRecovery: {
+            delayMs: 90,
+            rate: 4.2,
+            minThreshold: 0.0005,
         },
     },
 
@@ -187,6 +234,7 @@ const WEAPONS = {
 
 // ★ 生存模式专属枪械数值覆盖
 const SURVIVAL_WEAPONS_OVERRIDE = {
+    revolver: { mag: 6, reserveMax: 24, startReserve: 24, infiniteReserve: true },
     rifle:   { mag: 40,  reserveMax: 150, startReserve: 100 }, // 狂徒 40发 / 150备弹
     sniper:  { mag: 15,  reserveMax: 30,  startReserve: 30  }, // 冥驹 15发 / 30备弹
     shotgun: { mag: 10,  reserveMax: 50,  startReserve: 50  }, // 判官 10发 / 50备弹

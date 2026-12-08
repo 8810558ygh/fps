@@ -151,6 +151,22 @@ function resetPlayer(p, now) {
         p.cam.updateProjectionMatrix();
     }
 
+    const resetPrimaryKey = p.primaryWeaponKey || 'rifle';
+    if (p.weaponKey !== resetPrimaryKey && typeof setWeapon === 'function') {
+        setWeapon(p, resetPrimaryKey);
+        const resetWeapon = window.getWeaponConfig(resetPrimaryKey);
+        if (resetWeapon) {
+            p.ammo = resetWeapon.mag;
+            p.reserve = resetWeapon.startReserve;
+        }
+    }
+    p.weaponAmmo = {};
+    p.reloadEnd = 0;
+    p.aiming = false;
+    p.aimStage = 0;
+    p.equipEnd = 0;
+    p.input.triggerPressed = false;
+
     if (window.PHYSICS && window.PHYSICS.isReady()) {
         window.PHYSICS.teleportPlayerBody(p);
     }
@@ -162,6 +178,9 @@ function resetPlayerForNewMatch(p) {
         window.SECURITY_ResetLocal();
     }
     p.primaryWeaponKey = 'rifle';
+    p.secondaryWeaponKey = typeof SECONDARY_WEAPON_KEY !== 'undefined'
+        ? SECONDARY_WEAPON_KEY
+        : 'revolver';
     p.weaponAmmo = {};
     p.damageDealt = {};
     p.medkits = 0;

@@ -13,9 +13,17 @@ let _lastLockAttempt = 0;
 let _pointerLockRetryCount = 0;
 let _nativeCaptureTimer = 0;
 
+function gameMenuBlocksPointerLock() {
+    return (typeof window.PAUSE_MENU_IsOpen === 'function'
+            && window.PAUSE_MENU_IsOpen())
+        || document.body.classList.contains('settings-open')
+        || (typeof isChatOpen === 'function' && isChatOpen());
+}
+
 function requestGamePointerLock() {
     if (typeof window.MINIMAP_IsLarge === 'function'
         && window.MINIMAP_IsLarge()) return;
+    if (gameMenuBlocksPointerLock()) return Promise.resolve(false);
     if (!renderer || !renderer.domElement) return;
     if (document.pointerLockElement === renderer.domElement) return Promise.resolve(true);
     try {
@@ -33,6 +41,25 @@ function requestGamePointerLock() {
 }
 window.requestGamePointerLock = requestGamePointerLock;
 
+function requestedDisplayMode() {
+    return typeof window.SETTINGS_IsWindowed === 'function'
+        && window.SETTINGS_IsWindowed()
+        ? 'windowed'
+        : 'fullscreen';
+}
+
+function syncElectronDisplayMode() {
+    if (!window.electronAPI) return Promise.resolve(false);
+    const mode = requestedDisplayMode();
+    if (typeof window.electronAPI.setDisplayMode === 'function') {
+        return window.electronAPI.setDisplayMode(mode).catch(() => false);
+    }
+    if (typeof window.electronAPI.setFullscreen === 'function') {
+        return window.electronAPI.setFullscreen(mode !== 'windowed').catch(() => false);
+    }
+    return Promise.resolve(false);
+}
+
 function requestElectronNativeCapture() {
     if (!window.electronAPI || typeof window.electronAPI.captureGame !== 'function') {
         return Promise.resolve(false);
@@ -42,7 +69,7 @@ function requestElectronNativeCapture() {
     _nativeCaptureTimer = setTimeout(() => {
         window.__CAPTURE_CLICK_ACTIVE__ = false;
     }, 1200);
-    return window.electronAPI.captureGame();
+    return syncElectronDisplayMode().then(() => window.electronAPI.captureGame());
 }
 
 async function tryLockOnInteract() {
@@ -74,6 +101,9 @@ renderer.domElement.addEventListener('click', () => {
         return;
     }
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
+    if (typeof window.PAUSE_MENU_IsOpen === 'function'
+        && window.PAUSE_MENU_IsOpen()) return;
+    if (document.body.classList.contains('settings-open')) return;
     if (typeof window.MINIMAP_IsLarge === 'function'
         && window.MINIMAP_IsLarge()) return;
     if (NET.isSpectator()) return;
@@ -84,20 +114,10 @@ renderer.domElement.addEventListener('click', () => {
 
 document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === renderer.domElement;
-    window.electronAPI?.setEscapeFullscreen?.(locked);
     if (locked) {
         _pointerLockRetryCount = 0;
     }
 });
-
-window.addEventListener('keydown', event => {
-    if (event.code !== 'Escape' || event.defaultPrevented) return;
-    const target = event.target;
-    if (target instanceof HTMLElement
-        && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-    if (document.pointerLockElement) document.exitPointerLock();
-    window.electronAPI?.setFullscreen?.(false);
-}, false);
 
 document.addEventListener('mousemove', e => {
     if (document.pointerLockElement === renderer.domElement && running && !isOver()) {
@@ -140,22 +160,26 @@ function enterFullscreenAndLock() {
     if (NET.isSpectator()) return;
     _pointerLockRetryCount = 0;
     if (document.pointerLockElement === renderer.domElement) {
-        if (window.electronAPI?.setFullscreen) window.electronAPI.setFullscreen(true);
+        syncElectronDisplayMode();
         return;
     }
     if (window.electronAPI?.setFullscreen || window.electronAPI?.captureGame) {
         const hasActivation = !navigator.userActivation
             || navigator.userActivation.isActive;
         if (hasActivation) {
+            syncElectronDisplayMode();
             requestGamePointerLock().finally(() => {
-                window.electronAPI.setFullscreen?.(true);
+                syncElectronDisplayMode();
             });
         } else {
             requestElectronNativeCapture();
         }
         return;
     }
-    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+    const windowed = requestedDisplayMode() === 'windowed';
+    if (windowed && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+    } else if (!windowed && !document.fullscreenElement && !document.webkitFullscreenElement) {
         const el = document.documentElement;
         if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
         else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
@@ -172,6 +196,7 @@ document.addEventListener('pointerlockerror', () => {
 document.addEventListener('fullscreenchange', () => {
     if (isTouchDevice) lockLandscape();
     if (running && document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
+        if (gameMenuBlocksPointerLock()) return;
         if (typeof window.MINIMAP_IsLarge === 'function'
             && window.MINIMAP_IsLarge()) return;
         if (typeof isChatOpen === 'function' && isChatOpen()) return;
@@ -182,6 +207,7 @@ document.addEventListener('fullscreenchange', () => {
 document.addEventListener('webkitfullscreenchange', () => {
     if (isTouchDevice) lockLandscape();
     if (running && document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
+        if (gameMenuBlocksPointerLock()) return;
         if (typeof window.MINIMAP_IsLarge === 'function'
             && window.MINIMAP_IsLarge()) return;
         if (typeof isChatOpen === 'function' && isChatOpen()) return;

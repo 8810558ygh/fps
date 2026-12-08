@@ -916,15 +916,12 @@ async function main() {
   const code = await host.evaluate('LAN.room.code');
   await waitForPageExpression(
     host,
-    'document.getElementById("lanShareInvite").style.display !== "none" && document.getElementById("lanInviteUrl").value.includes("lanRoom=")',
+    'document.getElementById("lanShareInvite").style.display !== "none"',
     5000,
-    'LAN invite URL'
+    'LAN domain panel'
   );
-  const inviteUrl = await host.evaluate("document.getElementById('lanInviteUrl').value");
-  if (!inviteUrl.startsWith('http://') || !inviteUrl.includes(code)) {
-    throw new Error(`LAN invite URL is invalid: ${inviteUrl}`);
-  }
-  launchBrowser('browser-guest', 9333, inviteUrl);
+  const hostUrl = `http://${localHost}/`;
+  launchBrowser('browser-guest', 9333, hostUrl);
   const browserTarget = await pageTarget(9333);
   const browserGuest = new CdpClient(browserTarget.webSocketDebuggerUrl);
   await browserGuest.open();
@@ -935,26 +932,15 @@ async function main() {
     20000,
     'browser guest scripts'
   );
-  await waitForPageExpression(
-    browserGuest,
-    `document.getElementById('lanIdentityOverlay').style.display === 'flex'
-      && document.getElementById('lanIdentityRoomCode').textContent === ${JSON.stringify(code)}`,
-    10000,
-    'browser guest identity prompt'
-  );
-  const browserIdentityPrompt = await browserGuest.evaluate(`({
-    promptVisible: document.getElementById('lanIdentityOverlay').style.display === 'flex',
-    roomCode: document.getElementById('lanIdentityRoomCode').textContent,
-    joinedBeforeId: !!LAN.room
-  })`);
-  if (!browserIdentityPrompt.promptVisible
-      || browserIdentityPrompt.roomCode !== code
-      || browserIdentityPrompt.joinedBeforeId) {
-    throw new Error(`Browser guest joined before choosing an ID: ${JSON.stringify(browserIdentityPrompt)}`);
-  }
+  await browserGuest.evaluate(`(async () => {
+    await PROFILE_SetId('网页玩家C');
+    lanShowLobby();
+    return true;
+  })()`);
+  await waitForPageExpression(browserGuest, 'LANNET.connected', 10000, 'browser guest LAN connection');
   await browserGuest.evaluate(`
-    document.getElementById('lanIdentityInput').value = '网页玩家C';
-    document.getElementById('lanIdentitySubmitBtn').click();
+    document.getElementById('lanRoomCodeInput').value = ${JSON.stringify(code)};
+    document.getElementById('lanJoinBtn').click();
     true;
   `);
   await waitForPageExpression(
@@ -962,7 +948,7 @@ async function main() {
     `PROFILE_GetId() === '网页玩家C'
       && LAN.room && LAN.room.code === ${JSON.stringify(code)} && LAN.room.players.length === 2`,
     10000,
-    'browser guest ID and auto join'
+    'browser guest code join'
   );
   await browserGuest.call('Browser.close');
   await waitForPageExpression(host, 'LAN.room && LAN.room.players.length === 1', 8000, 'browser guest leave');
@@ -1060,7 +1046,7 @@ async function main() {
   if (!roomMapSync[0].canEdit || roomMapSync[1].canEdit
       || roomMapSync.some(state => state.mapId !== 'desert'
         || state.selectedMapId !== 'desert'
-        || state.optionCount !== 3)) {
+        || state.optionCount !== 4)) {
     throw new Error(`Room map permissions or UI did not sync: ${JSON.stringify(roomMapSync)}`);
   }
 
@@ -1876,7 +1862,7 @@ async function main() {
     window.LAN_isSpectating = savedLAN_isSpectating;
     LAN.spectateNetId = savedSpectateNetId;
     const iconCoverage = {};
-    for (const weapon of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'barrel', 'smoke', 'flash', 'medkit']) {
+    for (const weapon of ['rifle', 'revolver', 'sniper', 'shotgun', 'odin', 'knife', 'barrel', 'smoke', 'flash', 'medkit']) {
       LAN_KILL_FEED.reset();
       LAN_KILL_FEED.handleKill({
         attackerId: LAN.selfId,
@@ -1892,6 +1878,7 @@ async function main() {
       const rect = svg?.getBoundingClientRect();
       iconCoverage[weapon] = {
         paths: svg?.querySelectorAll('path').length || 0,
+        generated: !!svg?.querySelector('.generated-body'),
         width: rect?.width || 0,
         height: rect?.height || 0,
       };
@@ -1923,7 +1910,8 @@ async function main() {
       || !lanKillFeedbackTest.spectatedResult.confirmWeaponSvg
       || lanKillFeedbackTest.spectatedResult.soundCount !== 1
       || Object.values(lanKillFeedbackTest.iconCoverage)
-        .some(icon => icon.paths < 2 || icon.width <= 0 || icon.height <= 0)) {
+        .some(icon => icon.paths < (icon.generated ? 1 : 2)
+          || icon.width <= 0 || icon.height <= 0)) {
     throw new Error(`LAN kill feedback failed: ${JSON.stringify(lanKillFeedbackTest)}`);
   }
   const killConfirmAudioTest = await host.evaluate(`(() => {
@@ -4235,6 +4223,20 @@ async function main() {
     waitForPageExpression(host, 'getZombiesAliveCount() > 0', 8000, 'host zombies'),
     waitForPageExpression(joiner, 'getZombiesAliveCount() > 0', 8000, 'joiner zombies'),
   ]);
+  const initialWaveSpawn = await host.evaluate(`(() => {
+    const alive = getZombiesAliveCount();
+    const total = alive + SurvivalState.waveQueue.length;
+    return {
+      alive,
+      queued: SurvivalState.waveQueue.length,
+      expected: Math.min(total, SurvivalState.MAX_ALIVE_ZOMBIES),
+      maxAlive: SurvivalState.MAX_ALIVE_ZOMBIES,
+    };
+  })()`);
+  if (initialWaveSpawn.alive <= 1
+      || initialWaveSpawn.alive !== initialWaveSpawn.expected) {
+    throw new Error(`LAN survival did not spawn the initial zombie batch: ${JSON.stringify(initialWaveSpawn)}`);
+  }
   await sleep(500);
   const survivalZombieSync = await Promise.all([
     host.evaluate(`getAllZombies().filter(z => z.alive).map(z => ({

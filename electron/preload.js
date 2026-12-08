@@ -8,9 +8,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getLocalInfo: () => ipcRenderer.invoke('lan:local-info'),
   setFullscreen: enabled => ipcRenderer.invoke('window:set-fullscreen', enabled),
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
-  setEscapeFullscreen: enabled => (
-    ipcRenderer.invoke('window:set-escape-fullscreen', enabled)
-  ),
+  setDisplayMode: mode => ipcRenderer.invoke('window:set-display-mode', mode),
+  getDisplayInfo: () => ipcRenderer.invoke('window:get-display-info'),
+  quitGame: () => ipcRenderer.invoke('app:quit'),
   captureGame: () => ipcRenderer.invoke('window:capture-game'),
   getProfile: () => ipcRenderer.invoke('profile:get'),
   setPlayerId: playerId => ipcRenderer.invoke('profile:set-id', playerId),

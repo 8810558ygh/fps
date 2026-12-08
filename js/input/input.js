@@ -116,6 +116,9 @@ function closeWeaponPanel(restorePointerLock = true) {
         && typeof isTouchDevice !== 'undefined' && !isTouchDevice
         && typeof running !== 'undefined' && running
         && typeof isChatOpen === 'function' && !isChatOpen()
+        && !(typeof window.PAUSE_MENU_IsOpen === 'function'
+            && window.PAUSE_MENU_IsOpen())
+        && !document.body.classList.contains('settings-open')
         && (typeof NET === 'undefined' || NET.role !== 'spectator')
         && document.pointerLockElement !== renderer.domElement
         && typeof window.requestGamePointerLock === 'function') {
@@ -128,6 +131,9 @@ window.closeWeaponPanel = closeWeaponPanel;
 // 面板是否拦截输入
 // ============================================================
 function _isAnyPanelOpen() {
+    if (document.body.classList.contains('settings-open')) return true;
+    if (typeof window.PAUSE_MENU_IsOpen === 'function'
+        && window.PAUSE_MENU_IsOpen()) return true;
     if (typeof window.MINIMAP_IsLarge === 'function'
         && window.MINIMAP_IsLarge()) return true;
     if (typeof window.Shop !== 'undefined'
@@ -168,6 +174,8 @@ window.addEventListener('keydown', e => {
         return;
     }
 
+    if (_isAnyPanelOpen()) return;
+
     if (_isSpectatorSafe()) {
         if (e.code === 'Enter' || e.code === 'NumpadEnter') {
             if (running && !isOver() && typeof openChat === 'function') {
@@ -198,48 +206,41 @@ window.addEventListener('keydown', e => {
 
         if (e.code === 'Digit1' || e.code === 'Numpad1') {
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
-                if (p1.isMelee || p1.isSmoke || p1.isFlash || p1.isMedkit) {
-                    const key = p1.primaryWeaponKey || 'rifle';
-                    setWeapon(p1, key);
-                    if (isOC) NET.pendingWeaponSwitch = key;
-                }
+                const key = p1.primaryWeaponKey || 'rifle';
+                setWeapon(p1, key);
+                if (isOC) NET.pendingWeaponSwitch = key;
             }
             return;
         }
         if (e.code === 'Digit2' || e.code === 'Numpad2') {
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
-                if (!p1.isMelee) {
-                    setWeapon(p1, 'knife');
-                    if (isOC) NET.pendingWeaponSwitch = 'knife';
-                }
+                const key = p1.secondaryWeaponKey || 'revolver';
+                setWeapon(p1, key);
+                if (isOC) NET.pendingWeaponSwitch = key;
             }
             return;
         }
 
         if (e.code === 'Digit3' || e.code === 'Numpad3') {
-            if (isSV) {
-                if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
-                    if (!p1.isMedkit) {
-                        setWeapon(p1, 'medkit');
-                    } else {
-                        setWeapon(p1, p1.primaryWeaponKey || 'rifle');
-                    }
-                }
-                return;
-            }
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
-                const key = p1.isSmoke ? (p1.primaryWeaponKey || 'rifle') : 'smoke';
+                setWeapon(p1, 'knife');
+                if (isOC) NET.pendingWeaponSwitch = 'knife';
+            }
+            return;
+        }
+        if (e.code === 'Digit4' || e.code === 'Numpad4') {
+            if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
+                const key = isSV ? 'medkit' : 'smoke';
                 setWeapon(p1, key);
                 if (isOC) NET.pendingWeaponSwitch = key;
             }
             return;
         }
-        if (e.code === 'Digit4' || e.code === 'Numpad4') {
+        if (e.code === 'Digit5' || e.code === 'Numpad5') {
             if (isSV) return;
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
-                const key = p1.isFlash ? (p1.primaryWeaponKey || 'rifle') : 'flash';
-                setWeapon(p1, key);
-                if (isOC) NET.pendingWeaponSwitch = key;
+                setWeapon(p1, 'flash');
+                if (isOC) NET.pendingWeaponSwitch = 'flash';
             }
             return;
         }
@@ -380,6 +381,9 @@ document.addEventListener('mousedown', e => {
     }
 
     if (e.button === 0) {
+        if (typeof p1 !== 'undefined' && p1 && p1.input) {
+            p1.input.triggerPressed = true;
+        }
         if (typeof p1 !== 'undefined' && p1 && p1.isMedkit) {
             if (running && !isOver() && gameState === 'combat') {
                 p1.input.fire = true;
@@ -396,6 +400,14 @@ document.addEventListener('mousedown', e => {
         if (typeof p1 !== 'undefined' && p1 && p1.isFlash) {
             if (running && !isOver() && gameState === 'combat') _requestFuseStart('flash');
             e.preventDefault(); return;
+        }
+        if (typeof p1 !== 'undefined' && p1 && p1.weapon?.semiAuto) {
+            if (running && !isOver() && gameState === 'combat'
+                && typeof tryFire === 'function') {
+                p1.input.triggerPressed = true;
+                tryFire(p1, performance.now());
+                p1.input.triggerPressed = false;
+            }
         }
         mouse.leftDown = true;
     } else if (e.button === 2) {
@@ -437,6 +449,9 @@ document.addEventListener('mouseup', e => {
 
     if (e.button === 0) {
         mouse.leftDown = false;
+        if (typeof p1 !== 'undefined' && p1 && p1.input) {
+            p1.input.triggerPressed = false;
+        }
         if (typeof p1 !== 'undefined' && p1 && p1.isMedkit) {
             p1.input.fire = false;
             return;
@@ -466,19 +481,27 @@ document.addEventListener('wheel', e => {
     if (gameState === 'prep') return;
 
     if (_isSurvivalMode()) {
-        let newKey;
-        if (p1.isMelee)       newKey = 'medkit';
-        else if (p1.isMedkit) newKey = p1.primaryWeaponKey || 'rifle';
-        else                  newKey = 'knife';
+        const slots = [
+            p1.primaryWeaponKey || 'rifle',
+            p1.secondaryWeaponKey || 'revolver',
+            'knife',
+            'medkit',
+        ];
+        const index = Math.max(0, slots.indexOf(p1.weaponKey));
+        const newKey = slots[(index + 1) % slots.length];
         setWeapon(p1, newKey);
         return;
     }
 
-    let newKey;
-    if (p1.isMelee)       newKey = 'smoke';
-    else if (p1.isSmoke)  newKey = 'flash';
-    else if (p1.isFlash)  newKey = p1.primaryWeaponKey || 'rifle';
-    else                  newKey = 'knife';
+    const slots = [
+        p1.primaryWeaponKey || 'rifle',
+        p1.secondaryWeaponKey || 'revolver',
+        'knife',
+        'smoke',
+        'flash',
+    ];
+    const index = Math.max(0, slots.indexOf(p1.weaponKey));
+    const newKey = slots[(index + 1) % slots.length];
     setWeapon(p1, newKey);
     if (_isOnlineClient()) NET.pendingWeaponSwitch = newKey;
 }, { passive: false });

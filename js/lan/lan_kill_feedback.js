@@ -21,6 +21,13 @@
 
     const ICONS = Object.freeze({
         rifle: RIFLE_ICON,
+        revolver: `
+            <path d="M20.5 11.2h34.8l5.5 4.3 25.3 1.1v4.2l-25.1 1.7-5.7 4.2H35.5l-6.8 8.4h-8.8l5.3-10.8-8.1-4.3-4.9.9-4.1-4.4 8.6-1.7Z"/>
+            <path d="M54.7 1.1 67.8-3l3.3 6.1-7.1 2.5.8 7.6-7.8.1Z"/>
+            <circle cx="44.2" cy="16.6" r="8.8"/>
+            <circle cx="44.2" cy="16.6" r="3.3" class="cut"/>
+            <path class="detail" d="M73.1 15.2h11.6M28 15.7h8.4M35.5 21.1h15.7M31.8 26.8h7.4M67.4 2.4l2 4.7"/>
+        `,
         sniper: `
             <path d="M2.5 13.4 14 12l5.2-2.4h13.2l2.8 2.6h12.3l2.6 2.8h8.4v3.2H51.4l-3.4 2.5H38.4l2.7 5.8h-6.6l-3-5.8H18.2l-4.1 1.9H8.1l3.3-3.9-8.9 1.1Z"/>
             <path d="M58.2 11.7h32.2v3.4H58.2Z"/>
@@ -84,6 +91,17 @@
     const attackerStreaks = new Map();
 
     function _icon(key) {
+        const normalizedKey = key === 'katana' || key === 'melee'
+            ? 'knife'
+            : (key === 'default' ? 'rifle' : key);
+        const generated = window.LAN_KILL_WEAPON_ICONS?.[normalizedKey];
+        if (generated) {
+            const detail = generated.detail
+                ? `<path class="detail" d="${generated.detail}"></path>`
+                : '';
+            return `<svg viewBox="${generated.viewBox}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">`
+                + `<path class="generated-body" d="${generated.body}"></path>${detail}</svg>`;
+        }
         const paths = ICONS[key] || ICONS.default;
         return `<svg viewBox="0 0 96 32" aria-hidden="true">${paths}</svg>`;
     }

@@ -270,6 +270,12 @@ body:not(.in-game) #lanKillConfirm {
     filter: drop-shadow(0 0 5px rgba(158, 224, 255, 0.26));
 }
 
+.lan-kill-weapon svg .generated-body,
+.lan-kill-confirm-weapon svg .generated-body {
+    fill: currentColor;
+    stroke: none;
+}
+
 .lan-kill-weapon svg .detail {
     fill: none;
     stroke: #08121b;
@@ -582,6 +588,118 @@ body.security-camera-active #lanKillFeed {
     font-size: 10px;
     line-height: 1.7;
     overflow-wrap: anywhere;
+}
+
+.lan-share-divider {
+    height: 1px;
+    margin: 15px 0 14px;
+    background: linear-gradient(90deg,
+        transparent,
+        rgba(255, 210, 74, 0.22) 18%,
+        rgba(255, 210, 74, 0.22) 82%,
+        transparent);
+}
+
+.lan-remote-copy-row {
+    margin-top: 8px;
+}
+
+#lanRemoteDomainInput {
+    text-transform: lowercase;
+}
+
+#lanRemoteDomainHint.error,
+.lan-share-alternate.error {
+    color: #ff7d86;
+}
+
+#lanDomainEntryOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background:
+        radial-gradient(circle at 50% 38%, rgba(39, 110, 157, 0.2), transparent 42%),
+        rgba(3, 9, 15, 0.84);
+    backdrop-filter: blur(8px);
+}
+
+.lan-domain-card {
+    width: min(520px, 100%);
+    padding: 28px 30px 26px;
+    border: 1px solid rgba(255, 210, 74, 0.25);
+    border-radius: 16px;
+    background:
+        linear-gradient(145deg, rgba(18, 39, 57, 0.98), rgba(7, 18, 29, 0.98));
+    box-shadow:
+        0 24px 80px rgba(0, 0, 0, 0.58),
+        inset 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.lan-domain-kicker {
+    color: #ffd24a;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 3px;
+}
+
+.lan-domain-card h2 {
+    margin: 8px 0 7px;
+    color: #f4f9ff;
+    font-size: 26px;
+    letter-spacing: 2px;
+}
+
+.lan-domain-card p {
+    margin: 0 0 22px;
+    color: #8ea4b8;
+    font-size: 13px;
+    line-height: 1.75;
+}
+
+.lan-domain-card label {
+    display: block;
+    margin-bottom: 8px;
+    color: #c9d9e6;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.lan-domain-card input {
+    width: 100%;
+    padding: 13px 14px;
+    color: #f2f8ff;
+    border: 1px solid rgba(126, 177, 216, 0.3);
+    border-radius: 9px;
+    outline: none;
+    background: rgba(0, 0, 0, 0.28);
+    font: 600 14px Consolas, monospace;
+}
+
+.lan-domain-card input:focus {
+    border-color: rgba(255, 210, 74, 0.7);
+    box-shadow: 0 0 0 3px rgba(255, 210, 74, 0.08);
+}
+
+.lan-domain-message {
+    min-height: 20px;
+    margin-top: 9px;
+    color: #7890a6;
+    font-size: 11px;
+}
+
+.lan-domain-message.error {
+    color: #ff7d86;
+}
+
+.lan-domain-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
 }
 
 .lan-teams {

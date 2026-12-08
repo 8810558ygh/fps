@@ -76,6 +76,11 @@ const SURVIVAL_HP_BONUS = [0, 20, 50, 90, 150];
 const SURVIVAL_DAMAGE_MUL = [1, 1.25, 1.5, 1.75, 2];
 const SURVIVAL_CRIT_RATE = [0, 0.2, 0.4, 0.6, 0.8];
 const SURVIVAL_WEAPONS = Object.freeze({
+  revolver: {
+    mag: 6, reserveMax: 24, startReserve: 24,
+    reloadMs: 2250, price: 0, pellets: 1, pierce: 0,
+    fireMs: 250, packAmount: 6, packCost: 0, infiniteReserve: true,
+  },
   rifle: {
     mag: 40, reserveMax: 150, startReserve: 100,
     reloadMs: 2500, price: 50, pellets: 1, pierce: 0,
@@ -97,6 +102,7 @@ const SURVIVAL_WEAPONS = Object.freeze({
     fireMs: 65, packAmount: 50, packCost: 50,
   },
 });
+const SURVIVAL_AI_WEAPON_KEYS = Object.freeze(['rifle', 'sniper', 'shotgun', 'odin']);
 const SURVIVAL_MELEE = Object.freeze({
   fireMs: 400, lightFireMs: 400, heavyFireMs: 900, maxHits: 8,
 });
@@ -131,7 +137,7 @@ function createSurvivalProfile(isAI = false) {
   return {
     coins: 0,
     stats: { hp: 1, damage: 1, crit: 1 },
-    unlockedWeapons: isAI ? Object.keys(SURVIVAL_WEAPONS) : ['rifle'],
+    unlockedWeapons: isAI ? SURVIVAL_AI_WEAPON_KEYS.slice() : ['rifle', 'revolver'],
     weapons,
     medkits: 0,
     smokeCharges: 0,
@@ -162,9 +168,10 @@ function settleSurvivalReload(client, now = Date.now()) {
   const def = SURVIVAL_WEAPONS[key];
   const slot = profile.weapons[key];
   if (def && slot) {
-    const take = Math.min(def.mag - slot.ammo, slot.reserve);
+    const infiniteReserve = profile.infiniteAmmo || def.infiniteReserve;
+    const take = Math.min(def.mag - slot.ammo, infiniteReserve ? def.mag : slot.reserve);
     slot.ammo += Math.max(0, take);
-    slot.reserve = profile.infiniteAmmo
+    slot.reserve = infiniteReserve
       ? def.reserveMax
       : Math.max(0, slot.reserve - Math.max(0, take));
   }
@@ -279,6 +286,15 @@ const server = http.createServer((req, res) => {
   }
 
   if (pathname === '/api/rooms') {
+    const requestHost = String(req.headers.host || '')
+      .replace(/^\[|\]$/g, '')
+      .split(':')[0]
+      .toLowerCase();
+    if (!['127.0.0.1', 'localhost', '::1'].includes(requestHost)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
     const publicRooms = [];
     for (const room of rooms.values()) {
       if (room.phase !== 'lobby') continue;
@@ -365,7 +381,7 @@ function sanitizeShotImpacts(values) {
 function sanitizeSkins(value) {
   const result = {};
   if (!value || typeof value !== 'object') return result;
-  for (const type of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
+  for (const type of ['rifle', 'revolver', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
     const id = String(value[type] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
     if (id) result[type] = id;
   }
@@ -1628,6 +1644,11 @@ function roomTick(room) {
 
 const WEAPON_DAMAGE = {
   rifle: { head: 160, body: 40, leg: 34, fireMs: 103 },
+  revolver: {
+    head: 159, body: 55, leg: 46,
+    headFar: 145, bodyFar: 50, legFar: 42,
+    falloffDistance: 30, fireMs: 250,
+  },
   sniper: { head: 255, body: 150, leg: 120, fireMs: 850 },
   shotgun: { head: 44, body: 22, leg: 19, fireMs: 350 },
   odin: { head: 95, body: 38, leg: 32, fireMs: 65 },
@@ -1659,7 +1680,13 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
   if (!Number.isFinite(damage)) {
     const weapon = WEAPON_DAMAGE[weaponKey];
     if (!weapon) return;
-    damage = weapon[part] || weapon.body;
+    const farPart = `${part}Far`;
+    damage = (
+      Number(distance) > Number(weapon.falloffDistance)
+      && weapon[farPart] !== undefined
+    )
+      ? weapon[farPart]
+      : (weapon[part] || weapon.body);
     if (weaponKey === 'odin' && Number(distance) > 30) damage = Math.max(1, damage * 0.82);
   }
   if ((targetState.vulnerableUntil || 0) > Date.now()) damage *= 2;
@@ -2473,7 +2500,9 @@ wss.on('connection', ws => {
         : def.fireMs;
       if (now - (shooter.lastSurvivalShotAt || 0) < cooldown * 0.7) return;
       if (!isMelee) {
-        if (profile.infiniteAmmo) profile.weapons[weaponKey].reserve = def.reserveMax;
+        if (profile.infiniteAmmo || def.infiniteReserve) {
+          profile.weapons[weaponKey].reserve = def.reserveMax;
+        }
         const slot = profile.weapons[weaponKey];
         if (!slot || slot.ammo <= 0) {
           send(ws, { type: 'survivalShotRejected', reason: 'empty' });
@@ -2513,7 +2542,7 @@ wss.on('connection', ws => {
       const def = SURVIVAL_WEAPONS[key];
       const slot = profile.weapons[key];
       if (!def || !slot || !profile.unlockedWeapons.includes(key)) return;
-      if (slot.ammo >= def.mag || slot.reserve <= 0) return;
+      if (slot.ammo >= def.mag || (!def.infiniteReserve && slot.reserve <= 0)) return;
       profile.selectedWeapon = key;
       profile.reloadEnd = Date.now() + def.reloadMs;
       sendSurvivalProfile(shooter);

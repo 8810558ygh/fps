@@ -16,7 +16,7 @@ const PROFILE_SCHEMA_VERSION = 1;
 const MAX_MATCH_HISTORY = 500;
 
 let mainWindow = null;
-let escapeShouldExitFullscreen = false;
+let desiredDisplayMode = 'fullscreen';
 let serverProcess = null;
 let serverPort = 0;
 let discoverySocket = null;
@@ -59,7 +59,7 @@ function defaultPlayerId() {
 function sanitizeSkins(value) {
   const result = {};
   if (!value || typeof value !== 'object') return result;
-  for (const type of ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
+  for (const type of ['rifle', 'revolver', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit']) {
     const id = String(value[type] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
     if (id) result[type] = id;
   }
@@ -310,12 +310,18 @@ function appendMatchHistory(record) {
   return { ok: true, match };
 }
 
-function findFreePort() {
+function findFreePort(preferredPort = 0) {
   return new Promise((resolve, reject) => {
     const probe = net.createServer();
     probe.unref();
-    probe.on('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
+    probe.once('error', error => {
+      if (preferredPort && error.code === 'EADDRINUSE') {
+        findFreePort(0).then(resolve, reject);
+        return;
+      }
+      reject(error);
+    });
+    probe.listen(preferredPort, '127.0.0.1', () => {
       const port = probe.address().port;
       probe.close(() => resolve(port));
     });
@@ -352,7 +358,8 @@ function waitForHealth(port, timeoutMs = 15000) {
 }
 
 async function startEmbeddedServer() {
-  serverPort = await findFreePort();
+  // 自动化测试会在同一台电脑启动多个实例，使用随机端口避免争抢 8090。
+  serverPort = await findFreePort(process.env.HEROES_DUEL_E2E === '1' ? 0 : 8090);
   const appRoot = app.getAppPath();
   const serverScript = app.isPackaged
     ? path.join(process.resourcesPath, 'app.asar.unpacked', 'server', 'index.js')
@@ -527,6 +534,25 @@ function configureMediaPermissions() {
   });
 }
 
+function applyWindowDisplayMode(win, mode) {
+  if (!win || win.isDestroyed()) return false;
+  const nextMode = mode === 'windowed' ? 'windowed' : 'fullscreen';
+  desiredDisplayMode = nextMode;
+
+  if (nextMode === 'windowed') {
+    win.setFullScreen(false);
+    setTimeout(() => {
+      if (win.isDestroyed() || desiredDisplayMode !== 'windowed') return;
+      win.setSize(1100, 720);
+      win.center();
+      win.focus();
+    }, 70);
+  } else {
+    win.setFullScreen(true);
+  }
+  return true;
+}
+
 async function createWindow() {
   profileWasCreated = initializePlayerData().createdProfile;
   await startEmbeddedServer();
@@ -558,21 +584,18 @@ async function createWindow() {
   mainWindow.webContents.setZoomFactor(1);
   mainWindow.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
-    const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
-    if (!win?.isFullScreen() || !escapeShouldExitFullscreen) return;
-    escapeShouldExitFullscreen = false;
-    win.setFullScreen(false);
-    win.webContents.executeJavaScript(
-      'if (document.pointerLockElement) document.exitPointerLock();',
+    if (input.type !== 'keyDown'
+        || (input.key !== 'Escape' && input.code !== 'Escape')) {
+      return;
+    }
+
+    // Esc 只切换游戏菜单，不触发 Chromium 的原生全屏退出。
+    event.preventDefault();
+    if (input.isAutoRepeat) return;
+    mainWindow?.webContents.executeJavaScript(
+      'window.PAUSE_MENU_HandleNativeEscape?.();',
       true
     ).catch(() => {});
-  });
-  mainWindow.on('enter-full-screen', () => {
-    escapeShouldExitFullscreen = true;
-  });
-  mainWindow.on('leave-full-screen', () => {
-    escapeShouldExitFullscreen = false;
   });
   mainWindow.loadURL(`http://127.0.0.1:${serverPort}/`);
   mainWindow.on('closed', () => {
@@ -585,16 +608,35 @@ ipcMain.handle('lan:local-info', () => localEndpoint());
 ipcMain.handle('window:set-fullscreen', (event, enabled) => {
   const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
   if (!win) return false;
-  win.setFullScreen(enabled !== false);
+  applyWindowDisplayMode(win, enabled === false ? 'windowed' : 'fullscreen');
   return win.isFullScreen();
 });
 ipcMain.handle('window:is-fullscreen', event => {
   const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
   return !!win?.isFullScreen();
 });
-ipcMain.handle('window:set-escape-fullscreen', (_event, enabled) => {
-  escapeShouldExitFullscreen = enabled !== false;
-  return escapeShouldExitFullscreen;
+ipcMain.handle('window:set-display-mode', (event, mode) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  const applied = applyWindowDisplayMode(win, mode);
+  return {
+    ok: applied,
+    mode: desiredDisplayMode,
+    fullscreen: !!win?.isFullScreen(),
+  };
+});
+ipcMain.handle('window:get-display-info', event => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  const [width, height] = win?.getContentSize() || [0, 0];
+  return {
+    mode: desiredDisplayMode,
+    fullscreen: !!win?.isFullScreen(),
+    width,
+    height,
+  };
+});
+ipcMain.handle('app:quit', () => {
+  setImmediate(() => app.quit());
+  return true;
 });
 ipcMain.handle('window:capture-game', async event => {
   const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
@@ -621,7 +663,7 @@ ipcMain.handle('window:capture-game', async event => {
     clickCount: 1,
   });
   await new Promise(resolve => setTimeout(resolve, 120));
-  win.setFullScreen(true);
+  applyWindowDisplayMode(win, desiredDisplayMode);
   return true;
 });
 ipcMain.handle('profile:get', () => playerProfilePayload(profileWasCreated));

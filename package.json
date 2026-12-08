@@ -1,6 +1,6 @@
 {
   "name": "heroes-duel-lan",
-  "version": "3.0.2",
+  "version": "3.5.0",
   "private": true,
   "description": "双雄对决局域网团队战",
   "main": "electron/main.js",
@@ -8,12 +8,14 @@
     "start": "node server/index.js",
     "lan": "node server/index.js",
     "electron": "electron .",
+    "generate:kill-icons": "node tools/generate_kill_weapon_icons.js",
     "dist": "electron-builder --win nsis",
     "dist:installer": "electron-builder --win nsis",
     "test:e2e": "node e2e_electron.js",
     "test:voice": "node e2e_voice.js",
     "test:manor": "node e2e_manor.js",
-    "test:manor:5v5": "node e2e_manor_5v5.js"
+    "test:manor:5v5": "node e2e_manor_5v5.js",
+    "test:domain-lan": "node e2e_domain_lan.js"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -33,6 +35,7 @@
     ],
     "files": [
       "index.html",
+      "lan-config.json",
       "style*.css",
       "js/**/*",
       "pages/**/*",

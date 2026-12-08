@@ -79,6 +79,8 @@ function _cloneHdTemplate(tpl, skinId) {
     dst.attackPoint   = nameIdx.get('attackPoint')    || null;
     dst.gripAnchor    = nameIdx.get('gripAnchor')     || null;
     dst.magazineGroup = nameIdx.get('magazineGroup')  || null;
+    dst.revolverCylinder = nameIdx.get('revolverCylinder') || null;
+    dst.revolverHammer   = nameIdx.get('revolverHammer')   || null;
     dst.weaponSkinId = src.weaponSkinId || skinId || 'default';
 
     return clone;
@@ -97,6 +99,8 @@ function _getWorldTemplate(type, skinId = 'default') {
             tpl = skinBuilder();
         } else if (type === 'rifle' && window.__HD_RIFLE && window.__HD_RIFLE.buildWorld) {
             tpl = window.__HD_RIFLE.buildWorld();
+        } else if (type === 'revolver' && window.__HD_REVOLVER && window.__HD_REVOLVER.buildWorld) {
+            tpl = window.__HD_REVOLVER.buildWorld();
         } else if (type === 'sniper' && window.__HD_SNIPER && window.__HD_SNIPER.buildWorld) {
             tpl = window.__HD_SNIPER.buildWorld();
         } else if (type === 'shotgun' && window.__HD_SHOTGUN && window.__HD_SHOTGUN.buildWorld) {
@@ -132,6 +136,8 @@ function _getViewTemplate(type, skinId = 'default') {
             tpl = skinBuilder();
         } else if (type === 'rifle' && window.__HD_RIFLE && window.__HD_RIFLE.buildViewmodel) {
             tpl = window.__HD_RIFLE.buildViewmodel();
+        } else if (type === 'revolver' && window.__HD_REVOLVER && window.__HD_REVOLVER.buildViewmodel) {
+            tpl = window.__HD_REVOLVER.buildViewmodel();
         } else if (type === 'sniper' && window.__HD_SNIPER && window.__HD_SNIPER.buildViewmodel) {
             tpl = window.__HD_SNIPER.buildViewmodel();
         } else if (type === 'shotgun' && window.__HD_SHOTGUN && window.__HD_SHOTGUN.buildViewmodel) {
@@ -155,7 +161,7 @@ function _getViewTemplate(type, skinId = 'default') {
 }
 
 function preloadHdWeaponTemplates() {
-    ['rifle', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'].forEach(t => {
+    ['rifle', 'revolver', 'sniper', 'shotgun', 'odin', 'knife', 'smoke', 'flash', 'medkit'].forEach(t => {
         const skinId = typeof window.WEAPON_SKIN_GetSelected === 'function'
             ? window.WEAPON_SKIN_GetSelected(t)
             : 'default';
@@ -176,7 +182,7 @@ function makeWeaponModel(type, mat, options = {}) {
             ? window.WEAPON_SKIN_GetSelected(type)
             : 'default');
     if (options.useHd !== false
-        && (type === 'rifle' || type === 'sniper' || type === 'shotgun'
+        && (type === 'rifle' || type === 'revolver' || type === 'sniper' || type === 'shotgun'
         || type === 'odin' || type === 'knife' || type === 'smoke'
         || type === 'flash' || type === 'medkit')) {
         const tpl = _getWorldTemplate(type, skinId);
@@ -184,7 +190,25 @@ function makeWeaponModel(type, mat, options = {}) {
     }
 
     const g = new THREE.Group();
-    if (type === 'sniper') {
+    if (type === 'revolver') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.095, 0.30), DARK_MAT);
+        body.position.set(0, 0.02, -0.06);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12), DARK_MAT);
+        barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.04, -0.38);
+        const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.11, 12), mat);
+        cylinder.rotation.x = Math.PI / 2; cylinder.position.set(0, 0.03, -0.06);
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.20, 0.10), mat);
+        grip.position.set(0, -0.11, 0.16); grip.rotation.x = -0.30;
+        const guard = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.006, 6, 16, Math.PI), DARK_MAT);
+        guard.position.set(0, -0.07, 0.05); guard.rotation.z = Math.PI;
+        const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.045), DARK_MAT);
+        hammer.position.set(0, 0.11, 0.09);
+        g.add(body, barrel, cylinder, grip, guard, hammer);
+        g.userData.basePos = new THREE.Vector3();
+        g.userData.baseRot = new THREE.Euler();
+        g.userData.adsPos = g.userData.basePos.clone();
+        g.userData.adsRot = g.userData.baseRot.clone();
+    } else if (type === 'sniper') {
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 1.1), DARK_MAT);
         const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.75, 8), DARK_MAT);
         barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.04, -0.85);
@@ -289,7 +313,7 @@ function makeViewmodel(type, mat, options = {}) {
         || (typeof window.WEAPON_SKIN_GetSelected === 'function'
             ? window.WEAPON_SKIN_GetSelected(type)
             : 'default');
-    if (type === 'rifle' || type === 'sniper' || type === 'shotgun'
+    if (type === 'rifle' || type === 'revolver' || type === 'sniper' || type === 'shotgun'
         || type === 'odin' || type === 'knife' || type === 'smoke'
         || type === 'flash' || type === 'medkit') {
         const tpl = _getViewTemplate(type, skinId);
@@ -297,7 +321,23 @@ function makeViewmodel(type, mat, options = {}) {
     }
 
     const g = new THREE.Group();
-    if (type === 'sniper') {
+    if (type === 'revolver') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.28), DARK_MAT);
+        body.position.set(0, 0.02, -0.05);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.40, 12), DARK_MAT);
+        barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.04, -0.35);
+        const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.060, 0.10, 12), mat);
+        cylinder.rotation.x = Math.PI / 2; cylinder.position.set(0, 0.03, -0.06);
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.18, 0.09), mat);
+        grip.position.set(0, -0.095, 0.14); grip.rotation.x = -0.30;
+        const guard = new THREE.Mesh(new THREE.TorusGeometry(0.040, 0.005, 6, 16, Math.PI), DARK_MAT);
+        guard.position.set(0, -0.06, 0.045); guard.rotation.z = Math.PI;
+        const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.06, 0.04), DARK_MAT);
+        hammer.position.set(0, 0.095, 0.08);
+        g.add(body, barrel, cylinder, grip, guard, hammer);
+        g.position.set(0.265, -0.265, -0.46);
+        g.rotation.set(-0.015, -0.07, 0.012);
+    } else if (type === 'sniper') {
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.13, 0.9), DARK_MAT);
         const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 8), DARK_MAT);
         barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.035, -0.75);

@@ -324,6 +324,11 @@
     box-shadow: 0 0 0 3px rgba(255, 210, 74, 0.08);
 }
 
+.profile-id-input:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
 .profile-save-btn,
 .profile-folder-btn,
 .profile-text-btn {

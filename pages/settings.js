@@ -31,7 +31,7 @@ document.write(`
                                 <div class="profile-avatar" id="profileAvatar">玩</div>
                                 <div class="profile-identity-copy">
                                     <label for="profilePlayerId">游戏 ID</label>
-                                    <p>联机大厅和战绩记录中显示的名字。修改后会立即同步到当前房间。</p>
+                                    <p>游戏 ID 只能在大厅修改。联机大厅和战绩记录都会使用这里保存的名字。</p>
                                     <div class="profile-id-row">
                                         <input id="profilePlayerId" class="profile-id-input" type="text"
                                                maxlength="20" autocomplete="off" spellcheck="false"
@@ -221,6 +221,21 @@ document.write(`
                 <!-- ============ 画面页 ============ -->
                 <div class="settings-page" data-page="graphics" style="display:none;">
                     <div class="settings-page-inner">
+
+                        <div class="settings-section">
+                            <div class="section-title">窗口</div>
+                            <div class="set-row">
+                                <label>显示模式</label>
+                                <select id="gfxDisplayMode" class="select-control">
+                                    <option value="fullscreen" selected>全屏</option>
+                                    <option value="windowed">小窗口（调试 / 多开）</option>
+                                </select>
+                                <span class="set-val" id="gfxDisplayModeVal">全屏</span>
+                            </div>
+                            <div class="quality-hint">
+                                💡 小窗口模式会使用约 1100 × 720 的窗口，进入对局时仍会锁定鼠标，但不会自动切换到全屏。
+                            </div>
+                        </div>
 
                         <div class="settings-section">
                             <div class="section-title">性能预设</div>

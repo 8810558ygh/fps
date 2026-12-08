@@ -1,0 +1,13 @@
+{
+  "staticEntryHosts": [
+    "8810558ygh.github.io"
+  ],
+  "staticEntryPathPrefixes": [
+    "/fps/"
+  ],
+  "allowedRemoteSuffixes": [
+    "natfrp.com",
+    "sakurafrp.com"
+  ],
+  "allowAnyHttpsRemoteDomain": true
+}

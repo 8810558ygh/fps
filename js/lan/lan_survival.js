@@ -76,6 +76,8 @@
             }
             const heldKey = p1.weapon?.key;
             if (heldKey && p1.weaponAmmo[heldKey]) {
+                const heldConfig = window.getWeaponConfig?.(heldKey);
+                if (heldConfig) p1.weapon = heldConfig;
                 p1.ammo = p1.weaponAmmo[heldKey].ammo;
                 p1.reserve = p1.weaponAmmo[heldKey].reserve;
             }
@@ -368,14 +370,12 @@
 
     function scaledWaveComposition(wave) {
         const endlessLoop = Math.max(0, Number(SurvivalState.endlessLoop) || 0);
-        const globalWave = endlessLoop * 15
-            + Math.max(0, Number(S.mapIndex) || 0) * 5
-            + wave;
+        const baseGlobalWave = Math.max(0, Number(S.mapIndex) || 0) * 5 + wave;
         const endlessBonus = endlessLoop * 2;
         const base = (typeof buildWaveComposition === 'function')
-            ? buildWaveComposition(globalWave, endlessBonus)
+            ? buildWaveComposition(baseGlobalWave, endlessBonus)
             : Array.from(
-                { length: 3 + globalWave * 2 + endlessBonus },
+                { length: 3 + baseGlobalWave * 2 + endlessBonus },
                 () => 'normal'
             );
         const synced = base.slice();
@@ -383,6 +383,22 @@
         const extra = Math.round(synced.length * 0.22 * extraPlayers);
         for (let i = 0; i < extra; i++) synced.push('normal');
         return synced;
+    }
+
+    function spawnHostZombieBatch(now) {
+        const alive = getZombiesAliveCount();
+        const available = Math.max(0, SurvivalState.MAX_ALIVE_ZOMBIES - alive);
+        const count = Math.min(available, S.waveQueue.length);
+        for (let i = 0; i < count; i++) {
+            const type = S.waveQueue[0];
+            const zombie = spawnAroundPlayer(type);
+            if (!zombie) break;
+            S.waveQueue.shift();
+            zombie.netId = `z${++S.zombieCounter}`;
+        }
+        S.nextSpawnAt = now + 650;
+        SurvivalState.nextSpawnAt = S.nextSpawnAt;
+        return count;
     }
 
     function startHostWave(wave) {
@@ -401,6 +417,7 @@
             12 + Math.max(1, survivalPlayers().length) * 2
         );
         S.lastWaveClearSent = -1;
+        spawnHostZombieBatch(performance.now());
     }
 
     function spawnAroundPlayer(type) {
@@ -420,11 +437,33 @@
         }
         const half = typeof window.currentArenaHalf === 'number' ? window.currentArenaHalf : ARENA;
         const limit = half - 3;
-        const angle = Math.random() * Math.PI * 2;
-        const distance = 20 + Math.random() * 15;
-        const x = Math.max(-limit, Math.min(limit, target.pos.x + Math.cos(angle) * distance));
-        const z = Math.max(-limit, Math.min(limit, target.pos.z + Math.sin(angle) * distance));
-        return spawnZombie(x, z, S.wave, type);
+        const sizeMul = Math.max(1, Number(window.ZOMBIE_TYPES?.[type]?.sizeMul) || 1);
+        const radius = 0.45 * sizeMul;
+        const height = 1.84 * sizeMul;
+        for (let attempt = 0; attempt < 32; attempt++) {
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 20 + Math.random() * 15;
+            const x = Math.max(-limit, Math.min(limit, target.pos.x + Math.cos(angle) * distance));
+            const z = Math.max(-limit, Math.min(limit, target.pos.z + Math.sin(angle) * distance));
+            const groundY = typeof terrainGroundAt === 'function'
+                ? terrainGroundAt(x, z)
+                : 0;
+            const blocked = typeof colliders !== 'undefined'
+                && Array.isArray(colliders)
+                && colliders.some(collider => {
+                const bottom = Number(collider.bottom) || 0;
+                const top = Number(collider.top) || 0;
+                if (top <= groundY + 0.05 || bottom >= groundY + height) return false;
+                return x + radius > collider.x0
+                    && x - radius < collider.x1
+                    && z + radius > collider.z0
+                    && z - radius < collider.z1;
+                });
+            if (blocked) continue;
+            return spawnZombie(x, z, S.wave, type);
+        }
+        console.warn('[LAN survival] 找不到安全的僵尸生成点:', type);
+        return null;
     }
 
     function sendZombieSnapshot(now) {
@@ -551,10 +590,7 @@
         if (S.waveQueue.length > 0
             && alive < SurvivalState.MAX_ALIVE_ZOMBIES
             && now >= S.nextSpawnAt) {
-            const type = S.waveQueue.shift();
-            const zombie = spawnAroundPlayer(type);
-            if (zombie) zombie.netId = `z${++S.zombieCounter}`;
-            S.nextSpawnAt = now + 650;
+            spawnHostZombieBatch(now);
             alive = getZombiesAliveCount();
         }
 

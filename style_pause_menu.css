@@ -1,0 +1,210 @@
+/* ============================================================
+   style_pause_menu.css – 局内 Esc 菜单
+   ============================================================ */
+
+#pauseMenuOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 69;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background:
+        radial-gradient(circle at 50% 44%, rgba(25, 54, 78, 0.34), transparent 48%),
+        rgba(3, 9, 15, 0.72);
+    backdrop-filter: blur(7px) saturate(0.82);
+    -webkit-backdrop-filter: blur(7px) saturate(0.82);
+    color: #edf6ff;
+    font-family: "Microsoft YaHei", Arial, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#pauseMenuOverlay.pause-menu-open {
+    display: flex;
+    animation: pause-menu-fade-in 0.16s ease-out both;
+}
+
+.pause-menu-card {
+    position: relative;
+    width: min(430px, 92vw);
+    padding: 38px 38px 30px;
+    overflow: hidden;
+    border: 1px solid rgba(137, 188, 221, 0.24);
+    border-radius: 18px;
+    background:
+        linear-gradient(145deg, rgba(255, 210, 74, 0.06), transparent 30%),
+        linear-gradient(180deg, rgba(20, 37, 54, 0.98), rgba(7, 18, 29, 0.98));
+    box-shadow:
+        0 28px 80px rgba(0, 0, 0, 0.58),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    text-align: center;
+    animation: pause-menu-rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.pause-menu-card::before {
+    content: "";
+    position: absolute;
+    top: -100px;
+    left: 50%;
+    width: 240px;
+    height: 180px;
+    border-radius: 50%;
+    background: rgba(255, 210, 74, 0.09);
+    filter: blur(36px);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.pause-menu-brand {
+    position: relative;
+    margin-bottom: 12px;
+    color: #ffd24a;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 7px;
+    opacity: 0.92;
+}
+
+.pause-menu-card h2 {
+    position: relative;
+    margin: 0;
+    color: #f5fbff;
+    font-size: 31px;
+    font-weight: 700;
+    letter-spacing: 6px;
+    text-shadow: 0 2px 20px rgba(0, 0, 0, 0.5);
+}
+
+.pause-menu-status {
+    position: relative;
+    min-height: 20px;
+    margin: 10px 0 28px;
+    color: #8fa9bc;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.pause-menu-actions {
+    position: relative;
+    display: grid;
+    gap: 11px;
+}
+
+.pause-menu-button {
+    width: 100%;
+    min-height: 56px;
+    display: grid;
+    grid-template-columns: 42px 1fr 42px;
+    align-items: center;
+    padding: 0 18px;
+    border: 1px solid rgba(131, 174, 204, 0.22);
+    border-radius: 11px;
+    outline: none;
+    background: rgba(255, 255, 255, 0.045);
+    color: #dceaf4;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    cursor: pointer;
+    transition:
+        border-color 0.16s ease,
+        background 0.16s ease,
+        color 0.16s ease,
+        transform 0.16s ease;
+}
+
+.pause-menu-button:hover,
+.pause-menu-button:focus-visible {
+    border-color: rgba(255, 210, 74, 0.62);
+    background: rgba(255, 210, 74, 0.08);
+    color: #ffe392;
+    transform: translateY(-1px);
+}
+
+.pause-menu-button:active {
+    transform: translateY(0) scale(0.99);
+}
+
+.pause-menu-button:disabled {
+    cursor: wait;
+    opacity: 0.55;
+    transform: none;
+}
+
+.pause-menu-icon {
+    display: grid;
+    place-items: center;
+    color: #8fb4ce;
+}
+
+.pause-menu-button:hover .pause-menu-icon,
+.pause-menu-button:focus-visible .pause-menu-icon {
+    color: #ffd24a;
+}
+
+.pause-menu-button-danger {
+    border-color: rgba(255, 105, 96, 0.18);
+    color: #efc2be;
+}
+
+.pause-menu-button-danger .pause-menu-icon {
+    color: #d9827b;
+}
+
+.pause-menu-button-danger:hover,
+.pause-menu-button-danger:focus-visible {
+    border-color: rgba(255, 105, 96, 0.58);
+    background: rgba(255, 84, 74, 0.09);
+    color: #ffaaa3;
+}
+
+.pause-menu-button-danger:hover .pause-menu-icon,
+.pause-menu-button-danger:focus-visible .pause-menu-icon {
+    color: #ff8f86;
+}
+
+.pause-menu-hint {
+    position: relative;
+    margin-top: 24px;
+    color: #677f92;
+    font-size: 11px;
+    letter-spacing: 1px;
+}
+
+.pause-menu-hint kbd {
+    display: inline-block;
+    min-width: 32px;
+    padding: 3px 7px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.22);
+    color: #a8bfd0;
+    font: 700 10px/1.2 Consolas, monospace;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+@keyframes pause-menu-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes pause-menu-rise {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (max-width: 560px), (pointer: coarse) {
+    #pauseMenuOverlay { padding: 16px; }
+    .pause-menu-card { padding: 30px 22px 24px; border-radius: 15px; }
+    .pause-menu-card h2 { font-size: 25px; letter-spacing: 4px; }
+    .pause-menu-button { min-height: 52px; font-size: 14px; }
+}

@@ -134,6 +134,9 @@ function aiCanSeePlayer(now) {
     _aiRay.near = 0;
     _aiRay.far = dist;
     const targets = wallMeshes.concat(crateMeshes);
+    if (typeof window.collectSmokeOccluders === 'function') {
+        window.collectSmokeOccluders(targets);
+    }
     const hits = _aiRay.intersectObjects(targets, false);
 
     if (hits.length > 0 && hits[0].distance < dist - 0.3) {
@@ -388,6 +391,7 @@ function aiUpdate(dt, now) {
         return;
     }
 
+    const vis = aiCanSeePlayer(now);
     const eyeY = p2.pos.y + p2.eyeH;
     const dx = p1.pos.x - p2.pos.x;
     const dz = p1.pos.z - p2.pos.z;
@@ -395,16 +399,19 @@ function aiUpdate(dt, now) {
     const distH = Math.hypot(dx, dz);
     const dist3D = Math.hypot(dx, dy, dz);
 
-    const wantYaw = Math.atan2(-dx, -dz);
-    const wantPitch = Math.atan2(dy, Math.max(distH, 0.001));
+    let yawDiff = 0;
+    if (vis) {
+        const wantYaw = Math.atan2(-dx, -dz);
+        const wantPitch = Math.atan2(dy, Math.max(distH, 0.001));
 
-    let yawDiff = wantYaw - p2.yaw;
-    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-    const maxYawStep = AI_CFG.aimTurnSpeed * dt;
-    p2.yaw += Math.max(-maxYawStep, Math.min(maxYawStep, yawDiff));
+        yawDiff = wantYaw - p2.yaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        const maxYawStep = AI_CFG.aimTurnSpeed * dt;
+        p2.yaw += Math.max(-maxYawStep, Math.min(maxYawStep, yawDiff));
 
-    p2.pitch += (wantPitch - p2.pitch) * Math.min(1, dt * AI_CFG.pitchSpeed);
+        p2.pitch += (wantPitch - p2.pitch) * Math.min(1, dt * AI_CFG.pitchSpeed);
+    }
 
     if (now > ai.nextJitterAt) {
         ai.nextJitterAt = now + 250 + Math.random() * 500;
@@ -495,7 +502,6 @@ function aiUpdate(dt, now) {
         p2.onGround = true;
     }
 
-    const vis = aiCanSeePlayer(now);
     const totalYawErr = Math.abs(yawDiff) + Math.abs(ai.aimJitterYaw);
     const aimed = totalYawErr < AI_CFG.fireAngle;
 

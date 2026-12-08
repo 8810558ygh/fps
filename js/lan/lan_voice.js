@@ -22,8 +22,10 @@
         lastError: '',
     };
 
-    const peerSupported = typeof window.RTCPeerConnection === 'function';
-    const micSupported = !!(navigator.mediaDevices
+    const installedClient = !!(window.electronAPI && window.electronAPI.isElectron);
+    const peerSupported = installedClient
+        && typeof window.RTCPeerConnection === 'function';
+    const micSupported = installedClient && !!(navigator.mediaDevices
         && typeof navigator.mediaDevices.getUserMedia === 'function');
 
     function byId(id) {
@@ -67,6 +69,7 @@
             const button = byId(buttonId);
             const text = byId(textId);
             if (button) {
+                button.style.display = installedClient ? '' : 'none';
                 button.disabled = !supported || !micSupported;
                 button.classList.toggle('voice-on', VOICE.micEnabled);
                 button.classList.toggle('voice-speaking', VOICE.micEnabled && VOICE.speaking);
@@ -80,7 +83,11 @@
             if (text) text.textContent = buttonState;
         }
         const hud = byId('lanVoiceHud');
-        if (hud) hud.style.display = VOICE.inGame && inLanRoom() ? 'flex' : 'none';
+        if (hud) {
+            hud.style.display = installedClient && VOICE.inGame && inLanRoom()
+                ? 'flex'
+                : 'none';
+        }
     }
 
     function refreshRoster() {
@@ -512,6 +519,7 @@
     }
 
     async function toggleMic() {
+        if (!installedClient) return;
         if (!inLanRoom()) {
             notify('请先加入局域网房间', 1800);
             updateControls();
@@ -560,6 +568,12 @@
     }
 
     function syncRoom(room) {
+        if (!installedClient) {
+            VOICE.roomCode = room?.code || '';
+            VOICE.inGame = !!room && room.phase !== 'lobby';
+            updateControls();
+            return;
+        }
         if (!room || !room.code) {
             disconnectChannel(false);
             VOICE.roomCode = '';
@@ -585,6 +599,7 @@
     }
 
     function handleMessage(message) {
+        if (!installedClient) return false;
         if (!message || typeof message.type !== 'string') return false;
         if (message.type === 'voicePresence') {
             applyPresence(message.participants);

@@ -60,6 +60,9 @@
             invertY: false,
             touch: 60,
         },
+        display: {
+            mode: 'fullscreen',
+        },
         performance: {
             autoOptimization: true,
         },
@@ -128,6 +131,46 @@
         if (!GRAPHICS_PRESETS[g.preset] && g.preset !== 'custom') g.preset = 'custom';
         g.shadows = g.shadowQuality !== 'off';
     }
+
+    function _normalizeDisplay() {
+        if (!SETTINGS.display || typeof SETTINGS.display !== 'object') {
+            SETTINGS.display = { mode: 'fullscreen' };
+        }
+        if (!['fullscreen', 'windowed'].includes(SETTINGS.display.mode)) {
+            SETTINGS.display.mode = 'fullscreen';
+        }
+    }
+
+    async function applyDisplayMode() {
+        _normalizeDisplay();
+        const mode = SETTINGS.display.mode;
+        if (window.electronAPI
+            && typeof window.electronAPI.setDisplayMode === 'function') {
+            try {
+                return await window.electronAPI.setDisplayMode(mode);
+            } catch (error) {
+                console.warn('[settings] 窗口模式切换失败', error);
+                return null;
+            }
+        }
+
+        try {
+            if (mode === 'windowed') {
+                if (document.fullscreenElement && document.exitFullscreen) {
+                    await document.exitFullscreen();
+                }
+            } else if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+                await document.documentElement.requestFullscreen();
+            }
+        } catch {}
+        return null;
+    }
+
+    window.SETTINGS_ApplyDisplayMode = applyDisplayMode;
+    window.SETTINGS_IsWindowed = () => {
+        _normalizeDisplay();
+        return SETTINGS.display.mode === 'windowed';
+    };
 
     function _applyPresetValues(name) {
         const preset = GRAPHICS_PRESETS[name];
@@ -245,6 +288,7 @@
                 SETTINGS.graphics.preset = 'custom';
             }
 
+            _normalizeDisplay();
             _normalizeGraphics();
             refreshRuntime();
             if (!loadedFromElectron
@@ -460,6 +504,10 @@
         el.classList.toggle('error', !!isError);
     }
 
+    function _canEditPlayerId() {
+        return typeof running === 'undefined' || !running;
+    }
+
     function _formatMatchTime(value) {
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return '时间未知';
@@ -499,6 +547,7 @@
             battlefield: '战场',
             desert: '沙漠',
             indoor_complex: '设备间',
+            medieval_manor: '庄园',
         };
         const resultNames = { win: '胜利', loss: '失败', draw: '平局' };
 
@@ -566,6 +615,21 @@
             $('profileOpenFolderBtn').disabled = !info.electron;
             $('profileOpenFolderBtn').textContent = info.electron ? '打开文件夹' : '仅桌面版可用';
         }
+        const canEditId = _canEditPlayerId();
+        if ($('profilePlayerId')) {
+            $('profilePlayerId').disabled = !canEditId;
+            $('profilePlayerId').title = canEditId ? '' : '游戏进行中，返回大厅后才能修改游戏 ID';
+        }
+        if ($('profileSaveIdBtn')) {
+            $('profileSaveIdBtn').disabled = !canEditId;
+            $('profileSaveIdBtn').title = canEditId ? '' : '游戏进行中，返回大厅后才能修改游戏 ID';
+        }
+        const saveStatus = $('profileSaveStatus');
+        if (!canEditId) {
+            _setProfileStatus('游戏进行中，游戏 ID 只能在大厅修改', false);
+        } else if (saveStatus?.textContent === '游戏进行中，游戏 ID 只能在大厅修改') {
+            _setProfileStatus('', false);
+        }
 
         const summary = window.PROFILE_GetSummary();
         if ($('profileTotalGames')) $('profileTotalGames').textContent = summary.games;
@@ -583,6 +647,10 @@
 
         async function savePlayerId() {
             if (!window.PROFILE || !idInput || !saveButton) return;
+            if (!_canEditPlayerId()) {
+                _setProfileStatus('游戏进行中，游戏 ID 只能在大厅修改', true);
+                return;
+            }
             await window.PROFILE.readyPromise;
             const value = idInput.value.trim();
             if (!value) {
@@ -770,6 +838,17 @@
         });
 
         // ---------- 画面 ----------
+        const displayModeEl = $('gfxDisplayMode');
+        if (displayModeEl) {
+            displayModeEl.addEventListener('change', async () => {
+                SETTINGS.display.mode =
+                    displayModeEl.value === 'windowed' ? 'windowed' : 'fullscreen';
+                _syncGraphicsUI();
+                save();
+                await applyDisplayMode();
+            });
+        }
+
         document.querySelectorAll('#qualityPresetRow .quality-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const name = btn.dataset.qualityPreset;
@@ -859,6 +938,9 @@
     function _syncGraphicsUI() {
         const $ = id => document.getElementById(id);
         const g = SETTINGS.graphics;
+        const displayMode = SETTINGS.display.mode === 'windowed'
+            ? 'windowed'
+            : 'fullscreen';
         const shadowLabels = {
             off: '关闭',
             low: '低',
@@ -884,6 +966,11 @@
         if ($('gfxLanRemoteWeaponDetailVal')) {
             $('gfxLanRemoteWeaponDetailVal').textContent =
                 g.lanRemoteWeaponDetail === 'detailed' ? '精细' : '流畅';
+        }
+        if ($('gfxDisplayMode')) $('gfxDisplayMode').value = displayMode;
+        if ($('gfxDisplayModeVal')) {
+            $('gfxDisplayModeVal').textContent =
+                displayMode === 'windowed' ? '小窗口' : '全屏';
         }
 
         _updateGraphicsHint();
@@ -948,9 +1035,11 @@
         if (!hadSavedSettings && window.matchMedia('(pointer: coarse)').matches) {
             _applyPresetValues('performance');
         }
+        _normalizeDisplay();
         _normalizeGraphics();
         refreshRuntime();
         applyCrosshair();
+        applyDisplayMode();
 
         const btn = document.getElementById('settingsBtn');
         if (btn) {
@@ -973,6 +1062,7 @@
                 applyGraphics(true);
                 applyZombieSettings();
                 applyLanRemoteWeaponDetail();
+                applyDisplayMode();
                 syncUIFromSettings();
                 save();
                 if (typeof toast === 'function') toast('已恢复默认设置');

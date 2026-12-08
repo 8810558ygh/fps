@@ -145,7 +145,13 @@ function setWeapon(p, key) {
     const w = window.getWeaponConfig(key);
     if (!w) return;
 
-    p.weaponKey = key; p.primaryWeaponKey = key; p.weapon = w;
+    p.weaponKey = key;
+    if (typeof window.isPrimaryWeaponKey === 'function'
+        ? window.isPrimaryWeaponKey(key)
+        : ['rifle', 'sniper', 'shotgun', 'odin'].includes(key)) {
+        p.primaryWeaponKey = key;
+    }
+    p.weapon = w;
     p.isMelee = false; p.isSmoke = false; p.isFlash = false; p.isMedkit = false;
     if (!simpleVisual) {
         while (p.gunHolder.children.length) p.gunHolder.remove(p.gunHolder.children[0]);
@@ -163,12 +169,15 @@ function setWeapon(p, key) {
     p.reloadEnd = 0;
 
     p.aiming = false; p.aimStage = 0; p.boltEnd = 0;
-    if (p.input) p.input.aim = false;
+    if (p.input) {
+        p.input.aim = false;
+        p.input.triggerPressed = false;
+    }
     p.spinUpProgress = 0; p.lastShotTime = 0;
     p.damageDealt = {};
     p.recoilVertical = 0; p.recoilHorizontal = 0;
     p.shotCount = 0; p.lastRecoilTime = 0;
-    p.equipEnd = performance.now() + 500;
+    p.equipEnd = performance.now() + (Number(w.equipMs) || 500);
     p.meleeCombo = 0; p.meleeEnd = 0; p.meleeRecovery = 0;
     p.meleeIsHeavy = false;
 
@@ -399,6 +408,9 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
 
         weaponKey: weaponKey || 'rifle',
         primaryWeaponKey: weaponKey || 'rifle',
+        secondaryWeaponKey: typeof SECONDARY_WEAPON_KEY !== 'undefined'
+            ? SECONDARY_WEAPON_KEY
+            : 'revolver',
         weapon: WEAPONS[weaponKey || 'rifle'],
         isMelee: false, isSmoke: false, isFlash: false, isMedkit: false,
         aiming: false, aimStage: 0, boltEnd: 0,
@@ -460,7 +472,8 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
 
         input: {
             forward: 0, right: 0, jump: false,
-            crouch: false, fire: false, aim: false
+            crouch: false, fire: false, aim: false,
+            triggerPressed: false
         }
     };
 
