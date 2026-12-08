@@ -108,15 +108,18 @@ L3010ai-sjb
 
 ## Sakura 远程联机
 
-不同网络不使用联机码。房主在 Sakura 创建 HTTP/HTTPS 隧道：
+不同网络不使用联机码。房主在 Sakura 优先创建 TCP 隧道：
 
 ```text
 本地地址：127.0.0.1
 本地端口：房间页显示的端口，通常为 8090
-协议：HTTP/HTTPS
+协议：TCP
 ```
 
-隧道必须支持：
+如果使用 Sakura HTTP 隧道，必须开启自动 HTTPS。Sakura 会直接拦截明文 HTTP
+访问并返回 `501 Not Implemented`，这种情况下页面无法到达游戏服务器。
+
+TCP 隧道或自动 HTTPS 隧道必须支持：
 
 - HTTPS/WSS。
 - WebSocket Upgrade。
