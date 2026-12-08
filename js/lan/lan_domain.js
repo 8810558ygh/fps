@@ -41,8 +41,8 @@
                 source.allowedRemoteSuffixes,
                 DEFAULT_CONFIG.allowedRemoteSuffixes
             ),
-            allowAnyHttpsRemoteDomain:
-                source.allowAnyHttpsRemoteDomain !== false,
+            allowAnyRemoteDomain:
+                source.allowAnyRemoteDomain !== false,
             heartbeatMs: Math.max(10000, Number(source.heartbeatMs) || 20000),
             ttlSeconds: Math.max(60, Math.min(300, Number(source.ttlSeconds) || 90)),
         };
@@ -105,7 +105,13 @@
         if (raw.includes('/') && !/^[a-z]+:\/\//i.test(raw)) {
             throw new Error('这里只填写域名，不要填写路径');
         }
-        if (!/^[a-z]+:\/\//i.test(raw)) raw = `https://${raw}`;
+        if (!/^[a-z]+:\/\//i.test(raw)) {
+            const portMatch = raw.match(/:(\d{1,5})$/);
+            const inferredScheme = portMatch && Number(portMatch[1]) !== 443
+                ? 'http'
+                : 'https';
+            raw = `${inferredScheme}://${raw}`;
+        }
 
         let parsed;
         try {
@@ -134,6 +140,15 @@
             host: parsed.host.toLowerCase(),
             port: parsed.port,
         };
+    }
+
+    function suffixMatches(hostname, suffix) {
+        const normalized = String(suffix || '')
+            .toLowerCase()
+            .replace(/^\.+/, '');
+        return !!normalized && (
+            hostname === normalized || hostname.endsWith(`.${normalized}`)
+        );
     }
 
     function privateIpv4(value) {
@@ -207,17 +222,14 @@
         const domain = normalizeDomainInput(value);
         const config = await loadConfig();
 
-        if (domain.protocol !== 'https:') {
-            throw new Error('远程联机域名必须使用 HTTPS');
-        }
-        const allowed = config.allowAnyHttpsRemoteDomain
+        const allowed = config.allowAnyRemoteDomain
             || config.allowedRemoteSuffixes.some(suffix => (
                 suffixMatches(domain.hostname, suffix)
             ));
         if (!allowed) {
             throw new Error('该远程域名不在允许列表中，请检查 lan-config.json');
         }
-        return `https://${domain.host}/`;
+        return `${domain.protocol}//${domain.host}/`;
     }
 
     function setMessage(text, isError = true) {

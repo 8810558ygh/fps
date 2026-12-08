@@ -300,10 +300,10 @@ function _lanSaveRemoteDomain() {
     }
     try {
         const normalized = window.LAN_DOMAIN_NormalizeInput(raw);
-        if (normalized.protocol !== 'https:') {
-            throw new Error('远程联机域名必须使用 HTTPS');
-        }
-        LAN.remoteDomain = normalized.host;
+        const explicitScheme = /^[a-z]+:\/\//i.test(raw);
+        LAN.remoteDomain = explicitScheme
+            ? `${normalized.protocol}//${normalized.host}`
+            : normalized.host;
         localStorage.setItem(
             LAN_REMOTE_DOMAIN_STORAGE_KEY,
             LAN.remoteDomain
@@ -314,7 +314,7 @@ function _lanSaveRemoteDomain() {
         const copy = _lanEl('lanCopyRemoteDomainBtn');
         if (copy) copy.disabled = false;
         _lanRemoteDomainHint(
-            '远程联机域名已保存；玩家需要把它填写到网页版的联机入口。'
+            '远程地址已保存；带非 443 端口的 Sakura TCP 地址会自动使用 HTTP。'
         );
     } catch (error) {
         _lanRemoteDomainHint(error.message || '远程联机域名格式不正确', true);

@@ -4,11 +4,11 @@ document.write(`
         <form id="lanDomainEntryForm" class="lan-domain-card">
             <div class="lan-domain-kicker">进入房主服务器</div>
             <h2>输入联机码</h2>
-            <p>局域网可输入房主 IP 或短联机码；远程联机输入 Sakura 等 HTTPS 域名。</p>
+            <p>局域网输入房主 IP 或短联机码；Sakura TCP 地址可直接输入“域名:端口”。</p>
             <label for="lanDomainEntryInput">局域网 IP / 联机码 / 远程域名</label>
             <input id="lanDomainEntryInput" type="text"
                    autocomplete="url" spellcheck="false"
-                   placeholder="例如 L2abc123 或 192.168.1.100">
+                   placeholder="例如 L2abc123、192.168.1.100 或 frp-way.com:30598">
             <div id="lanDomainEntryMessage" class="lan-domain-message"></div>
             <div class="lan-domain-actions">
                 <button id="lanDomainEntryCancel" class="lan-secondary-btn" type="button">返回大厅</button>
