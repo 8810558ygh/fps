@@ -260,12 +260,6 @@ async function main() {
   if (decodedIpUrl !== decodedHostUrl) {
     throw new Error(`IP input did not resolve identically: ${rawIpInput}`);
   }
-  const decodedTcpTunnel = await guest.evaluate(
-    `LAN_DOMAIN_Resolve('frp-way.com:30598')`
-  );
-  if (decodedTcpTunnel !== 'http://frp-way.com:30598/') {
-    throw new Error(`Sakura TCP address used the wrong protocol: ${decodedTcpTunnel}`);
-  }
 
   await guest.evaluate("document.getElementById('lobbyLanBtn').click(); true");
   await waitForExpression(
@@ -381,7 +375,6 @@ async function main() {
     staticEntry: `http://127.0.0.1:${staticPort}/fps/`,
     hostCode,
     rawIpInput,
-    decodedTcpTunnel,
     roomCode,
     result,
     webVoice,

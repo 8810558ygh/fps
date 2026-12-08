@@ -60,23 +60,6 @@ document.write(`
                         <button id="lanCopyInviteBtn" class="lan-primary-btn" type="button">复制联机码</button>
                     </div>
                     <div id="lanAlternateUrls" class="lan-share-alternate"></div>
-                    <div class="lan-share-divider"></div>
-                    <div class="lan-share-copy">
-                        <strong>远程联机域名</strong>
-                        <small>启动 Sakura 等内网穿透后，填写域名或“域名:端口”。</small>
-                    </div>
-                    <div class="lan-share-row">
-                        <input id="lanRemoteDomainInput" type="text"
-                               autocomplete="url" spellcheck="false"
-                               placeholder="例如 frp-way.com:30598">
-                        <button id="lanSaveRemoteDomainBtn" class="lan-secondary-btn" type="button">保存域名</button>
-                    </div>
-                    <div class="lan-share-row lan-remote-copy-row">
-                        <input id="lanRemoteDomain" type="text" readonly
-                               placeholder="尚未填写远程联机域名">
-                        <button id="lanCopyRemoteDomainBtn" class="lan-primary-btn" type="button">复制远程域名</button>
-                    </div>
-                    <div id="lanRemoteDomainHint" class="lan-share-alternate"></div>
                 </div>
 
                 <div class="lan-teams">

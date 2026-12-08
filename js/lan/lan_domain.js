@@ -6,10 +6,6 @@
     const DEFAULT_CONFIG = Object.freeze({
         staticEntryHosts: ['8810558ygh.github.io'],
         staticEntryPathPrefixes: ['/fps/'],
-        allowedRemoteSuffixes: [],
-        allowAnyHttpsRemoteDomain: true,
-        heartbeatMs: 20000,
-        ttlSeconds: 90,
     });
 
     let configPromise = null;
@@ -37,14 +33,6 @@
                 source.staticEntryPathPrefixes,
                 DEFAULT_CONFIG.staticEntryPathPrefixes
             ),
-            allowedRemoteSuffixes: normalizeStringList(
-                source.allowedRemoteSuffixes,
-                DEFAULT_CONFIG.allowedRemoteSuffixes
-            ),
-            allowAnyRemoteDomain:
-                source.allowAnyRemoteDomain !== false,
-            heartbeatMs: Math.max(10000, Number(source.heartbeatMs) || 20000),
-            ttlSeconds: Math.max(60, Math.min(300, Number(source.ttlSeconds) || 90)),
         };
     }
 
@@ -97,58 +85,6 @@
                 ? path === '/'
                 : path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)
         ));
-    }
-
-    function normalizeDomainInput(value) {
-        let raw = String(value || '').trim();
-        if (!raw) throw new Error('请输入房主 IP、联机码或远程域名');
-        if (raw.includes('/') && !/^[a-z]+:\/\//i.test(raw)) {
-            throw new Error('这里只填写域名，不要填写路径');
-        }
-        if (!/^[a-z]+:\/\//i.test(raw)) {
-            const portMatch = raw.match(/:(\d{1,5})$/);
-            const inferredScheme = portMatch && Number(portMatch[1]) !== 443
-                ? 'http'
-                : 'https';
-            raw = `${inferredScheme}://${raw}`;
-        }
-
-        let parsed;
-        try {
-            parsed = new URL(raw);
-        } catch {
-            throw new Error('域名格式不正确');
-        }
-        if (!['http:', 'https:'].includes(parsed.protocol)) {
-            throw new Error('只支持 HTTP 或 HTTPS 域名');
-        }
-        if (parsed.username || parsed.password) {
-            throw new Error('域名中不能包含账号信息');
-        }
-        if (parsed.search || parsed.hash
-            || (parsed.pathname && parsed.pathname !== '/')) {
-            throw new Error('这里只填写域名，不要包含端口后的路径或参数');
-        }
-
-        const hostname = parsed.hostname.toLowerCase();
-        if (!hostname || hostname === 'localhost' || !hostname.includes('.')) {
-            throw new Error('请输入完整的远程域名');
-        }
-        return {
-            protocol: parsed.protocol,
-            hostname,
-            host: parsed.host.toLowerCase(),
-            port: parsed.port,
-        };
-    }
-
-    function suffixMatches(hostname, suffix) {
-        const normalized = String(suffix || '')
-            .toLowerCase()
-            .replace(/^\.+/, '');
-        return !!normalized && (
-            hostname === normalized || hostname.endsWith(`.${normalized}`)
-        );
     }
 
     function privateIpv4(value) {
@@ -219,17 +155,7 @@
         if (ipTarget) return ipTarget;
         const codeTarget = parseLanCodeInput(value);
         if (codeTarget) return codeTarget;
-        const domain = normalizeDomainInput(value);
-        const config = await loadConfig();
-
-        const allowed = config.allowAnyRemoteDomain
-            || config.allowedRemoteSuffixes.some(suffix => (
-                suffixMatches(domain.hostname, suffix)
-            ));
-        if (!allowed) {
-            throw new Error('该远程域名不在允许列表中，请检查 lan-config.json');
-        }
-        return `${domain.protocol}//${domain.host}/`;
+        throw new Error('仅支持同一局域网内的房主 IP 或短联机码');
     }
 
     function setMessage(text, isError = true) {
@@ -297,7 +223,6 @@
     window.LAN_DOMAIN_OpenEntry = openEntry;
     window.LAN_DOMAIN_CloseEntry = closeEntry;
     window.LAN_DOMAIN_Resolve = resolveDomain;
-    window.LAN_DOMAIN_NormalizeInput = normalizeDomainInput;
     window.LAN_DOMAIN_EncodeAddress = encodeAddress;
     window.LAN_DOMAIN_ParseCodeInput = parseLanCodeInput;
     window.LAN_DOMAIN_ParseIpInput = parseLanIpInput;

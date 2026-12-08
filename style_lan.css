@@ -590,26 +590,7 @@ body.security-camera-active #lanKillFeed {
     overflow-wrap: anywhere;
 }
 
-.lan-share-divider {
-    height: 1px;
-    margin: 15px 0 14px;
-    background: linear-gradient(90deg,
-        transparent,
-        rgba(255, 210, 74, 0.22) 18%,
-        rgba(255, 210, 74, 0.22) 82%,
-        transparent);
-}
-
-.lan-remote-copy-row {
-    margin-top: 8px;
-}
-
-#lanRemoteDomainInput {
-    text-transform: lowercase;
-}
-
-#lanRemoteDomainHint.error,
-.lan-share-alternate.error {
+#lanAlternateUrls.error {
     color: #ff7d86;
 }
 

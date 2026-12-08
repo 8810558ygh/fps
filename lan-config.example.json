@@ -4,11 +4,5 @@
   ],
   "staticEntryPathPrefixes": [
     "/fps/"
-  ],
-  "allowedRemoteSuffixes": [
-    "natfrp.com",
-    "sakurafrp.com",
-    "frp-way.com"
-  ],
-  "allowAnyRemoteDomain": true
+  ]
 }

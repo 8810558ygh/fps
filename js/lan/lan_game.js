@@ -27,7 +27,6 @@ const LAN = {
     localInfo: null,
     localDirectAddress: '',
     inviteCode: '',
-    remoteDomain: '',
     codeGeneratePromise: null,
     codeRoomCode: '',
     reconnectPending: false,
@@ -55,7 +54,6 @@ const LAN_TEAM_COLORS = {
 };
 
 const LAN_MATCH_OUTCOME_MS = 2200;
-const LAN_REMOTE_DOMAIN_STORAGE_KEY = 'heroes-duel-remote-domain-v1';
 
 const LAN_MAP_NAMES = Object.freeze({
     battlefield: '战场',
@@ -135,25 +133,6 @@ function _lanSetCodeHint(text, isError = false) {
     hint.classList.toggle('error', !!isError);
 }
 
-function _lanRemoteDomainHint(text, isError = false) {
-    const hint = _lanEl('lanRemoteDomainHint');
-    if (!hint) return;
-    hint.textContent = text || '';
-    hint.classList.toggle('error', !!isError);
-}
-
-function _lanStoredRemoteDomain() {
-    const value = String(
-        localStorage.getItem(LAN_REMOTE_DOMAIN_STORAGE_KEY) || ''
-    ).trim().toLowerCase();
-    if (!value) return '';
-    try {
-        return window.LAN_DOMAIN_NormalizeInput(value).host;
-    } catch {
-        return '';
-    }
-}
-
 function _lanGenerateHostCode(room) {
     if (!window.electronAPI
         || typeof window.electronAPI.getLocalInfo !== 'function'
@@ -211,8 +190,6 @@ async function _lanStopPublishingDomain() {
 async function _lanUpdateRoomInvite(room, isOwner) {
     const panel = _lanEl('lanShareInvite');
     const input = _lanEl('lanInviteDomain');
-    const remoteInput = _lanEl('lanRemoteDomainInput');
-    const remoteValue = _lanEl('lanRemoteDomain');
     const copyButton = _lanEl('lanCopyInviteBtn');
     if (!panel || !input) return;
 
@@ -232,25 +209,6 @@ async function _lanUpdateRoomInvite(room, isOwner) {
     await _lanGenerateHostCode(room);
     input.value = LAN.inviteCode || '';
     if (copyButton) copyButton.disabled = !LAN.inviteCode;
-
-    LAN.remoteDomain = _lanStoredRemoteDomain();
-    if (remoteInput) remoteInput.value = LAN.remoteDomain;
-    if (remoteValue) remoteValue.value = LAN.remoteDomain;
-    const remoteCopy = _lanEl('lanCopyRemoteDomainBtn');
-    if (remoteCopy) remoteCopy.disabled = !LAN.remoteDomain;
-    let localPort = '';
-    try {
-        if (window.electronAPI
-            && typeof window.electronAPI.getLocalInfo === 'function') {
-            if (!LAN.localInfo) LAN.localInfo = await window.electronAPI.getLocalInfo();
-            localPort = new URL(LAN.localInfo.httpUrl).port;
-        }
-    } catch {}
-    _lanRemoteDomainHint(
-        LAN.remoteDomain
-            ? `远程地址已保存。Sakura 本地端口：${localPort || '8090'}；请使用 TCP 隧道或开启自动 HTTPS。`
-            : `Sakura 建议使用 TCP 隧道并映射到 ${localPort || '8090'}；HTTP 隧道需开启自动 HTTPS。`
-    );
 }
 
 async function _lanCopyDomain(value, emptyMessage, successMessage) {
@@ -273,7 +231,7 @@ async function _lanCopyDomain(value, emptyMessage, successMessage) {
         }
         lanNotify(successMessage);
     } catch {
-        lanNotify('复制失败，请手动选择域名');
+        lanNotify('复制失败，请手动选择联机码');
     }
 }
 
@@ -282,51 +240,6 @@ async function _lanCopyInviteCode() {
         LAN.inviteCode,
         '当前没有可复制的局域网联机码',
         '局域网联机码已复制'
-    );
-}
-
-function _lanSaveRemoteDomain() {
-    const input = _lanEl('lanRemoteDomainInput');
-    const raw = input ? input.value.trim() : '';
-    if (!raw) {
-        localStorage.removeItem(LAN_REMOTE_DOMAIN_STORAGE_KEY);
-        LAN.remoteDomain = '';
-        const value = _lanEl('lanRemoteDomain');
-        if (value) value.value = '';
-        const copy = _lanEl('lanCopyRemoteDomainBtn');
-        if (copy) copy.disabled = true;
-        _lanRemoteDomainHint('远程联机域名已清除');
-        return;
-    }
-    try {
-        const normalized = window.LAN_DOMAIN_NormalizeInput(raw);
-        const explicitScheme = /^[a-z]+:\/\//i.test(raw);
-        LAN.remoteDomain = explicitScheme
-            ? `${normalized.protocol}//${normalized.host}`
-            : normalized.host;
-        localStorage.setItem(
-            LAN_REMOTE_DOMAIN_STORAGE_KEY,
-            LAN.remoteDomain
-        );
-        if (input) input.value = LAN.remoteDomain;
-        const value = _lanEl('lanRemoteDomain');
-        if (value) value.value = LAN.remoteDomain;
-        const copy = _lanEl('lanCopyRemoteDomainBtn');
-        if (copy) copy.disabled = false;
-        _lanRemoteDomainHint(
-            '远程地址已保存；带非 443 端口的 Sakura TCP 地址会自动使用 HTTP。'
-        );
-    } catch (error) {
-        _lanRemoteDomainHint(error.message || '远程联机域名格式不正确', true);
-        input?.focus();
-    }
-}
-
-async function _lanCopyRemoteDomain() {
-    await _lanCopyDomain(
-        LAN.remoteDomain,
-        '尚未填写远程联机域名',
-        '远程联机域名已复制'
     );
 }
 
@@ -825,8 +738,6 @@ function _lanBindUI() {
     on('lanCreateBtn', _lanCreateRoom);
     on('lanJoinBtn', _lanJoinRoom);
     on('lanCopyInviteBtn', _lanCopyInviteCode);
-    on('lanSaveRemoteDomainBtn', _lanSaveRemoteDomain);
-    on('lanCopyRemoteDomainBtn', _lanCopyRemoteDomain);
     on('lanSwitchBlue', () => LANNET.send({ type: 'switchTeam', team: 'blue' }));
     on('lanSwitchRed', () => LANNET.send({ type: 'switchTeam', team: 'red' }));
     on('lanReadyBtn', () => {
