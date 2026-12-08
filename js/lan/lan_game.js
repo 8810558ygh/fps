@@ -248,8 +248,8 @@ async function _lanUpdateRoomInvite(room, isOwner) {
     } catch {}
     _lanRemoteDomainHint(
         LAN.remoteDomain
-            ? `远程域名已保存。Sakura 本地端口：${localPort || '8090'}；不玩时请关闭隧道。`
-            : `不同网络联机时，把 Sakura 本地端口映射到 ${localPort || '8090'}，再填写服务商给出的域名。`
+            ? `远程地址已保存。Sakura 本地端口：${localPort || '8090'}；请使用 TCP 隧道或开启自动 HTTPS。`
+            : `Sakura 建议使用 TCP 隧道并映射到 ${localPort || '8090'}；HTTP 隧道需开启自动 HTTPS。`
     );
 }
 
