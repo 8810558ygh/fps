@@ -150,12 +150,49 @@
         return `http://${address}:${port}/`;
     }
 
+    function parseDomainInput(value) {
+        let raw = String(value || '').trim();
+        if (!raw || raw.startsWith('//')) return '';
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
+            && !/^https?:\/\//i.test(raw)) return '';
+        if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
+        let parsed;
+        try {
+            parsed = new URL(raw);
+        } catch {
+            return '';
+        }
+        if (!['http:', 'https:'].includes(parsed.protocol)) return '';
+        const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+        if (!host || host.length > 253) return '';
+        const validHost = host === 'localhost'
+            || host.split('.').every(label => (
+                label.length > 0
+                && label.length <= 63
+                && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)
+            ));
+        if (!validHost) return '';
+        const defaultPort = parsed.protocol === 'https:' ? 443 : 8090;
+        const port = parsed.port ? Number(parsed.port) : defaultPort;
+        if (!Number.isInteger(port) || port < 1 || port > 65535) return '';
+        const includePort = !(
+            (parsed.protocol === 'https:' && port === 443)
+            || (parsed.protocol === 'http:' && port === 80)
+        );
+        const path = parsed.pathname && parsed.pathname !== '/'
+            ? parsed.pathname
+            : '/';
+        return `${parsed.protocol}//${host}${includePort ? `:${port}` : ''}${path}`;
+    }
+
     async function resolveDomain(value) {
         const ipTarget = parseLanIpInput(value);
         if (ipTarget) return ipTarget;
         const codeTarget = parseLanCodeInput(value);
         if (codeTarget) return codeTarget;
-        throw new Error('仅支持同一局域网内的房主 IP 或短联机码');
+        const domainTarget = parseDomainInput(value);
+        if (domainTarget) return domainTarget;
+        throw new Error('仅支持房主 IP、域名或短联机码');
     }
 
     function setMessage(text, isError = true) {
@@ -226,6 +263,7 @@
     window.LAN_DOMAIN_EncodeAddress = encodeAddress;
     window.LAN_DOMAIN_ParseCodeInput = parseLanCodeInput;
     window.LAN_DOMAIN_ParseIpInput = parseLanIpInput;
+    window.LAN_DOMAIN_ParseDomainInput = parseDomainInput;
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', bind);
