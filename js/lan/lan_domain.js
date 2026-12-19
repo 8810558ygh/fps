@@ -135,7 +135,7 @@
     function parseLanCodeInput(value) {
         const match = String(value || '')
             .trim()
-            .match(/^l([0-9a-z]{1,7})(?:-([0-9a-z]{1,4}))?$/i);
+            .match(/^(?:l|1)?([0-9a-z]{1,7})(?:-([0-9a-z]{1,4}))?$/i);
         if (!match) return '';
         const ipNumber = parseInt(match[1], 36);
         if (!Number.isInteger(ipNumber) || ipNumber < 0 || ipNumber > 0xffffffff) return '';
@@ -188,6 +188,15 @@
     async function resolveDomain(value) {
         const ipTarget = parseLanIpInput(value);
         if (ipTarget) return ipTarget;
+        const raw = String(value || '').trim();
+        const codeLike = raw
+            && raw.toLowerCase() !== 'localhost'
+            && !/[./:]/.test(raw);
+        if (codeLike) {
+            const codeTarget = parseLanCodeInput(raw);
+            if (codeTarget) return codeTarget;
+            throw new Error('短联机码无效或不完整');
+        }
         const codeTarget = parseLanCodeInput(value);
         if (codeTarget) return codeTarget;
         const domainTarget = parseDomainInput(value);
