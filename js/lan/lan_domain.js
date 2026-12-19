@@ -129,13 +129,13 @@
             .reduce((value, part) => value * 256 + Number(part), 0);
         const ipCode = ipNumber.toString(36);
         const portCode = port === 8090 ? '' : `-${port.toString(36)}`;
-        return `L${ipCode}${portCode}`;
+        return `${ipCode}${portCode}`;
     }
 
     function parseLanCodeInput(value) {
         const match = String(value || '')
             .trim()
-            .match(/^(?:l|1)?([0-9a-z]{1,7})(?:-([0-9a-z]{1,4}))?$/i);
+            .match(/^l?([0-9a-z]{1,7})(?:-([0-9a-z]{1,4}))?$/i);
         if (!match) return '';
         const ipNumber = parseInt(match[1], 36);
         if (!Number.isInteger(ipNumber) || ipNumber < 0 || ipNumber > 0xffffffff) return '';

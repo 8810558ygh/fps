@@ -4,11 +4,11 @@ document.write(`
         <form id="lanDomainEntryForm" class="lan-domain-card">
             <div class="lan-domain-kicker">进入房主服务器</div>
             <h2>局域网联机</h2>
-            <p>输入同一局域网内房主提供的 IP 或短联机码。</p>
-            <label for="lanDomainEntryInput">房主 IP / 联机码</label>
+            <p>输入房主提供的 IP、域名或短联机码。</p>
+            <label for="lanDomainEntryInput">房主 IP / 域名 / 联机码</label>
             <input id="lanDomainEntryInput" type="text"
                    autocomplete="off" spellcheck="false"
-                   placeholder="例如 L2abc123 或 192.168.1.100">
+                   placeholder="例如 2abc123、192.168.1.100 或 example.com:30598">
             <div id="lanDomainEntryMessage" class="lan-domain-message"></div>
             <div class="lan-domain-actions">
                 <button id="lanDomainEntryCancel" class="lan-secondary-btn" type="button">返回大厅</button>
