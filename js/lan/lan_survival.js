@@ -101,7 +101,9 @@
 
     function survivalPlayers() {
         const players = [];
-        if (typeof p1 !== 'undefined' && p1) players.push(p1);
+        const observer = typeof window.LAN_OBSERVER_isActive === 'function'
+            && window.LAN_OBSERVER_isActive();
+        if (!observer && typeof p1 !== 'undefined' && p1) players.push(p1);
         if (typeof LAN_foreachRemote === 'function') {
             LAN_foreachRemote(remote => {
                 if (remote && remote.baseVisible) players.push(remote);
@@ -401,6 +403,18 @@
         return count;
     }
 
+    window.LAN_SURVIVAL_enqueueZombies = function (types) {
+        if (!S.isHost || S.phase !== 'wave') return 0;
+        const allowed = (Array.isArray(types) ? types : [])
+            .filter(type => type === 'normal')
+            .slice(0, 2);
+        if (!allowed.length) return 0;
+        S.waveQueue.push(...allowed);
+        SurvivalState.waveQueue = S.waveQueue;
+        S.nextSpawnAt = Math.min(S.nextSpawnAt || performance.now(), performance.now() + 350);
+        return allowed.length;
+    };
+
     function startHostWave(wave) {
         S.hostWaveStarted = wave;
         if (typeof PlayerZombie !== 'undefined'
@@ -466,6 +480,55 @@
         return null;
     }
 
+    function spawnSplitChildren(x, z, y) {
+        if (!S.isHost) return 0;
+        const half = typeof window.currentArenaHalf === 'number'
+            ? window.currentArenaHalf : ARENA;
+        const limit = half - 3;
+        const baseAngle = Math.random() * Math.PI * 2;
+        let spawned = 0;
+        for (let childIndex = 0; childIndex < 2; childIndex++) {
+            let spot = null;
+            for (let attempt = 0; attempt < 12; attempt++) {
+                const angle = baseAngle
+                    + childIndex * Math.PI
+                    + Math.floor(attempt / 2) * (Math.PI / 2);
+                const distance = 0.6 + (attempt % 2) * 0.28;
+                const px = Math.max(-limit, Math.min(limit, x + Math.cos(angle) * distance));
+                const pz = Math.max(-limit, Math.min(limit, z + Math.sin(angle) * distance));
+                const groundY = typeof terrainGroundAt === 'function'
+                    ? terrainGroundAt(px, pz) : 0;
+                const blocked = typeof colliders !== 'undefined'
+                    && Array.isArray(colliders)
+                    && colliders.some(collider => {
+                        const bottom = Number(collider.bottom) || 0;
+                        const top = Number(collider.top) || 0;
+                        if (top <= groundY + 0.05 || bottom >= groundY + 1.4) return false;
+                        return px + 0.36 > collider.x0
+                            && px - 0.36 < collider.x1
+                            && pz + 0.36 > collider.z0
+                            && pz - 0.36 < collider.z1;
+                    });
+                if (!blocked) {
+                    spot = { x: px, y: groundY, z: pz };
+                    break;
+                }
+            }
+            if (!spot) spot = { x, y: Number(y) || 0, z };
+            const child = spawnZombie(spot.x, spot.z, S.wave, 'small');
+            if (!child) continue;
+            child.netId = `z${++S.zombieCounter}`;
+            child._fromSplit = true;
+            child.hp = 45;
+            child.maxHp = 45;
+            child.pos.set(spot.x, spot.y, spot.z);
+            child.mesh.position.copy(child.pos);
+            child.nextAttackTime = performance.now() + 450;
+            spawned++;
+        }
+        return spawned;
+    }
+
     function sendZombieSnapshot(now) {
         if (!S.isHost || now - S.lastZombieSnapshotAt < 80) return;
         S.lastZombieSnapshotAt = now;
@@ -482,6 +545,8 @@
                 y: zombie.pos.y,
                 z: zombie.pos.z,
                 yaw: zombie.yaw,
+                specialState: zombie._specialState || '',
+                buffed: (zombie._speedBuffUntil || 0) > now,
             });
         }
         if (typeof PlayerZombie !== 'undefined'
@@ -545,6 +610,10 @@
             }
             zombie._netTargetPos.set(item.x, item.y, item.z);
             zombie._netTargetYaw = item.yaw;
+            zombie._netSpecialState = ['charge', 'leap', 'howl'].includes(item.specialState)
+                ? item.specialState
+                : '';
+            zombie._netBuffed = !!item.buffed;
             active.set(netId, zombie);
         }
 
@@ -859,7 +928,8 @@
             updatePortalStatus(`传送门已就位 ${ready} / ${total}`);
             return;
         }
-        updatePortalStatus(`传送门已就位 ${ready} / ${total} · 靠近后按 F 确认`);
+        const key = window.KEYBINDS_Label?.('specialAction') || 'F';
+        updatePortalStatus(`传送门已就位 ${ready} / ${total} · 靠近后按 ${key} 确认`);
     }
 
     function flashIncomingDamage() {
@@ -1080,6 +1150,21 @@
             let zombie = getAllZombies().find(
                 item => item.alive && item.netId === msg.zombieId
             );
+            const splitX = Number.isFinite(Number(msg.splitX))
+                ? Number(msg.splitX)
+                : (Number.isFinite(Number(msg.x))
+                    ? Number(msg.x)
+                    : (zombie?.pos.x || 0));
+            const splitY = Number.isFinite(Number(msg.splitY))
+                ? Number(msg.splitY)
+                : (Number.isFinite(Number(msg.y))
+                    ? Number(msg.y)
+                    : (zombie?.pos.y || 0));
+            const splitZ = Number.isFinite(Number(msg.splitZ))
+                ? Number(msg.splitZ)
+                : (Number.isFinite(Number(msg.z))
+                    ? Number(msg.z)
+                    : (zombie?.pos.z || 0));
             if (!zombie
                 && typeof PlayerZombie !== 'undefined'
                 && PlayerZombie.active?.netId === msg.zombieId) {
@@ -1091,6 +1176,12 @@
                     PlayerZombie.applyNetworkState(msg.hp, msg.killed);
                 } else {
                     zombie.hp = msg.hp;
+                }
+                if (msg.interruptedHowl && !msg.killed && zombie.type === 'summoner') {
+                    zombie._specialState = '';
+                    zombie._specialUntil = 0;
+                    zombie._netSpecialState = '';
+                    zombie._nextHowlAt = performance.now() + 6500;
                 }
                 if (msg.killed && !zombie._isPlayerZombie) {
                     zombie.alive = false;
@@ -1108,7 +1199,18 @@
                     !!msg.isCrit
                 );
             }
+            if (msg.armorBlocked
+                && msg.attackerId === LAN.selfId
+                && typeof spawnSparks === 'function') {
+                spawnSparks(
+                    new THREE.Vector3(splitX, splitY + 0.9, splitZ),
+                    0xa8bed1
+                );
+            }
             if (msg.killed) {
+                if (msg.split && S.isHost) {
+                    spawnSplitChildren(splitX, splitZ, splitY);
+                }
                 if (typeof feed === 'function') {
                     feed(p1, `<b>${msg.killerId === LAN.selfId ? '你' : _lanPlayerName(msg.killerId)}</b> 击杀了一只僵尸`);
                 }

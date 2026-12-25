@@ -153,8 +153,8 @@
 
     function _isSurvivalActive() {
         return typeof gameMode !== 'undefined'
-            && (gameMode === 'survival'
-                || (typeof window.IS_SURVIVAL_CONTEXT === 'function' && window.IS_SURVIVAL_CONTEXT()))
+            && typeof window.IS_SURVIVAL_CONTEXT === 'function'
+            && window.IS_SURVIVAL_CONTEXT()
             && typeof SurvivalState !== 'undefined' && SurvivalState.active;
     }
 

@@ -1,0 +1,31 @@
+{
+  "id": "heroes-duel",
+  "name": "双雄对决",
+  "description": "为朋友之间准备的局域网射击游戏，包含团队作战、乱斗、异变轮战、生存模式、多张地图和电脑玩家。",
+  "packageName": "heroes-duel-lan",
+  "entry": "electron/main.js",
+  "runtime": "bundled",
+  "dataDirectory": "双雄对决资料",
+  "dataLocation": "documents",
+  "include": [
+    "index.html",
+    "lan-config.json",
+    "style*.css",
+    "js",
+    "pages",
+    "vendor",
+    "electron",
+    "server"
+  ],
+  "productionModules": [
+    "ws"
+  ],
+  "releaseNotes": [
+    "异变轮战升级为五技能三选一系统，新增炼狱“天基光束”和幽影“离魂”",
+    "壹决决斗通牒改为实时视角方向释放的 30×10 米能量地毯，决斗场扩大为 50×50 米并使用三堵 5×5×5 米墙体",
+    "暮蝶化蝶改为 3 秒选择与 2 秒粉色方块幽灵引导，幽灵阶段可移动、免疫伤害并禁止一切武器操作",
+    "幽影可选择地面、楼层和障碍物顶部作为落点，支持多高度候选、服务端表面校验与落点第一人称观察视角",
+    "炼狱与幽影战术地图支持当前视野内敌人和沙漠滑索显示，淘汰观战可完整查看技能状态与效果",
+    "AI 视觉距离提升至 150 米，丢失视野后的记忆时间提升至 30 秒"
+  ]
+}

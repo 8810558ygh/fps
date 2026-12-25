@@ -16,6 +16,7 @@ document.write(`
                 <button class="stab active" data-tab="profile">玩家资料</button>
                 <button class="stab" data-tab="crosshair">准星</button>
                 <button class="stab" data-tab="sensitivity">灵敏度</button>
+                <button class="stab" data-tab="controls">按键控制</button>
                 <button class="stab" data-tab="graphics">画面 / 性能</button>
             </div>
 
@@ -218,6 +219,26 @@ document.write(`
                     </div>
                 </div>
 
+                <!-- ============ 按键控制页 ============ -->
+                <div class="settings-page" data-page="controls" style="display:none;">
+                    <div class="settings-page-inner">
+                        <div class="settings-section">
+                            <div class="profile-section-head">
+                                <div>
+                                    <div class="section-title">按键绑定</div>
+                                    <p class="profile-section-hint">
+                                        点击操作右侧的按键后，按下新的键盘按键、鼠标键或滚轮。
+                                        按 Esc 取消修改。
+                                    </p>
+                                </div>
+                                <button id="keybindResetAllBtn" class="profile-text-btn">全部恢复默认</button>
+                            </div>
+                            <div id="keybindStatus" class="keybind-status"></div>
+                            <div id="keybindList" class="keybind-list"></div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- ============ 画面页 ============ -->
                 <div class="settings-page" data-page="graphics" style="display:none;">
                     <div class="settings-page-inner">
@@ -285,6 +306,21 @@ document.write(`
                             </div>
                             <div class="quality-hint">
                                 💡 只影响第三人称看到的其他玩家和 AI 手持武器。自己的枪、命中判定和联机同步不会改变；选择精细模型时，人数较多可能降低帧率。
+                            </div>
+                        </div>
+
+                        <div class="settings-section">
+                            <div class="section-title">开镜画面</div>
+                            <div class="set-row">
+                                <label>步枪 / 机枪</label>
+                                <select id="gfxScopeMode" class="select-control">
+                                    <option value="lens" selected>镜片画面（当前方式）</option>
+                                    <option value="pip">画中画（以前方式）</option>
+                                </select>
+                                <span class="set-val" id="gfxScopeModeVal">镜片画面</span>
+                            </div>
+                            <div class="quality-hint">
+                                💡 镜片画面：主世界只渲染一次并裁切到镜片，性能更好。画中画：以前使用第二台摄像机渲染镜片，画面更清晰但性能开销更高。
                             </div>
                         </div>
 

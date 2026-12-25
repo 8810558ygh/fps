@@ -219,7 +219,9 @@ function getXrayTargets() {
             const state = LAN.playerStates.get(id);
             if (!player
                 || !state
-                || state.team === p1.team
+                || (!(typeof window.LAN_isFreeForAllMode === 'function'
+                    ? window.LAN_isFreeForAllMode()
+                    : LAN.mode === 'ffa') && state.team === p1.team)
                 || !state.alive
                 || state.downed
                 || state.connected === false
@@ -282,17 +284,22 @@ function _isOpponentOccludedUncached(target) {
     if (!target) return false;
     p1.cam.getWorldPosition(_xrayEye);
 
-    const scaleY = target.height / HEIGHT_STAND;
+    const displayPosition = typeof window.LAN_SHARINGAN_GetRemoteVisualPosition === 'function'
+        ? (window.LAN_SHARINGAN_GetRemoteVisualPosition(target) || target.pos)
+        : target.pos;
+    const scaleY = typeof window.LAN_SHARINGAN_GetRemoteVisualScaleY === 'function'
+        ? window.LAN_SHARINGAN_GetRemoteVisualScaleY(target)
+        : target.height / HEIGHT_STAND;
     const checkPoints = [
-        target.pos.y + 0.95 * scaleY,
-        target.pos.y + 1.62 * scaleY,
+        displayPosition.y + 0.95 * scaleY,
+        displayPosition.y + 1.62 * scaleY,
     ];
 
     const targets = wallMeshes.concat(crateMeshes);
     collectSmokeOccluders(targets);
 
     for (const y of checkPoints) {
-        _xrayTarget.set(target.pos.x, y, target.pos.z);
+        _xrayTarget.set(displayPosition.x, y, displayPosition.z);
         _xrayDir.copy(_xrayTarget).sub(_xrayEye);
         const dist = _xrayDir.length();
         if (dist < 0.5) return false;

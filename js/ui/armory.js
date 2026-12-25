@@ -99,7 +99,16 @@
         flash: [
             {
                 id: 'default',
-                name: '原版',
+                name: '原皮',
+                build: () => {
+                    return (window.__HD_FLASH && window.__HD_FLASH.buildWorld)
+                        ? window.__HD_FLASH.buildWorld()
+                        : null;
+                },
+            },
+            {
+                id: 'sharingan',
+                name: '写轮眼',
                 build: () => {
                     return (window.__HD_FLASH && window.__HD_FLASH.buildWorld)
                         ? window.__HD_FLASH.buildWorld()
@@ -141,7 +150,9 @@
             ? window.WEAPON_SKIN_GetSelected('knife')
             : 'default'),
         smoke:   'default',
-        flash:   'default',
+        flash:   (typeof window.WEAPON_SKIN_GetSelected === 'function'
+            ? window.WEAPON_SKIN_GetSelected('flash')
+            : 'default'),
         medkit:  'default',
     };
 
@@ -496,7 +507,9 @@
 
         window.addEventListener('profile-ready', () => {
             if (typeof window.WEAPON_SKIN_GetSelected === 'function') {
-                _currentSkinByType.knife = window.WEAPON_SKIN_GetSelected('knife');
+                for (const type of Object.keys(_currentSkinByType)) {
+                    _currentSkinByType[type] = window.WEAPON_SKIN_GetSelected(type);
+                }
             }
             if (_open) {
                 _loadModel(_currentType);

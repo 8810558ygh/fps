@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "launcherVersion": "1.0.2",
+  "catalogUrl": "https://8810558ygh.github.io/downloads/catalog.json",
+  "bundledRuntime": "electron-38.7.2-win-x64",
+  "allowUnsigned": true,
+  "allowRemoteRuntimeDownload": true,
+  "maxCatalogBytes": 2097152,
+  "maxReleaseBytes": 2097152,
+  "maxPackageBytes": 536870912,
+  "maxRuntimeBytes": 536870912
+}

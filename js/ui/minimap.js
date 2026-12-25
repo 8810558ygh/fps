@@ -39,6 +39,12 @@
         if (mapId === 'medieval_manor') {
             return { minX: -48, maxX: 48, minZ: -38, maxZ: 38 };
         }
+        if (mapId === 'abandoned_factory') {
+            return { minX: -44, maxX: 44, minZ: -44, maxZ: 44 };
+        }
+        if (mapId === 'mutation_hub') {
+            return { minX: -13, maxX: 13, minZ: -13, maxZ: 13 };
+        }
         const half = typeof window.currentArenaHalf === 'number'
             ? window.currentArenaHalf
             : (typeof ARENA === 'number' ? ARENA : 26);
@@ -47,8 +53,13 @@
 
     function _currentMinimapFloor() {
         const mapId = typeof getCurrentMapId === 'function' ? getCurrentMapId() : '';
-        if (mapId !== 'medieval_manor' || typeof p1 === 'undefined' || !p1) return null;
+        if ((mapId !== 'medieval_manor' && mapId !== 'abandoned_factory')
+            || typeof p1 === 'undefined' || !p1) return null;
         const y = Number(p1.pos?.y) || 0;
+        if (mapId === 'abandoned_factory') {
+            if (y >= 6.3) return 2;
+            return y >= 2.1 ? 1 : 0;
+        }
         if (y >= 6.3) return 2;
         if (y >= 2.1) return 1;
         return 0;
@@ -542,7 +553,9 @@
                 const state = LAN.playerStates.get(id);
                 if (!player
                     || !state
-                    || state.team === p1.team
+                    || (!(typeof window.LAN_isFreeForAllMode === 'function'
+                        ? window.LAN_isFreeForAllMode()
+                        : LAN.mode === 'ffa') && state.team === p1.team)
                     || !state.alive
                     || state.downed
                     || state.connected === false
@@ -557,6 +570,8 @@
     }
 
     function getMinimapTeammates() {
+        if (typeof LAN !== 'undefined'
+            && (LAN.mode === 'ffa' || LAN.mode === 'mutation')) return [];
         if (typeof gameMode !== 'undefined'
             && gameMode === 'lan'
             && typeof LAN !== 'undefined'
@@ -603,6 +618,14 @@
             enemy: blue ? '#ff5040' : '#6db3ff',
             enemyRgb: blue ? '255,80,64' : '109,179,255',
         };
+    }
+
+    function _remoteVisualPosition(target) {
+        if (typeof window.LAN_SHARINGAN_GetRemoteVisualPosition === 'function') {
+            const position = window.LAN_SHARINGAN_GetRemoteVisualPosition(target);
+            if (position) return position;
+        }
+        return target?.pos || null;
     }
 
     function _currentViewMarker(cameraMarker) {
@@ -658,10 +681,15 @@
     function _enemyVisibleUncached(target) {
         if (!target || !target.baseVisible) return false;
         p1.cam.getWorldPosition(_eye);
+        const visualPosition = _remoteVisualPosition(target);
+        if (!visualPosition) return false;
+        const visualScaleY = typeof window.LAN_SHARINGAN_GetRemoteVisualScaleY === 'function'
+            ? window.LAN_SHARINGAN_GetRemoteVisualScaleY(target)
+            : (Number(target.height) || HEIGHT_STAND) / HEIGHT_STAND;
         _tpos.set(
-            target.pos.x,
-            target.pos.y + Math.min(1.1, (target.height || HEIGHT_STAND) * 0.55),
-            target.pos.z
+            visualPosition.x,
+            visualPosition.y + Math.min(1.1, HEIGHT_STAND * visualScaleY * 0.55),
+            visualPosition.z
         );
 
         _dir.copy(_tpos).sub(_eye);
@@ -823,10 +851,12 @@
         // ---- 敌人：本人或任一队友/摄像头看到后显示 ----
         const enemies = getMinimapEnemies();
         for (const enemy of enemies) {
-            if (activeFloor != null && _floorFromY(enemy.pos.y) !== activeFloor) continue;
+            const visualPosition = _remoteVisualPosition(enemy);
+            if (!visualPosition) continue;
+            if (activeFloor != null && _floorFromY(visualPosition.y) !== activeFloor) continue;
             if (!enemyVisible(enemy)) continue;
             // ★ 修改：坐标换算用 half
-            const enemyPos = _project(enemy.pos.x, enemy.pos.z, projection);
+            const enemyPos = _project(visualPosition.x, visualPosition.z, projection);
             const ex = enemyPos.x;
             const ey = enemyPos.y;
 
@@ -849,6 +879,49 @@
             ctx.stroke();
         }
         _drawTeamPings(projection);
+        _drawAmmoDropMarker(projection, activeFloor);
+    }
+
+    function _drawAmmoDropMarker(projection, activeFloor) {
+        if (typeof window.getAmmoDropPosition !== 'function') return;
+        const drop = window.getAmmoDropPosition();
+        if (!drop) return;
+        if (activeFloor != null && _floorFromY(drop.y) !== activeFloor) return;
+
+        const pos = _project(drop.x, drop.z, projection);
+        const pulse = 1 + Math.sin(performance.now() / 230) * 0.16;
+        const radius = Math.max(10, mapSize * 0.045) * pulse;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,210,74,0.9)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,210,74,0.18)';
+        ctx.fill();
+
+        ctx.fillStyle = '#ffd24a';
+        ctx.fillRect(-5, -5, 10, 10);
+        ctx.strokeStyle = '#171006';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-5, -5, 10, 10);
+        ctx.beginPath();
+        ctx.moveTo(-2, 0);
+        ctx.lineTo(2, 0);
+        ctx.moveTo(0, -2);
+        ctx.lineTo(0, 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffd24a';
+        ctx.font = `700 ${Math.max(9, Math.round(mapSize * 0.038))}px "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.shadowColor = '#000';
+        ctx.shadowBlur = 3;
+        ctx.fillText('弹药', 0, -radius - 3);
+        ctx.restore();
     }
 
     function _mapDisplayName() {
@@ -900,12 +973,16 @@
     function updateFloorTabs() {
         if (!floorTabs) return;
         const manor = getCurrentMapId?.() === 'medieval_manor';
-        floorTabs.style.display = manor ? 'flex' : 'none';
+        const factory = getCurrentMapId?.() === 'abandoned_factory';
+        const multiFloor = manor || factory;
+        floorTabs.style.display = multiFloor ? 'flex' : 'none';
+        const thirdFloor = floorTabs.querySelector('button[data-floor="2"]');
+        if (thirdFloor) thirdFloor.style.display = (manor || factory) ? '' : 'none';
         floorTabs.querySelectorAll('button[data-floor]').forEach(button => {
             const floor = Number(button.dataset.floor);
             button.classList.toggle('active', floor === selectedFloor);
         });
-        if (largeTitle && manor) {
+        if (largeTitle && multiFloor) {
             const floor = selectedFloor ?? _currentMinimapFloor();
             largeTitle.textContent = `${_mapDisplayName()} · ${floor + 1}F · 战术地图`;
         }
@@ -955,7 +1032,7 @@
     }
 
     document.addEventListener('keydown', event => {
-        if (event.code !== 'KeyM') return;
+        if (!window.KEYBINDS_Matches('largeMap', event)) return;
         const target = event.target;
         if (target instanceof HTMLElement
             && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
@@ -968,7 +1045,7 @@
         toggleLargeMap();
     }, true);
     document.addEventListener('keyup', event => {
-        if (event.code === 'KeyM') largeMapKeyHeld = false;
+        if (window.KEYBINDS_Matches('largeMap', event)) largeMapKeyHeld = false;
     }, true);
     window.addEventListener('blur', () => {
         largeMapKeyHeld = false;
@@ -990,6 +1067,7 @@
     window.MINIMAP_IsLarge = () => expanded;
     window.MINIMAP_GetActiveFloor = () => _activeMinimapFloor();
     window.MINIMAP_SetFloor = setSelectedFloor;
+    window.MINIMAP_GetMapBounds = () => ({ ..._mapBounds() });
     window.MINIMAP_ApplyTeamPing = _applyTeamPing;
     window.MINIMAP_ClearTeamPings = () => teamPings.clear();
     window.MINIMAP_GetTeamPings = () => {
@@ -1060,7 +1138,9 @@
             wall: 0,
             obstacle: 0,
             lowCover: 0,
-            grid: mapId !== 'indoor_complex' && mapId !== 'medieval_manor',
+            grid: mapId !== 'indoor_complex'
+                && mapId !== 'medieval_manor'
+                && mapId !== 'abandoned_factory',
             overheadHidden: 0,
             ziplines: mapId === 'desert'
                 && typeof ZIPLINES !== 'undefined'

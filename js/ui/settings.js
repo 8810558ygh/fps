@@ -74,6 +74,7 @@
             effectDensity: 0.75,
             zombieMaxAlive: 16,      // 池容量固定 50，此项只控制同屏数量
             lanRemoteWeaponDetail: 'simple',
+            scopeMode: 'lens',
             shadows: true,           // 兼容旧代码的派生字段
         },
     };
@@ -126,6 +127,9 @@
         g.zombieMaxAlive = _clamp(g.zombieMaxAlive, 5, 45);
         if (!['simple', 'detailed'].includes(g.lanRemoteWeaponDetail)) {
             g.lanRemoteWeaponDetail = 'simple';
+        }
+        if (!['lens', 'pip'].includes(g.scopeMode)) {
+            g.scopeMode = 'lens';
         }
         if (!SHADOW_SETTINGS[g.shadowQuality]) g.shadowQuality = 'medium';
         if (!GRAPHICS_PRESETS[g.preset] && g.preset !== 'custom') g.preset = 'custom';
@@ -224,6 +228,10 @@
         return SETTINGS.graphics.lanRemoteWeaponDetail === 'detailed'
             ? 'detailed'
             : 'simple';
+    };
+    window.SETTINGS_GetScopeMode = function () {
+        _normalizeGraphics();
+        return SETTINGS.graphics.scopeMode === 'pip' ? 'pip' : 'lens';
     };
 
     function applyLanRemoteWeaponDetail() {
@@ -548,6 +556,8 @@
             desert: '沙漠',
             indoor_complex: '设备间',
             medieval_manor: '庄园',
+            abandoned_factory: '废弃工厂',
+            mixed: '五地图轮战',
         };
         const resultNames = { win: '胜利', loss: '失败', draw: '平局' };
 
@@ -566,7 +576,11 @@
             const detail = document.createElement('div');
             detail.className = 'profile-match-detail';
             const title = document.createElement('strong');
-            title.textContent = `${mapNames[match.mapId] || match.mapId || '未知地图'} · ${match.blueScore || 0} : ${match.redScore || 0}`;
+            title.textContent = match.mode === 'ffa'
+                ? `${mapNames[match.mapId] || match.mapId || '未知地图'} · 乱斗`
+                : (match.mode === 'mutation'
+                    ? `异变轮战 · ${match.rounds || 0} 轮 · 五地图随机`
+                    : `${mapNames[match.mapId] || match.mapId || '未知地图'} · ${match.blueScore || 0} : ${match.redScore || 0}`);
             const meta = document.createElement('small');
             meta.textContent = `${_formatMatchTime(match.playedAt)} · ${_formatDuration(match.durationSeconds)}`;
             detail.append(title, meta);
@@ -574,9 +588,15 @@
             const score = document.createElement('div');
             score.className = 'profile-match-score';
             const kd = document.createElement('strong');
-            kd.textContent = `${match.kills || 0} / ${match.deaths || 0} / ${match.assists || 0}`;
+            kd.textContent = match.mode === 'ffa'
+                ? `${match.kills || 0} / ${match.deaths || 0}`
+                : (match.mode === 'mutation'
+                    ? `${match.energy || 0}`
+                    : `${match.kills || 0} / ${match.deaths || 0} / ${match.assists || 0}`);
             const label = document.createElement('small');
-            label.textContent = '击杀 / 死亡 / 助攻';
+            label.textContent = match.mode === 'ffa'
+                ? '击杀 / 死亡'
+                : (match.mode === 'mutation' ? '最终能量' : '击杀 / 死亡 / 助攻');
             score.append(kd, label);
 
             row.append(result, detail, score);
@@ -718,6 +738,128 @@
     // 面板打开 / 关闭
     // ============================================================
     let _open = false;
+    let _keyCaptureAction = null;
+    let _keybindStatusTimer = 0;
+
+    function _setKeybindStatus(text, isError = false) {
+        const node = document.getElementById('keybindStatus');
+        if (!node) return;
+        clearTimeout(_keybindStatusTimer);
+        node.textContent = text || '';
+        node.classList.toggle('error', !!isError);
+        if (text) {
+            _keybindStatusTimer = setTimeout(() => {
+                node.textContent = '';
+                node.classList.remove('error');
+            }, 2600);
+        }
+    }
+
+    function _renderKeybindList() {
+        const list = document.getElementById('keybindList');
+        if (!list || !window.KEYBINDS) return;
+        const grouped = new Map();
+        for (const [action, config] of Object.entries(window.KEYBINDS.actions)) {
+            if (!grouped.has(config.group)) grouped.set(config.group, []);
+            grouped.get(config.group).push([action, config]);
+        }
+        list.innerHTML = [...grouped.entries()].map(([group, rows]) => `
+            <div class="keybind-group">
+                <div class="keybind-group-title">${group}</div>
+                <div class="keybind-rows">
+                    ${rows.map(([action, config]) => {
+                        const capturing = _keyCaptureAction === action;
+                        const value = capturing
+                            ? '请按下新按键…'
+                            : window.KEYBINDS.label(action);
+                        const changed = window.KEYBINDS.get(action) !== config.default;
+                        return `
+                            <div class="keybind-row${capturing ? ' capturing' : ''}">
+                                <span>${config.label}</span>
+                                <button type="button" class="keybind-bind-btn"
+                                        data-keybind-action="${action}">${value}</button>
+                                <button type="button" class="keybind-reset-btn"
+                                        data-keybind-reset="${action}"
+                                        ${changed ? '' : 'disabled'}>默认</button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function _cancelKeyCapture() {
+        if (!_keyCaptureAction) return;
+        _keyCaptureAction = null;
+        _renderKeybindList();
+    }
+
+    function _handleKeybindCapture(event) {
+        if (!_keyCaptureAction || !window.KEYBINDS) return;
+        if (event.type === 'keydown' && event.code === 'Escape') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            _cancelKeyCapture();
+            _setKeybindStatus('已取消修改');
+            return;
+        }
+        if (event.type === 'mousedown') {
+            if (event.button < 0 || event.button > 4) return;
+        } else if (event.type === 'wheel') {
+            if (!Number(event.deltaY)) return;
+        } else if (event.type !== 'keydown') {
+            return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const action = _keyCaptureAction;
+        const code = window.KEYBINDS.eventCode(event);
+        _keyCaptureAction = null;
+        const result = window.KEYBINDS.set(action, code);
+        if (!result.ok) {
+            if (result.error === 'conflict') {
+                _setKeybindStatus(`与“${result.conflictLabel}”冲突，未修改`, true);
+            } else {
+                _setKeybindStatus('该按键不能用于此操作', true);
+            }
+        } else {
+            _setKeybindStatus(
+                `“${window.KEYBINDS.actions[action].label}”已改为 ${window.KEYBINDS.label(action)}`
+            );
+        }
+        _renderKeybindList();
+    }
+
+    function _bindKeybindControls() {
+        const list = document.getElementById('keybindList');
+        list?.addEventListener('click', event => {
+            const bind = event.target.closest('[data-keybind-action]');
+            if (bind) {
+                _keyCaptureAction = bind.dataset.keybindAction;
+                _renderKeybindList();
+                _setKeybindStatus('请按下新的键盘按键、鼠标键或滚轮，Esc 取消');
+                return;
+            }
+            const reset = event.target.closest('[data-keybind-reset]');
+            if (reset) {
+                const action = reset.dataset.keybindReset;
+                window.KEYBINDS?.reset(action);
+                _renderKeybindList();
+            }
+        });
+        document.getElementById('keybindResetAllBtn')?.addEventListener('click', () => {
+            _cancelKeyCapture();
+            window.KEYBINDS?.resetAll();
+            _renderKeybindList();
+            _setKeybindStatus('全部操作已恢复默认按键');
+        });
+        window.addEventListener('keydown', _handleKeybindCapture, true);
+        window.addEventListener('mousedown', _handleKeybindCapture, true);
+        window.addEventListener('wheel', _handleKeybindCapture, { capture: true, passive: false });
+        window.addEventListener('keybinds-changed', _renderKeybindList);
+        _renderKeybindList();
+    }
 
     function openPanel() {
         if (_open) return;
@@ -732,11 +874,13 @@
 
         syncUIFromSettings();
         _syncProfileUI();
+        _renderKeybindList();
     }
 
     function closePanel() {
         if (!_open) return;
         _open = false;
+        _cancelKeyCapture();
 
         document.body.classList.remove('settings-open');
         const panel = document.getElementById('settingsOverlay');
@@ -770,6 +914,7 @@
     function bindControls() {
         const $ = id => document.getElementById(id);
         _bindProfileControls();
+        _bindKeybindControls();
 
         // ---------- 准星 ----------
         function bindCh(key, elId, valId, fmt) {
@@ -878,6 +1023,19 @@
             });
         }
 
+        const scopeModeEl = $('gfxScopeMode');
+        if (scopeModeEl) {
+            scopeModeEl.addEventListener('change', () => {
+                SETTINGS.graphics.scopeMode =
+                    scopeModeEl.value === 'pip' ? 'pip' : 'lens';
+                _syncGraphicsUI();
+                save();
+                if (typeof window.warmupScopePip === 'function') {
+                    requestAnimationFrame(() => window.warmupScopePip());
+                }
+            });
+        }
+
         const renderScaleEl = $('gfxRenderScale');
         if (renderScaleEl) {
             renderScaleEl.addEventListener('input', () => {
@@ -966,6 +1124,13 @@
         if ($('gfxLanRemoteWeaponDetailVal')) {
             $('gfxLanRemoteWeaponDetailVal').textContent =
                 g.lanRemoteWeaponDetail === 'detailed' ? '精细' : '流畅';
+        }
+        if ($('gfxScopeMode')) {
+            $('gfxScopeMode').value = g.scopeMode === 'pip' ? 'pip' : 'lens';
+        }
+        if ($('gfxScopeModeVal')) {
+            $('gfxScopeModeVal').textContent =
+                g.scopeMode === 'pip' ? '画中画' : '镜片画面';
         }
         if ($('gfxDisplayMode')) $('gfxDisplayMode').value = displayMode;
         if ($('gfxDisplayModeVal')) {
@@ -1064,6 +1229,8 @@
                 applyLanRemoteWeaponDetail();
                 applyDisplayMode();
                 syncUIFromSettings();
+                window.KEYBINDS?.resetAll();
+                _renderKeybindList();
                 save();
                 if (typeof toast === 'function') toast('已恢复默认设置');
             });

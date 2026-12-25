@@ -265,8 +265,8 @@ function updateHUD(now) {
     }
 
     const isSurvival = (running
-        && ((typeof gameMode !== 'undefined' && gameMode === 'survival')
-            || (typeof window.IS_SURVIVAL_CONTEXT === 'function' && window.IS_SURVIVAL_CONTEXT()))
+        && typeof window.IS_SURVIVAL_CONTEXT === 'function'
+        && window.IS_SURVIVAL_CONTEXT()
         && typeof SurvivalState !== 'undefined' && SurvivalState.active);
 
     if (isSurvival) {

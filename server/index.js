@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const MUTATION_LANDING_SURFACES = require('../js/world/map_landing_surfaces.js');
 const { WebSocketServer } = require('ws');
 
 const ROOT = path.resolve(process.env.HEROES_DUEL_ROOT || path.resolve(__dirname, '..'));
@@ -16,6 +17,117 @@ const ROUND_LIMIT_MS = 180000;
 const MATCH_POINT = 10;
 const MAX_TEAM = 5;
 const MAX_SURVIVAL_PLAYERS = 10;
+const MAX_FFA_PLAYERS = 10;
+const FFA_DURATION_MS = 10 * 60 * 1000;
+const FFA_KILL_TARGET = 30;
+const FFA_RESPAWN_MS = 3000;
+const FFA_INVULN_MS = 1000;
+const MUTATION_MAPS = Object.freeze([
+  'battlefield',
+  'desert',
+  'indoor_complex',
+  'medieval_manor',
+  'abandoned_factory',
+]);
+const MUTATION_ENERGY_START = 50;
+const MUTATION_ENERGY_LOSS = 10;
+// 这些环境变量只供针对异变轮战的端到端测试缩短等待时间；正常启动时保持正式时长。
+const MUTATION_HUB_MS = Math.max(50, Number(process.env.MUTATION_HUB_MS) || 8000);
+const MUTATION_RESULT_MS = Math.max(50, Number(process.env.MUTATION_RESULT_MS) || 4000);
+const MUTATION_DUEL_MS = Math.max(300, Number(process.env.MUTATION_DUEL_MS) || 3 * 60 * 1000);
+const MUTATION_PREP_MS = Math.max(50, Number(process.env.MUTATION_PREP_MS) || PREP_MS);
+const MUTATION_SKILL_IDS = Object.freeze([
+  'phoenix', 'iso', 'clove', 'brimstone', 'omen',
+]);
+const MUTATION_SKILL_NAMES = Object.freeze({
+  phoenix: '再火一回',
+  iso: '决斗通牒',
+  clove: '化蝶',
+  brimstone: '天基光束',
+  omen: '离魂',
+});
+const MUTATION_SKILL_PHOENIX_MS = Math.max(
+  100,
+  Number(process.env.MUTATION_SKILL_PHOENIX_MS) || 8 * 1000
+);
+const MUTATION_SKILL_PHOENIX_RETURN_LOCK_MS = Math.max(
+  0,
+  Number(process.env.MUTATION_SKILL_PHOENIX_RETURN_LOCK_MS) || 500
+);
+const MUTATION_SKILL_CLOVE_WAIT_MS = Math.max(
+  100,
+  Number(process.env.MUTATION_SKILL_CLOVE_WAIT_MS) || 3 * 1000
+);
+const MUTATION_SKILL_CLOVE_REVIVE_MS = Math.max(
+  100,
+  Number(process.env.MUTATION_SKILL_CLOVE_REVIVE_MS) || 2 * 1000
+);
+const MUTATION_SKILL_CLOVE_WINDOW_MS = Math.max(
+  200,
+  Number(process.env.MUTATION_SKILL_CLOVE_WINDOW_MS) || 8 * 1000
+);
+const MUTATION_SKILL_ISO_RANGE = 30;
+const MUTATION_SKILL_ISO_WIDTH = 10;
+const MUTATION_SKILL_ISO_SPEED = 15;
+const MUTATION_SKILL_ISO_TRANSITION_MS = Math.max(
+  50,
+  Number(process.env.MUTATION_SKILL_ISO_TRANSITION_MS) || 600
+);
+const MUTATION_SKILL_ISO_WALL_MS = Math.max(
+  100,
+  Number(process.env.MUTATION_SKILL_ISO_WALL_MS) || 3000
+);
+const MUTATION_SKILL_ISO_ARENA_MS = Math.max(
+  300,
+  Number(process.env.MUTATION_SKILL_ISO_ARENA_MS) || 13000
+);
+const MUTATION_SKILL_AIM_MS = Math.max(
+  1000,
+  Number(process.env.MUTATION_SKILL_AIM_MS) || 10000
+);
+const MUTATION_SKILL_BRIMSTONE_ALERT_MS = Math.max(
+  100,
+  Number(process.env.MUTATION_SKILL_BRIMSTONE_ALERT_MS) || 2000
+);
+const MUTATION_SKILL_BRIMSTONE_DURATION_MS = Math.max(
+  200,
+  Number(process.env.MUTATION_SKILL_BRIMSTONE_DURATION_MS) || 4000
+);
+const MUTATION_SKILL_BRIMSTONE_RADIUS = 6;
+const MUTATION_SKILL_BRIMSTONE_INTERVAL_MS = 250;
+const MUTATION_SKILL_BRIMSTONE_DAMAGE = 30;
+const MUTATION_SKILL_OMEN_SHIFT_MS = Math.max(
+  200,
+  Number(process.env.MUTATION_SKILL_OMEN_SHIFT_MS) || 4000
+);
+const MUTATION_SKILL_OMEN_SHADOW_HP = Math.max(
+  1,
+  Number(process.env.MUTATION_SKILL_OMEN_SHADOW_HP) || 120
+);
+const MUTATION_SKILL_ARENA_MAP = 'mutation_skill_arena';
+const MUTATION_AI_RESULT_MIN_MS = Math.max(
+  0,
+  Number(process.env.MUTATION_AI_RESULT_MIN_MS) || 10000
+);
+const MUTATION_AI_RESULT_MAX_MS = Math.max(
+  MUTATION_AI_RESULT_MIN_MS,
+  Number(process.env.MUTATION_AI_RESULT_MAX_MS) || 15000
+);
+const FFA_WEAPON_FULL_AMMO = Object.freeze({
+  rifle: { ammo: 25, reserve: 75 },
+  revolver: { ammo: 6, reserve: 24 },
+  sniper: { ammo: 5, reserve: 10 },
+  shotgun: { ammo: 5, reserve: 15 },
+  odin: { ammo: 100, reserve: 200 },
+});
+const MULTIPLAYER_PLAYER_COLORS = Object.freeze([
+  0x4fc3f7, 0xffb74d, 0x81c784, 0xba68c8, 0xffd54f,
+  0xf06292, 0xe0e0e0, 0x4db6ac, 0xe57373, 0xa1887f,
+]);
+const TEAM_COLORS = Object.freeze({
+  blue: 0x3a7bd5,
+  red: 0xd54a3a,
+});
 const MELEE_SERVER_RANGE = 2.6;
 const SURVIVAL_PREP_MS = 15000;
 const SURVIVAL_MAPS = ['battlefield', 'desert', 'indoor_complex'];
@@ -39,6 +151,10 @@ const TEAM_MAP_SPAWNS = Object.freeze({
     blue: { x: 0, z: 33, yaw: 0 },
     red: { x: 0, z: -26, yaw: Math.PI },
   },
+  abandoned_factory: {
+    blue: { x: -27, z: 0, yaw: -Math.PI / 2 },
+    red: { x: 27, z: 0, yaw: Math.PI / 2 },
+  },
 });
 
 const TEAM_SPAWN_OFFSETS = Object.freeze([
@@ -54,6 +170,40 @@ const TEAM_SPAWN_OFFSETS = Object.freeze([
   [0, -3.6],
 ]);
 
+const FFA_SPAWNS = Object.freeze({
+  battlefield: [
+    [-18, 0, -18], [0, 0, -18], [18, 0, -18],
+    [-18, 0, 0], [0, 0, 0], [18, 0, 0],
+    [-18, 0, 18], [0, 0, 18], [18, 0, 18],
+    [-10, 0, -10], [10, 0, -10], [-10, 0, 10], [10, 0, 10],
+  ],
+  desert: [
+    [-55, 0, -55], [0, 0, -55], [55, 0, -55],
+    [-55, 0, 0], [0, 0, 0], [55, 0, 0],
+    [-55, 0, 55], [0, 0, 55], [55, 0, 55],
+    [-30, 0, -20], [30, 0, -20], [-30, 0, 20], [30, 0, 20],
+  ],
+  indoor_complex: [
+    [-35, 0, 22], [35, 0, 22], [-35, 0, -22], [35, 0, -22],
+    [-5, 0, 24], [5, 0, -24], [-34, 0, 0], [34, 0, 0],
+    [0, 0, -9.5], [-20, 0, 9.5], [20, 0, -9.5], [0, 0, 14],
+  ],
+  medieval_manor: [
+    [0, 0, 33], [0, 0, -26], [20.5, 0, -6], [-18, 0, 0],
+    [6, 0, 18], [0, 0, -14.5], [28, 0, 10], [-30, 0, 18],
+    [17, 4.3, 1], [21, 4.3, 8], [-21, 4.3, 1], [-14, 4.3, 1],
+    [0, 4.3, 12], [0, 4.3, -7],
+    [15.5, 8.6, 1], [22, 8.6, 1], [18, 8.6, -3],
+    [18, 8.6, 6],
+  ],
+  abandoned_factory: [
+    [-27, 0, 0], [27, 0, 0], [0, 0, -29], [0, 0, 29],
+    [-35, 0, -7], [35, 0, 7], [-16, 0, 3], [16, 0, -3],
+    [-5, 0, 15], [5, 0, -15], [-32, 0, 24], [32, 0, -24],
+    [-28, 0, -10], [28, 0, 10], [-15, 0, -26], [15, 0, 26],
+  ],
+});
+
 function teamSpawn(room, team, slot) {
   const map = TEAM_MAP_SPAWNS[room.mapId] || TEAM_MAP_SPAWNS.battlefield;
   const base = map[team === 'red' ? 'red' : 'blue'];
@@ -63,6 +213,181 @@ function teamSpawn(room, team, slot) {
     z: base.z + offset[1],
     yaw: base.yaw,
   };
+}
+
+function ffaSpawnPoints(room) {
+  return FFA_SPAWNS[room.mapId] || FFA_SPAWNS.battlefield;
+}
+
+function pickFfaSpawn(room, ignoreId = null, minDistance = 4) {
+  const points = ffaSpawnPoints(room);
+  const occupied = [];
+  for (const id of room.memberIds) {
+    if (id === ignoreId) continue;
+    const state = room.states.get(id);
+    if (!state?.alive) continue;
+    occupied.push(state);
+  }
+  const viable = points.filter(([x, y, z]) => occupied.every(other => (
+    Math.abs((Number(other.y) || 0) - y) > 2
+    || Math.hypot((Number(other.x) || 0) - x, (Number(other.z) || 0) - z) >= minDistance
+  )));
+  const pool = viable.length ? viable : points;
+  const picked = pool[Math.floor(Math.random() * pool.length)] || [0, 0, 0];
+  return {
+    x: picked[0],
+    y: picked[1],
+    z: picked[2],
+    yaw: Math.random() * Math.PI * 2,
+  };
+}
+
+function createFfaPlayerState(room, client, slot, now) {
+  const spawn = pickFfaSpawn(room, client.id, slot === 0 ? 0 : 5);
+  client.roundStats = createRoundStats();
+  return {
+    x: spawn.x,
+    y: spawn.y,
+    z: spawn.z,
+    yaw: spawn.yaw,
+    pitch: 0,
+    height: 1.84,
+    weapon: 'rifle',
+    ammo: FFA_WEAPON_FULL_AMMO.rifle.ammo,
+    reserve: FFA_WEAPON_FULL_AMMO.rifle.reserve,
+    crouching: false,
+    alive: true,
+    downed: false,
+    hp: 100,
+    maxHp: 100,
+    armor: 50,
+    spawnSlot: slot,
+    spawnX: spawn.x,
+    spawnY: spawn.y,
+    spawnZ: spawn.z,
+    spawnYaw: spawn.yaw,
+    positionReady: true,
+    respawnAt: 0,
+    invulnUntil: now + 1000,
+  };
+}
+
+function ffaRanking(room) {
+  const rows = Array.from(room.memberIds)
+    .map(id => clients.get(id))
+    .filter(Boolean)
+    .map(client => ({
+      id: client.id,
+      name: client.name,
+      team: client.team,
+      kills: client.matchKills || 0,
+      deaths: client.matchDeaths || 0,
+      assists: 0,
+      damage: client.matchDamage || 0,
+    }))
+    .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
+  let rank = 0;
+  let previous = null;
+  rows.forEach((row, index) => {
+    if (!previous || row.kills !== previous.kills || row.deaths !== previous.deaths) {
+      rank = index + 1;
+    }
+    row.rank = rank;
+    previous = row;
+  });
+  return rows;
+}
+
+function endFfaMatch(room, winnerId, reason) {
+  if (room.mode !== 'ffa' || !room.ffa || room.ffa.ended) return;
+  const now = Date.now();
+  room.ffa.ended = true;
+  room.ffa.finishReason = reason;
+  room.ffa.winnerId = winnerId || null;
+  room.phase = 'matchEnd';
+  room.phaseEnd = now;
+  room.returnedIds.clear();
+  const ranking = ffaRanking(room);
+  broadcastRoom(room, {
+    type: 'matchEnd',
+    mode: 'ffa',
+    matchId: room.matchId,
+    mapId: room.mapId,
+    playedAt: new Date(room.matchStartedAt || now).toISOString(),
+    durationMs: Math.max(
+      0,
+      now - (room.ffa.startedAt || room.matchStartedAt || now)
+    ),
+    winnerId: winnerId || null,
+    winners: winnerId ? [winnerId] : [],
+    finishReason: reason,
+    killTarget: FFA_KILL_TARGET,
+    ranking,
+    players: ranking.slice(),
+  });
+}
+
+function respawnFfaPlayer(room, client, now) {
+  const state = room.states.get(client.id);
+  if (!state || state.alive || room.phase !== 'ffa' || room.ffa?.ended) return;
+  const spawn = pickFfaSpawn(room, client.id, 7);
+  const fullAmmo = FFA_WEAPON_FULL_AMMO[state.weapon];
+  Object.assign(state, {
+    x: spawn.x,
+    y: spawn.y,
+    z: spawn.z,
+    yaw: spawn.yaw,
+    pitch: 0,
+    height: 1.84,
+    crouching: false,
+    alive: true,
+    hp: 100,
+    maxHp: 100,
+    armor: 50,
+    ammo: fullAmmo?.ammo ?? state.ammo ?? 0,
+    reserve: fullAmmo?.reserve ?? state.reserve ?? 0,
+    respawnAt: 0,
+    invulnUntil: now + FFA_INVULN_MS,
+    spawnX: spawn.x,
+    spawnY: spawn.y,
+    spawnZ: spawn.z,
+    spawnYaw: spawn.yaw,
+    positionReady: true,
+    aiming: false,
+    aimStage: 0,
+    reloadRemain: 0,
+    boltRemain: 0,
+    meleeRemain: 0,
+    stunUntil: 0,
+    vulnerableUntil: 0,
+  });
+  client.roundStats = createRoundStats();
+  broadcastRoom(room, {
+    type: 'ffaRespawn',
+    playerId: client.id,
+    x: spawn.x,
+    y: spawn.y,
+    z: spawn.z,
+    yaw: spawn.yaw,
+    weapon: state.weapon,
+    hp: 100,
+    armor: 50,
+    ammo: fullAmmo?.ammo ?? state.ammo ?? 0,
+    reserve: fullAmmo?.reserve ?? state.reserve ?? 0,
+    invulnMs: FFA_INVULN_MS,
+  });
+}
+
+function updateFfaRespawns(room, now) {
+  if (room.mode !== 'ffa' || room.phase !== 'ffa' || room.ffa?.ended) return;
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    const state = room.states.get(id);
+    if (!client || !state || state.alive || client.connected === false) continue;
+    if (state.respawnAt && now >= state.respawnAt) {
+      respawnFfaPlayer(room, client, now);
+    }
+  }
 }
 const SURVIVAL_REVIVE_RANGE = 2.5;
 const SURVIVAL_HEAL_MS = 1500;
@@ -238,6 +563,12 @@ function survivalZombieDamage(client, weaponKey, part, distance, damageKind) {
     isCrit,
     part: normalizedPart,
   };
+}
+
+function survivalZombieCoinReward(type) {
+  if (type === 'armored' || type === 'summoner') return 3;
+  if (['big', 'musician', 'leaper', 'splitter'].includes(type)) return 2;
+  return 1;
 }
 
 const MIME = {
@@ -513,6 +844,32 @@ function buildRoundReport(room, client) {
   };
 }
 
+function sendFfaDeathReport(room, victim, killer, mode = 'ffa') {
+  if (!room || !victim || !killer || !victim.ws || victim.id === killer.id) return null;
+  const stats = ensureRoundStats(victim);
+  const report = {
+    mode,
+    playerId: victim.id,
+    playerName: victim.name,
+    team: mode,
+    killerId: killer.id,
+    killerName: killer.name,
+    selfBarrelDamage: 0,
+    interactions: [{
+      playerId: killer.id,
+      name: killer.name,
+      team: mode,
+      outgoing: stats.outgoing.get(killer.id) || emptyDamageStats(),
+      incoming: stats.incoming.get(killer.id) || emptyDamageStats(),
+      killed: stats.kills.includes(killer.id),
+      killedBy: true,
+      assisted: false,
+    }],
+  };
+  send(victim.ws, { type: 'roundReport', trigger: 'death', report });
+  return report;
+}
+
 function sendRoundReport(room, client, trigger) {
   if (!client || !client.ws) return null;
   const report = buildRoundReport(room, client);
@@ -550,10 +907,55 @@ function broadcastTeam(room, team, message, except = null) {
   }
 }
 
+function broadcastMutationPairing(room, pairingId, message, except = null) {
+  if (!room || !pairingId) return;
+  let serialized = null;
+  const outbound = message.pairingId === pairingId
+    ? message
+    : { ...message, pairingId };
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    const state = room.states.get(id);
+    const eliminatedSpectator = !!room.mutation?.eliminated?.has(id);
+    if (!client
+        || client === except
+        || !client.ws
+        || client.ws.readyState !== client.ws.OPEN
+        || (state?.pairingId !== pairingId && !eliminatedSpectator)) {
+      continue;
+    }
+    if (serialized === null) serialized = JSON.stringify(outbound);
+    try {
+      client.ws.send(serialized);
+    } catch {}
+  }
+}
+
+function broadcastMutationHub(room, message, except = null) {
+  if (!room || room.mode !== 'mutation') return;
+  let serialized = null;
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    const state = room.states.get(id);
+    if (!client
+        || client === except
+        || !client.ws
+        || client.ws.readyState !== client.ws.OPEN
+        || state?.mapId !== 'mutation_hub') {
+      continue;
+    }
+    if (serialized === null) serialized = JSON.stringify(message);
+    try {
+      client.ws.send(serialized);
+    } catch {}
+  }
+}
+
 function voiceScopeFor(room) {
   if (room.phase === 'lobby' || room.phase === 'loading' || room.mode === 'survival') {
     return 'room';
   }
+  if (room.mode === 'ffa' || room.mode === 'mutation') return 'room';
   return 'team';
 }
 
@@ -657,8 +1059,24 @@ function ensureSecurityState(room) {
   return room.security;
 }
 
-function securityPublicState(room) {
-  if (!room || (room.mode || 'team') !== 'team') return null;
+function securityModeSupported(room) {
+  return room && ['team', 'ffa', 'survival', 'mutation'].includes(room.mode || 'team');
+}
+
+function securityActiveMapId(room, clientId = null) {
+  if (!room) return null;
+  if (room.mode === 'survival') return room.survival?.mapId || null;
+  if (room.mode === 'mutation') {
+    return clientId ? room.states.get(clientId)?.mapId || null : null;
+  }
+  return room.mapId || null;
+}
+
+function securityPublicState(room, clientId = null) {
+  if (!securityModeSupported(room)
+      || securityActiveMapId(room, clientId) !== 'indoor_complex') {
+    return null;
+  }
   const security = ensureSecurityState(room);
   return {
     powered: security.powered,
@@ -669,16 +1087,27 @@ function securityPublicState(room) {
   };
 }
 
-function broadcastSecurityState(room) {
-  if (!room || room.mode !== 'team') return;
-  broadcastRoom(room, {
-    type: 'securityState',
-    security: securityPublicState(room),
-  });
+function broadcastSecurityState(room, except = null) {
+  if (!securityModeSupported(room)) return;
+  let serialized = null;
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (!client || client === except || !client.ws || client.ws.readyState !== client.ws.OPEN) {
+      continue;
+    }
+    const security = securityPublicState(room, id);
+    if (!security) continue;
+    if (serialized === null) {
+      serialized = JSON.stringify({ type: 'securityState', security });
+    }
+    try {
+      client.ws.send(serialized);
+    } catch {}
+  }
 }
 
 function resetSecurityState(room, broadcast = true) {
-  if (room.mode !== 'team') {
+  if (!securityModeSupported(room)) {
     room.security = null;
     return;
   }
@@ -686,11 +1115,30 @@ function resetSecurityState(room, broadcast = true) {
   if (broadcast) broadcastSecurityState(room);
 }
 
-function isSecurityAvailable(room) {
-  return room
-    && room.mode === 'team'
-    && room.mapId === 'indoor_complex'
-    && (room.phase === 'prep' || room.phase === 'round');
+function isSecurityAvailable(room, clientId = null) {
+  if (!securityModeSupported(room)
+      || securityActiveMapId(room, clientId) !== 'indoor_complex') {
+    return false;
+  }
+  if (room.mode === 'team') return room.phase === 'prep' || room.phase === 'round';
+  if (room.mode === 'ffa') return room.phase === 'prep' || room.phase === 'ffa';
+  if (room.mode === 'survival') {
+    return !!room.survival
+      && ['prep', 'wave', 'portal'].includes(room.survival.phase);
+  }
+  if (room.mode === 'mutation') {
+    return !!clientId
+      && (room.phase === 'mutation_prep' || room.phase === 'mutation_duel')
+      && !!mutationPairingForPlayer(room, clientId);
+  }
+  return false;
+}
+
+function releaseSecurityController(room, clientId, broadcast = true) {
+  if (!room?.security || room.security.controllerId !== clientId) return false;
+  room.security.controllerId = null;
+  if (broadcast) broadcastSecurityState(room);
+  return true;
 }
 
 function securityNear(state, point, radius) {
@@ -791,6 +1239,10 @@ function tryMatchReconnect(room, newClient) {
   newClient.matchDeaths = oldClient.matchDeaths || 0;
   newClient.matchAssists = oldClient.matchAssists || 0;
   newClient.matchDamage = oldClient.matchDamage || 0;
+  newClient.ffaColor = oldClient.ffaColor || null;
+  newClient.personalColor = oldClient.personalColor || null;
+  newClient.teamNumber = oldClient.teamNumber ?? null;
+  newClient.freeObserver = oldClient.freeObserver || null;
   newClient.survivalKills = oldClient.survivalKills || 0;
   newClient.survivalWaveKills = oldClient.survivalWaveKills || 0;
   newClient.survivalCoins = oldClient.survivalCoins || 0;
@@ -802,6 +1254,33 @@ function tryMatchReconnect(room, newClient) {
   newClient._prevStateServerAt = oldClient._prevStateServerAt || 0;
   if (room.security?.controllerId === oldId) {
     room.security.controllerId = newId;
+  }
+  if (room.mutation) {
+    const runtime = room.mutation.skills?.get(oldId);
+    if (runtime) {
+      room.mutation.skills.delete(oldId);
+      room.mutation.skills.set(newId, runtime);
+    }
+    for (const pairing of room.mutation.pairings || []) {
+      pairing.playerIds = pairing.playerIds.map(id => id === oldId ? newId : id);
+      if (pairing.winnerId === oldId) pairing.winnerId = newId;
+    }
+    for (const map of [
+      room.mutation.energy,
+      room.mutation.byeCounts,
+      room.mutation.lastOpponents,
+      room.mutation.lastMaps,
+    ]) {
+      if (!map?.has(oldId)) continue;
+      const value = map.get(oldId);
+      map.delete(oldId);
+      map.set(newId, value);
+    }
+    if (room.mutation.eliminated?.has(oldId)) {
+      room.mutation.eliminated.delete(oldId);
+      room.mutation.eliminated.add(newId);
+    }
+    if (room.mutation.byeId === oldId) room.mutation.byeId = newId;
   }
   remapRoundInteractionId(room, oldId, newId);
 
@@ -816,6 +1295,7 @@ function tryMatchReconnect(room, newClient) {
     broadcastSurvivalState(room);
   }
   if (room.security) broadcastSecurityState(room);
+  if (room.mode === 'mutation') sendMutationSkillState(room, newId);
   return { ok: true, oldId, newId };
 }
 
@@ -851,7 +1331,13 @@ function connectedHumanPlayers(room) {
 function connectedSurvivalPlayers(room) {
   return Array.from(room.memberIds)
     .map(id => clients.get(id))
-    .filter(client => client && client.connected !== false);
+    .filter(client => client
+      && client.connected !== false);
+}
+
+function activeSurvivalCombatPlayers(room) {
+  return connectedSurvivalPlayers(room)
+    .filter(client => !client.freeObserver?.enabled);
 }
 
 function removeAllAI(room) {
@@ -866,9 +1352,15 @@ function removeAllAI(room) {
 
 function addAIClient(room, team) {
   const survival = room.mode === 'survival';
-  const normalizedTeam = survival ? 'blue' : (team === 'red' ? 'red' : 'blue');
-  const count = survival ? room.memberIds.size : teamPlayers(room, normalizedTeam).length;
-  const limit = survival ? MAX_SURVIVAL_PLAYERS : MAX_TEAM;
+  const ffa = room.mode === 'ffa';
+  const mutation = room.mode === 'mutation';
+  const normalizedTeam = mutation
+    ? 'mutation'
+    : (ffa ? 'ffa' : (survival ? 'blue' : (team === 'red' ? 'red' : 'blue')));
+  const count = (survival || ffa || mutation)
+    ? room.memberIds.size
+    : teamPlayers(room, normalizedTeam).length;
+  const limit = (survival || ffa || mutation) ? MAX_FFA_PLAYERS : MAX_TEAM;
   if (count >= limit) return null;
   if (!room.nextAiNumber) {
     room.nextAiNumber = 1;
@@ -1032,7 +1524,7 @@ function reviveAllDowned(room, hp = SURVIVAL_REVIVE_HP) {
 function checkSurvivalWipe(room) {
   if (room.mode !== 'survival' || room.phase !== 'survival') return false;
   if (room.survival?.phase === 'defeat' || room.survival?.phase === 'victory') return false;
-  const connected = connectedSurvivalPlayers(room);
+  const connected = activeSurvivalCombatPlayers(room);
   if (connected.length === 0) return false;
   const allDown = connected.every(client => !!room.states.get(client.id)?.downed);
   if (!allDown) return false;
@@ -1061,6 +1553,7 @@ function finishSurvivalMapLoad(room, now) {
   survival.activeRescues.clear();
   survival.activeAmmoDrop = null;
   prepareSurvivalMapState(room);
+  resetSecurityState(room, false);
   broadcastRoom(room, {
     type: 'survivalMapLoaded',
     mapId: survival.mapId,
@@ -1187,6 +1680,23 @@ function leaveRoom(client, notify = true) {
   if (!room) return;
   const previousTeam = client.team;
   resetClientVoice(client);
+  if (room.hubActivity) {
+    let releasedBall = false;
+    for (const ball of room.hubActivity.balls) {
+      if (ball.ownerId === client.id) {
+        resetMutationHubBall(ball, Date.now());
+        releasedBall = true;
+      }
+    }
+    room.hubActivity.stats.delete(client.id);
+    if (releasedBall) {
+      broadcastMutationHub(room, {
+        type: 'mutationHubBallState',
+        mapId: 'mutation_hub',
+        balls: room.hubActivity.balls.map(mutationHubBallState),
+      }, client);
+    }
+  }
 
   if (room.security?.controllerId === client.id) {
     room.security.controllerId = null;
@@ -1204,6 +1714,7 @@ function leaveRoom(client, notify = true) {
   client.roomId = null;
   client.team = null;
   client.ready = false;
+  if (room.hubActivity) broadcastMutationHubActivityState(room);
 
   const hasHumanMember = Array.from(room.memberIds)
     .some(id => !clients.get(id)?.isAI);
@@ -1239,8 +1750,90 @@ function teamPlayers(room, team) {
 function mapPingBounds(mapId) {
   if (mapId === 'indoor_complex') return { halfX: 44, halfZ: 36 };
   if (mapId === 'medieval_manor') return { halfX: 48, halfZ: 38 };
+  if (mapId === 'abandoned_factory') return { halfX: 37.6, halfZ: 33.6 };
+  if (mapId === 'mutation_hub') return { halfX: 13, halfZ: 13 };
   if (mapId === 'desert') return { halfX: 80, halfZ: 80 };
   return { halfX: 26, halfZ: 26 };
+}
+
+function observerBounds(room, mapIdOverride = null) {
+  const mapId = mapIdOverride || (room.mode === 'survival'
+    ? room.survival?.mapId
+    : room.mapId);
+  const bounds = mapPingBounds(mapId);
+  const maxY = mapId === 'desert' ? 20
+    : mapId === 'indoor_complex' ? 12
+      : mapId === 'medieval_manor' ? 18
+        : mapId === 'abandoned_factory' ? 13.8
+          : mapId === 'mutation_hub' ? 8 : 18;
+  return { ...bounds, maxY };
+}
+
+function freeObserverPayload(state, enabled) {
+  return {
+    type: 'freeObserverState',
+    enabled: !!enabled,
+    x: Number(state?.x) || 0,
+    y: Number(state?.y) || 0,
+    z: Number(state?.z) || 0,
+    yaw: Number(state?.yaw) || 0,
+    pitch: Number(state?.pitch) || 0,
+    hp: Number(state?.hp) || 0,
+    armor: Number(state?.armor) || 0,
+    alive: state?.alive !== false,
+  };
+}
+
+function setFreeObserver(room, client, enabled) {
+  const state = room.states.get(client.id);
+  if (!state || room.phase === 'lobby' || room.phase === 'loading'
+      || room.phase === 'matchEnd') {
+    return false;
+  }
+  if (enabled) {
+    if (client.freeObserver?.enabled && state.observer) return true;
+    if (!state.alive || state.downed) return false;
+    client.freeObserver = {
+      enabled: true,
+      gameplayState: {
+        hp: state.hp, armor: state.armor,
+        weapon: state.weapon, height: state.height,
+        alive: state.alive,
+      },
+    };
+    state.observer = true;
+    state.aiming = false;
+    state.aimStage = 0;
+    state.reloadRemain = 0;
+    state.boltRemain = 0;
+    state.meleeRemain = 0;
+    state.rescuingTargetId = null;
+    cancelSurvivalHeal(room, client.id, 'free-observer');
+    cancelSurvivalRescue(room, client.id, 'free-observer');
+    for (const [rescuerId, rescue] of room.survival?.activeRescues || []) {
+      if (rescue.targetId === client.id) {
+        cancelSurvivalRescue(room, rescuerId, 'target-free-observer');
+      }
+    }
+    if (room.security?.controllerId === client.id) {
+      room.security.controllerId = null;
+      broadcastSecurityState(room);
+    }
+    return true;
+  }
+
+  if (!client.freeObserver?.enabled) {
+    state.observer = false;
+    return true;
+  }
+  const saved = client.freeObserver.gameplayState;
+  if (saved) Object.assign(state, saved);
+  state.observer = false;
+  state.aiming = false;
+  state.aimStage = 0;
+  state.positionReady = true;
+  client.freeObserver = null;
+  return true;
 }
 
 function aliveCount(room, team) {
@@ -1261,6 +1854,7 @@ function resetRound(room) {
   for (const id of room.memberIds) {
     const client = clients.get(id);
     if (!client) continue;
+    client.freeObserver = null;
     client.roundStats = createRoundStats();
     const slot = client.team === 'blue' ? blueSlot++ : redSlot++;
     const spawn = teamSpawn(room, client.team, slot);
@@ -1306,6 +1900,7 @@ function startSurvivalMatch(room) {
   if (!room.memberIds.size) return;
   const mapId = 'battlefield';
   const mapIndex = 0;
+  let colorSlot = 0;
   for (const id of room.memberIds) {
     const client = clients.get(id);
     if (!client) continue;
@@ -1314,6 +1909,11 @@ function startSurvivalMatch(room) {
     client.survivalWaveKills = 0;
     client.survivalCoins = 0;
     client.matchAssists = 0;
+    client.personalColor = MULTIPLAYER_PLAYER_COLORS[
+      colorSlot++ % MULTIPLAYER_PLAYER_COLORS.length
+    ];
+    client.teamNumber = null;
+    client.freeObserver = null;
     client.survivalProfile = createSurvivalProfile(!!client.isAI);
   }
   room.phase = 'survival';
@@ -1365,7 +1965,9 @@ function beginLanLoading(room) {
   for (const player of players) progress[player.id] = 0;
   room.phase = 'loading';
   room.loading = {
-    mapId: room.mode === 'survival' ? 'battlefield' : room.mapId,
+    mapId: room.mode === 'survival'
+      ? 'battlefield'
+      : (room.mode === 'mutation' ? 'mutation_hub' : room.mapId),
     mode: room.mode || 'team',
     progress,
     startedAt: Date.now(),
@@ -1412,15 +2014,39 @@ function tickLanLoading(room, now) {
   return true;
 }
 
-function startMatch(room) {
-  if (room.mode === 'survival') {
-    startSurvivalMatch(room);
-    return;
-  }
-  const blue = teamPlayers(room, 'blue').length;
-  const red = teamPlayers(room, 'red').length;
-  if (!blue || !red) return;
-
+function startFfaMatch(room) {
+  if (!room.memberIds.size) return;
+  const now = Date.now();
+  room.phase = 'prep';
+  room.phaseEnd = now + PREP_MS;
+  room.round = 1;
+  room.blueScore = 0;
+  room.redScore = 0;
+  room.roundWinner = null;
+  room.roundEndsAt = 0;
+  room.security = null;
+  room.survival = null;
+  room.finalProjectileFx?.clear();
+  if (Array.isArray(room.mapPings)) room.mapPings.length = 0;
+  room.returnedIds.clear();
+  room.matchId = crypto.randomUUID();
+  room.matchStartedAt = now;
+  room.matchAllowedIps = new Set(
+    Array.from(room.memberIds)
+      .map(id => clients.get(id)?.ip)
+      .filter(Boolean)
+  );
+  room.ffa = {
+    startedAt: 0,
+    endsAt: 0,
+    winnerId: null,
+    finishReason: null,
+    ended: false,
+  };
+  clearTeamVision(room);
+  let slot = 0;
+  let numberSlot = 0;
+  const totalPlayers = room.memberIds.size;
   for (const id of room.memberIds) {
     const client = clients.get(id);
     if (!client) continue;
@@ -1428,6 +2054,2335 @@ function startMatch(room) {
     client.matchDeaths = 0;
     client.matchAssists = 0;
     client.matchDamage = 0;
+    client.team = 'ffa';
+    client.ffaColor = 0xd54a3a;
+    client.personalColor = 0xd54a3a;
+    client.teamNumber = totalPlayers > 1 ? numberSlot++ : null;
+    client.freeObserver = null;
+    room.states.set(id, createFfaPlayerState(room, client, slot++, now));
+  }
+  broadcastRoom(room, {
+    type: 'matchStart',
+    mode: 'ffa',
+    mapId: room.mapId,
+  });
+  broadcastVoicePresence(room);
+  broadcastRoom(room, {
+    type: 'ffaState',
+    phase: 'prep',
+    phaseRemain: PREP_MS,
+    killTarget: FFA_KILL_TARGET,
+  });
+}
+
+function mutationShuffle(values) {
+  const list = values.slice();
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function mutationHubSpawn(slot) {
+  const points = [
+    [0, -4], [-3, -2.7], [3, -2.7], [-4.2, 0.4],
+    [4.2, 0.4], [-3, 3], [3, 3], [0, 4.2],
+    [-1.6, -1.2], [1.6, 1.3], [-1.6, 2.3], [1.6, -2.3],
+  ];
+  const point = points[Math.abs(Number(slot) || 0) % points.length];
+  return { x: point[0], z: point[1], yaw: Math.atan2(-point[0], -point[1]) };
+}
+
+const MUTATION_HUB_BALL_RACKS = [
+  { id: 'ball-a', x: 7.35, y: 0.28, z: -3 },
+  { id: 'ball-b', x: 7.35, y: 0.28, z: 3 },
+];
+const MUTATION_HUB_HOOPS = [
+  { x: 10.7, y: 3.05, z: -3 },
+  { x: 10.7, y: 3.05, z: 3 },
+];
+
+function createMutationHubActivity() {
+  return {
+    stats: new Map(),
+    balls: MUTATION_HUB_BALL_RACKS.map(rack => ({
+      id: rack.id,
+      x: rack.x,
+      y: rack.y,
+      z: rack.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      ownerId: null,
+      throwerId: null,
+      heldAt: 0,
+      thrownAt: 0,
+      resetAt: 0,
+      scored: false,
+      resetX: rack.x,
+      resetY: rack.y,
+      resetZ: rack.z,
+    })),
+    lastBallBroadcastAt: 0,
+    lastBallTickAt: 0,
+  };
+}
+
+function mutationHubStat(room, id) {
+  const hub = room?.hubActivity;
+  if (!hub || !id) return null;
+  let stat = hub.stats.get(id);
+  if (!stat) {
+    stat = {
+      targetBest: 0,
+      targetHits: 0,
+      targetBestCombo: 0,
+      basketballScore: 0,
+      basketballShots: 0,
+      parkourBestMs: 0,
+    };
+    hub.stats.set(id, stat);
+  }
+  return stat;
+}
+
+function mutationHubLeaderboard(room, key, valueKey, reverse = true) {
+  if (!room?.hubActivity) return [];
+  const rows = [];
+  for (const [id, stat] of room.hubActivity.stats) {
+    const value = Number(stat?.[valueKey]) || 0;
+    if (value <= 0) continue;
+    const client = clients.get(id);
+    if (!client || !room.memberIds.has(id)) continue;
+    rows.push({ id, name: client.name || '玩家', value });
+  }
+  rows.sort((a, b) => reverse
+    ? b.value - a.value
+    : a.value - b.value);
+  return rows.slice(0, 5);
+}
+
+function mutationHubPublicState(room, client) {
+  const hub = room?.hubActivity;
+  const mutation = room?.mutation;
+  if (!hub || !mutation) return null;
+  const selfStat = client ? mutationHubStat(room, client.id) : null;
+  const pairings = mutation.pairings.map(pairing => ({
+      pairingId: pairing.id,
+      mapId: pairing.mapId,
+      players: pairing.playerIds.map(id => {
+        const member = clients.get(id);
+        return {
+          id,
+          name: member?.name || '玩家',
+          isAI: !!member?.isAI,
+        };
+      }),
+      resolved: !!pairing.resolved,
+      winnerId: pairing.resolved ? (pairing.winnerId || null) : null,
+    }));
+  return {
+    type: 'mutationHubActivityState',
+    mapId: 'mutation_hub',
+    updatedAt: Date.now(),
+    round: mutation.round,
+    phase: mutation.phase,
+    players: Array.from(room.memberIds)
+      .map(id => {
+        const member = clients.get(id);
+        if (!member) return null;
+        return {
+          id,
+          name: member.name || '玩家',
+          isAI: !!member.isAI,
+          energy: mutation.energy.get(id) ?? 0,
+          wins: member.mutationWins || 0,
+          eliminated: mutation.eliminated.has(id),
+        };
+      })
+      .filter(Boolean),
+    leaderboards: {
+      target: mutationHubLeaderboard(room, 'targetBest', 'targetBest'),
+      basketball: mutationHubLeaderboard(room, 'basketballScore', 'basketballScore'),
+      parkour: mutationHubLeaderboard(room, 'parkourBestMs', 'parkourBestMs', false),
+    },
+    selfStat: selfStat ? { ...selfStat } : {
+      targetBest: 0,
+      targetHits: 0,
+      targetBestCombo: 0,
+      basketballScore: 0,
+      basketballShots: 0,
+      parkourBestMs: 0,
+    },
+    balls: hub.balls.map(ball => ({
+      id: ball.id,
+      x: Number(ball.x.toFixed(3)),
+      y: Number(ball.y.toFixed(3)),
+      z: Number(ball.z.toFixed(3)),
+      ownerId: ball.ownerId || null,
+    })),
+    pairings,
+  };
+}
+
+function broadcastMutationHubActivityState(room) {
+  if (!room?.hubActivity || room.mode !== 'mutation') return;
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (!client?.ws) continue;
+    const activity = mutationHubPublicState(room, client);
+    if (activity) send(client.ws, activity);
+  }
+}
+
+function resetMutationHubBall(ball, now) {
+  ball.x = ball.resetX;
+  ball.y = ball.resetY;
+  ball.z = ball.resetZ;
+  ball.vx = 0;
+  ball.vy = 0;
+  ball.vz = 0;
+  ball.ownerId = null;
+  ball.throwerId = null;
+  ball.heldAt = 0;
+  ball.thrownAt = 0;
+  ball.resetAt = 0;
+  ball.scored = false;
+  ball.lastResetAt = now;
+}
+
+function mutationHubBallState(ball) {
+  return {
+    id: ball.id,
+    x: Number(ball.x.toFixed(3)),
+    y: Number(ball.y.toFixed(3)),
+    z: Number(ball.z.toFixed(3)),
+    vx: Number(ball.vx.toFixed(3)),
+    vy: Number(ball.vy.toFixed(3)),
+    vz: Number(ball.vz.toFixed(3)),
+    ownerId: ball.ownerId || null,
+  };
+}
+
+function updateMutationHubActivities(room, now) {
+  const hub = room?.hubActivity;
+  if (!hub || room.mode !== 'mutation' || !room.mutation || room.mutation.ended) return;
+  const lastTick = hub.lastBallTickAt || now;
+  const dt = Math.min(0.05, Math.max(0, (now - lastTick) / 1000));
+  hub.lastBallTickAt = now;
+  let changed = false;
+
+  for (const ball of hub.balls) {
+    if (ball.ownerId) continue;
+    if (ball.resetAt && now >= ball.resetAt) {
+      resetMutationHubBall(ball, now);
+      changed = true;
+      continue;
+    }
+    if (dt <= 0) continue;
+    const prevY = ball.y;
+    if (ball.vx || ball.vy || ball.vz || ball.y > 0.281) {
+      changed = true;
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+      ball.z += ball.vz * dt;
+      ball.vy -= 11.5 * dt;
+
+      if (ball.y <= 0.14) {
+        ball.y = 0.14;
+        if (ball.vy < -1.15) {
+          ball.vy = Math.abs(ball.vy) * 0.34;
+          ball.vx *= 0.78;
+          ball.vz *= 0.78;
+        } else {
+          ball.vy = 0;
+          ball.vx *= Math.exp(-5 * dt);
+          ball.vz *= Math.exp(-5 * dt);
+          if (Math.hypot(ball.vx, ball.vz) < 0.22) {
+            ball.vx = 0;
+            ball.vz = 0;
+            if (!ball.scored && !ball.resetAt) ball.resetAt = now + 2200;
+          }
+        }
+      }
+      if (ball.x > 12.02 && ball.vx > 0) {
+        ball.x = 12.02;
+        ball.vx = -Math.abs(ball.vx) * 0.52;
+      }
+      if (Math.abs(ball.x) > 12.5) {
+        ball.x = Math.sign(ball.x) * 12.5;
+        ball.vx *= -0.45;
+      }
+      if (Math.abs(ball.z) > 12.5) {
+        ball.z = Math.sign(ball.z) * 12.5;
+        ball.vz *= -0.45;
+      }
+
+      if (!ball.scored && ball.vy < 0 && prevY > 3.05 && ball.y <= 3.05) {
+        const hoop = MUTATION_HUB_HOOPS.find(item => (
+          Math.hypot(ball.x - item.x, ball.z - item.z) <= 0.42
+        ));
+        if (hoop) {
+          ball.scored = true;
+          ball.resetAt = now + 1350;
+          const thrower = clients.get(ball.throwerId);
+          if (thrower && room.memberIds.has(thrower.id)) {
+            const stat = mutationHubStat(room, thrower.id);
+            stat.basketballScore += 2;
+            stat.basketballShots += 1;
+            broadcastMutationHub(room, {
+              type: 'mutationHubBasketScore',
+              playerId: thrower.id,
+              name: thrower.name || '玩家',
+              points: 2,
+              score: stat.basketballScore,
+            });
+            broadcastMutationHubActivityState(room);
+          }
+        }
+      }
+      if (ball.thrownAt && now - ball.thrownAt > 10000 && !ball.resetAt) {
+        ball.resetAt = now;
+      }
+    }
+  }
+
+  if (changed && now - (hub.lastBallBroadcastAt || 0) >= 50) {
+    hub.lastBallBroadcastAt = now;
+    broadcastMutationHub(room, {
+      type: 'mutationHubBallState',
+      mapId: 'mutation_hub',
+      balls: hub.balls.map(mutationHubBallState),
+    });
+  }
+}
+
+function mutationDuelSpawn(mapId, side) {
+  const spawns = TEAM_MAP_SPAWNS[mapId] || TEAM_MAP_SPAWNS.battlefield;
+  const spawn = side === 'red' ? spawns.red : spawns.blue;
+  return { x: spawn.x, z: spawn.z, yaw: spawn.yaw };
+}
+
+function createMutationPlayerState(mapId, spawn) {
+  return {
+    x: spawn.x,
+    y: 0,
+    z: spawn.z,
+    yaw: spawn.yaw,
+    pitch: 0,
+    height: 1.84,
+    weapon: 'rifle',
+    crouching: false,
+    alive: true,
+    downed: false,
+    hp: 100,
+    maxHp: 100,
+    armor: 50,
+    respawnAt: 0,
+    invulnUntil: 0,
+    spawnX: spawn.x,
+    spawnY: 0,
+    spawnZ: spawn.z,
+    spawnYaw: spawn.yaw,
+    positionReady: true,
+    mapId,
+    pairingId: null,
+  };
+}
+
+function createMutationSkillRuntime(options = {}) {
+  const offeredSkillIds = Array.isArray(options.offeredSkillIds)
+    ? options.offeredSkillIds.filter(id => MUTATION_SKILL_IDS.includes(id)).slice(0, 3)
+    : [];
+  const skillId = offeredSkillIds.includes(options.skillId)
+    ? options.skillId
+    : null;
+  return {
+    offeredSkillIds,
+    skillId,
+    selectionOpen: options.selectionOpen !== false,
+    used: false,
+    state: 'idle',
+    stateEndsAt: 0,
+    arenaLocked: false,
+    mark: null,
+    waitEndsAt: 0,
+    reviveEndsAt: 0,
+    windowEndsAt: 0,
+    autoActivateAt: 0,
+    attackerId: null,
+    weapon: 'rifle',
+    part: 'body',
+    aimEndsAt: 0,
+    target: null,
+    strikeStartsAt: 0,
+    strikeEndsAt: 0,
+    nextStrikeAt: 0,
+    strikeId: null,
+    omenEndsAt: 0,
+    omenOrigin: null,
+    omenTarget: null,
+    shadowHp: 0,
+    shadowMaxHp: 0,
+  };
+}
+
+function mutationAssignedOffers(index) {
+  const forcedOffers = String(process.env.MUTATION_SKILL_OFFER_ORDER || '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(value => MUTATION_SKILL_IDS.includes(value));
+  if (forcedOffers.length >= 3) {
+    const offset = (index * 3) % forcedOffers.length;
+    return Array.from({ length: 3 }, (_, i) => forcedOffers[(offset + i) % forcedOffers.length]);
+  }
+  const forcedSkill = String(process.env.MUTATION_SKILL_ORDER || '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(value => MUTATION_SKILL_IDS.includes(value));
+  if (forcedSkill.length > 0) {
+    const desired = forcedSkill[index % forcedSkill.length];
+    const extras = MUTATION_SKILL_IDS.filter(id => id !== desired);
+    const start = index % extras.length;
+    return [
+      desired,
+      extras[start],
+      extras[(start + 1) % extras.length],
+    ];
+  }
+  return mutationShuffle(MUTATION_SKILL_IDS).slice(0, 3);
+}
+
+function mutationRandomChoice(values) {
+  if (!Array.isArray(values) || values.length === 0) return null;
+  return values[crypto.randomInt(0, values.length)] || null;
+}
+
+function mutationSkillRuntime(room, id) {
+  return room?.mutation?.skills?.get(id) || null;
+}
+
+function mutationSkillPairingFor(room, id) {
+  return room?.mutation?.pairings?.find(pairing => (
+    !pairing.resolved && pairing.playerIds.includes(id)
+  )) || null;
+}
+
+function mutationSkillPairingActive(pairing) {
+  return !!pairing?.skillDuel || (Array.isArray(pairing?.skillCarpets)
+    && pairing.skillCarpets.length > 0);
+}
+
+function mutationSkillArenaSpawn(side) {
+  return side === 'target'
+    ? { x: 0, y: 0, z: -18, yaw: Math.PI }
+    : { x: 0, y: 0, z: 18, yaw: 0 };
+}
+
+function mutationSkillRemain(room, id, now = Date.now()) {
+  const runtime = mutationSkillRuntime(room, id);
+  if (!runtime) return 0;
+  if (runtime.state === 'phoenixMark') return Math.max(0, runtime.stateEndsAt - now);
+  if (runtime.state === 'phoenixReturnLock') return Math.max(0, runtime.stateEndsAt - now);
+  if (runtime.state === 'cloveWait') return Math.max(0, runtime.waitEndsAt - now);
+  if (runtime.state === 'cloveRevive') return Math.max(0, runtime.reviveEndsAt - now);
+  if (runtime.state === 'cloveAlive') return Math.max(0, runtime.windowEndsAt - now);
+  if (runtime.state === 'brimstoneAim' || runtime.state === 'omenAim') {
+    return Math.max(0, runtime.aimEndsAt - now);
+  }
+  if (runtime.state === 'brimstoneStrike') return Math.max(0, runtime.strikeEndsAt - now);
+  if (runtime.state === 'omenShift') return Math.max(0, runtime.omenEndsAt - now);
+  return 0;
+}
+
+function mutationSkillStatePayload(room, id, now = Date.now()) {
+  const runtime = mutationSkillRuntime(room, id);
+  if (!runtime) return null;
+  const pairing = mutationSkillPairingFor(room, id);
+  const duel = pairing?.skillDuel || null;
+  return {
+    type: 'mutationSkillState',
+    round: room.mutation?.round || 0,
+    offeredSkillIds: Array.isArray(runtime.offeredSkillIds)
+      ? runtime.offeredSkillIds.slice()
+      : [],
+    selectionOpen: !!room.mutation?.selectionOpen && !!runtime.selectionOpen,
+    skillId: runtime.skillId,
+    name: MUTATION_SKILL_NAMES[runtime.skillId] || runtime.skillId,
+    used: !!runtime.used,
+    state: runtime.state || 'idle',
+    actionPolicy: mutationSkillActionPolicy(room, id),
+    remainMs: mutationSkillRemain(room, id, now),
+    blockedByArena: !!duel,
+    arenaLocked: !!runtime.arenaLocked,
+    arenaWallsRemain: duel?.phase === 'fight'
+      ? Math.max(0, (duel.wallsUntil || 0) - now)
+      : 0,
+    arenaRemain: duel?.phase === 'fight'
+      ? Math.max(0, (duel.endsAt || 0) - now)
+      : 0,
+    target: runtime.target ? { ...runtime.target } : null,
+    shadowHp: Math.max(0, Number(runtime.shadowHp) || 0),
+    shadowMaxHp: Math.max(0, Number(runtime.shadowMaxHp) || 0),
+  };
+}
+
+function sendMutationSkillState(room, id) {
+  const client = clients.get(id);
+  if (!client?.ws || client.isAI) return;
+  const payload = mutationSkillStatePayload(room, id);
+  if (payload) send(client.ws, payload);
+}
+
+function sendMutationArenaMessage(room, pairing, type, extra = {}) {
+  const duel = pairing?.skillDuel;
+  if (!duel) return;
+  const now = Date.now();
+  for (const id of pairing.playerIds) {
+    const client = clients.get(id);
+    if (!client?.ws || client.isAI) continue;
+    const isActor = id === duel.actorId;
+    const spawn = mutationSkillArenaSpawn(isActor ? 'actor' : 'target');
+    const opponentId = pairing.playerIds.find(playerId => playerId !== id) || null;
+    send(client.ws, {
+      type,
+      pairingId: pairing.id,
+      mapId: extra.mapId || MUTATION_SKILL_ARENA_MAP,
+      originalMapId: pairing.mapId,
+      spawn: extra.spawn || spawn,
+      opponentId,
+      opponentName: clients.get(opponentId)?.name || '玩家',
+      isActor,
+      serverTime: now,
+      wallsRemain: duel.wallsUntil ? Math.max(0, duel.wallsUntil - now) : 0,
+      duelRemain: duel.endsAt ? Math.max(0, duel.endsAt - now) : 0,
+      ...extra,
+    });
+  }
+}
+
+function broadcastMutationSkillStates(room) {
+  if (!room?.mutation) return;
+  for (const id of room.memberIds) sendMutationSkillState(room, id);
+}
+
+function resetMutationSkillsForRound(room) {
+  const mutation = room.mutation;
+  if (!mutation) return;
+  const memberIds = Array.from(room.memberIds);
+  for (const id of room.memberIds) {
+    const previous = mutation.skills?.get(id);
+    const offeredSkillIds = Array.isArray(previous?.offeredSkillIds)
+      && previous.offeredSkillIds.length === 3
+      ? previous.offeredSkillIds.slice()
+      : mutationAssignedOffers(memberIds.indexOf(id));
+    if (!mutation.skills) mutation.skills = new Map();
+    mutation.skills.set(id, createMutationSkillRuntime({
+      offeredSkillIds,
+      skillId: previous?.skillId || null,
+      selectionOpen: mutation.selectionOpen !== false,
+    }));
+  }
+  for (const pairing of mutation.pairings || []) {
+    pairing.skillDuel = null;
+    pairing.skillCarpets = [];
+  }
+}
+
+function finalizeMutationSkillSelections(room) {
+  const mutation = room?.mutation;
+  if (!mutation || mutation.selectionFinalized) return;
+  mutation.selectionOpen = false;
+  mutation.selectionFinalized = true;
+  for (const id of room.memberIds) {
+    const runtime = mutationSkillRuntime(room, id);
+    if (!runtime) continue;
+    runtime.selectionOpen = false;
+    if (!runtime.skillId) {
+      const forcedTestSkill = String(process.env.MUTATION_SKILL_ORDER || '').trim()
+        ? runtime.offeredSkillIds[0]
+        : null;
+      runtime.skillId = forcedTestSkill || mutationRandomChoice(runtime.offeredSkillIds);
+      runtime.autoSelected = true;
+    }
+    sendMutationSkillState(room, id);
+  }
+}
+
+function mutationSelectSkill(room, id, skillId) {
+  const mutation = room?.mutation;
+  if (!mutation || mutation.ended || room.mode !== 'mutation'
+      || room.phase !== 'mutation_hub'
+      || !mutation.selectionOpen || mutation.selectionFinalized) return false;
+  const runtime = mutationSkillRuntime(room, id);
+  if (!runtime || !runtime.selectionOpen
+      || !runtime.offeredSkillIds.includes(skillId)) return false;
+  runtime.skillId = skillId;
+  runtime.autoSelected = false;
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function clearMutationSkillForPairing(room, pairing) {
+  if (!pairing) return;
+  pairing.skillDuel = null;
+  pairing.skillCarpets = [];
+  for (const id of pairing.playerIds || []) {
+    const runtime = mutationSkillRuntime(room, id);
+    if (!runtime) continue;
+    runtime.state = 'idle';
+    runtime.stateEndsAt = 0;
+    runtime.arenaLocked = false;
+    runtime.mark = null;
+    runtime.waitEndsAt = 0;
+    runtime.reviveEndsAt = 0;
+    runtime.windowEndsAt = 0;
+    runtime.autoActivateAt = 0;
+    runtime.attackerId = null;
+    runtime.aimEndsAt = 0;
+    runtime.target = null;
+    runtime.strikeStartsAt = 0;
+    runtime.strikeEndsAt = 0;
+    runtime.nextStrikeAt = 0;
+    runtime.strikeId = null;
+    runtime.omenEndsAt = 0;
+    runtime.omenOrigin = null;
+    runtime.omenTarget = null;
+    runtime.shadowHp = 0;
+    runtime.shadowMaxHp = 0;
+  }
+}
+
+function mutationSkillBlocksMovement(room, id) {
+  return !mutationSkillActionPolicy(room, id).canMove;
+}
+
+function mutationSkillBlocksCombat(room, id) {
+  return !mutationSkillActionPolicy(room, id).canUseWeapons;
+}
+
+function mutationSkillBlocksThrowables(room, id) {
+  return !mutationSkillActionPolicy(room, id).canUseThrowables;
+}
+
+function mutationSkillTargetable(room, id) {
+  return mutationSkillActionPolicy(room, id).targetable;
+}
+
+function mutationSkillActionPolicy(room, id) {
+  const policy = {
+    canMove: true,
+    canUseWeapons: true,
+    canUseThrowables: true,
+    targetable: true,
+  };
+  if (room?.mode !== 'mutation' || !room.mutation) return policy;
+  const runtime = mutationSkillRuntime(room, id);
+  if (!runtime) return { ...policy, targetable: false };
+  const pairing = mutationSkillPairingFor(room, id);
+  if (pairing?.skillDuel) {
+    policy.canUseThrowables = false;
+    if (pairing.skillDuel.phase === 'transition') {
+      policy.canMove = false;
+      policy.canUseWeapons = false;
+      policy.targetable = false;
+    }
+  }
+  if (runtime.state === 'cloveWait') {
+    policy.canMove = false;
+    policy.canUseWeapons = false;
+    policy.canUseThrowables = false;
+    policy.targetable = false;
+  } else if (runtime.state === 'cloveRevive') {
+    policy.canUseWeapons = false;
+    policy.canUseThrowables = false;
+    policy.targetable = false;
+  } else if (runtime.state === 'phoenixReturnLock') {
+    policy.canMove = false;
+    policy.canUseWeapons = false;
+    policy.canUseThrowables = false;
+  } else if (runtime.state === 'brimstoneAim' || runtime.state === 'omenAim') {
+    policy.canMove = false;
+    policy.canUseWeapons = false;
+    policy.canUseThrowables = false;
+  } else if (runtime.state === 'omenShift') {
+    policy.canMove = false;
+    policy.canUseWeapons = false;
+    policy.canUseThrowables = false;
+    policy.targetable = false;
+  }
+  return policy;
+}
+
+function broadcastMutationSkillEffect(room, pairing, kind, payload = {}) {
+  if (!pairing) return;
+  const now = Date.now();
+  broadcastMutationPairing(room, pairing.id, {
+    type: 'mutationSkillEffect',
+    kind,
+    serverTime: now,
+    ...payload,
+  });
+}
+
+function mutationPhoenixReturn(room, id, reason = 'expired') {
+  const runtime = mutationSkillRuntime(room, id);
+  const state = room.states.get(id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || runtime.state !== 'phoenixMark' || !runtime.mark || !state) return false;
+  const mark = runtime.mark;
+  const now = Date.now();
+  Object.assign(state, {
+    x: mark.x,
+    y: mark.y,
+    z: mark.z,
+    hp: state.maxHp || 100,
+    armor: mark.armor,
+    aiming: false,
+    aimStage: 0,
+  });
+  runtime.state = MUTATION_SKILL_PHOENIX_RETURN_LOCK_MS > 0
+    ? 'phoenixReturnLock'
+    : 'idle';
+  runtime.stateEndsAt = MUTATION_SKILL_PHOENIX_RETURN_LOCK_MS > 0
+    ? now + MUTATION_SKILL_PHOENIX_RETURN_LOCK_MS
+    : 0;
+  runtime.mark = null;
+  runtime.used = true;
+  broadcastMutationSkillEffect(room, pairing, 'phoenixReturn', {
+    playerId: id,
+    reason,
+    x: mark.x,
+    y: mark.y,
+    z: mark.z,
+    hp: state.hp,
+    armor: state.armor,
+    returnLockMs: MUTATION_SKILL_PHOENIX_RETURN_LOCK_MS,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationClearCombatState(state) {
+  if (!state) return;
+  state.aiming = false;
+  state.aimStage = 0;
+  state.reloadRemain = 0;
+  state.boltRemain = 0;
+  state.meleeRemain = 0;
+  state.meleeHeavy = false;
+}
+
+function mutationCloveActivate(room, id) {
+  const runtime = mutationSkillRuntime(room, id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || runtime.state !== 'cloveWait' || !pairing) return false;
+  const now = Date.now();
+  runtime.used = true;
+  runtime.state = 'cloveRevive';
+  mutationClearCombatState(room.states.get(id));
+  runtime.waitEndsAt = 0;
+  runtime.reviveEndsAt = now + MUTATION_SKILL_CLOVE_REVIVE_MS;
+  broadcastMutationSkillEffect(room, pairing, 'cloveReviveStart', {
+    playerId: id,
+    remainMs: MUTATION_SKILL_CLOVE_REVIVE_MS,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationCloveFinishRevive(room, id) {
+  const runtime = mutationSkillRuntime(room, id);
+  const state = room.states.get(id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || runtime.state !== 'cloveRevive' || !state || !pairing) return false;
+  const now = Date.now();
+  runtime.state = 'cloveAlive';
+  runtime.reviveEndsAt = 0;
+  runtime.windowEndsAt = now + MUTATION_SKILL_CLOVE_WINDOW_MS;
+  Object.assign(state, {
+    hp: state.maxHp || 100,
+    armor: 0,
+    alive: true,
+    downed: false,
+    aiming: false,
+    aimStage: 0,
+  });
+  broadcastMutationSkillEffect(room, pairing, 'cloveReviveComplete', {
+    playerId: id,
+    remainMs: MUTATION_SKILL_CLOVE_WINDOW_MS,
+    x: state.x,
+    y: state.y,
+    z: state.z,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationBeginCloveWait(room, target, attacker, pairing, weaponKey, part) {
+  const runtime = mutationSkillRuntime(room, target.id);
+  const state = room.states.get(target.id);
+  if (!runtime || !state || runtime.used || runtime.state !== 'idle') return false;
+  const now = Date.now();
+  runtime.state = 'cloveWait';
+  runtime.waitEndsAt = now + MUTATION_SKILL_CLOVE_WAIT_MS;
+  runtime.attackerId = attacker && attacker.id !== target.id
+    ? attacker.id
+    : pairing.playerIds.find(id => id !== target.id) || null;
+  runtime.weapon = weaponKey || 'rifle';
+  runtime.part = part || 'body';
+  runtime.autoActivateAt = target.isAI ? now + 300 : 0;
+  Object.assign(state, {
+    hp: 0,
+    aiming: false,
+    aimStage: 0,
+    alive: true,
+  });
+  mutationClearCombatState(state);
+  broadcastMutationSkillEffect(room, pairing, 'cloveWait', {
+    playerId: target.id,
+    attackerId: runtime.attackerId,
+    remainMs: MUTATION_SKILL_CLOVE_WAIT_MS,
+  });
+  sendMutationSkillState(room, target.id);
+  return true;
+}
+
+function mutationCompleteCloveWindow(room, attackerId) {
+  const runtime = mutationSkillRuntime(room, attackerId);
+  if (!runtime || runtime.state !== 'cloveAlive') return;
+  runtime.state = 'idle';
+  runtime.windowEndsAt = 0;
+  runtime.used = true;
+  sendMutationSkillState(room, attackerId);
+}
+
+function mutationFinalizeKill(room, pairing, target, attacker, weaponKey, part) {
+  if (!pairing || pairing.resolved || !target) return;
+  const targetState = room.states.get(target.id);
+  if (!targetState || !targetState.alive) return;
+  const targetRuntime = mutationSkillRuntime(room, target.id);
+  if (targetRuntime) {
+    targetRuntime.state = 'idle';
+    targetRuntime.stateEndsAt = 0;
+    targetRuntime.waitEndsAt = 0;
+    targetRuntime.reviveEndsAt = 0;
+    targetRuntime.windowEndsAt = 0;
+    targetRuntime.arenaLocked = false;
+  }
+  targetState.alive = false;
+  targetState.hp = 0;
+  targetState.aiming = false;
+  targetState.aimStage = 0;
+  releaseSecurityController(room, target.id);
+  if (attacker && attacker.id !== target.id) {
+    attacker.matchKills = (attacker.matchKills || 0) + 1;
+    mutationCompleteCloveWindow(room, attacker.id);
+  }
+  target.matchDeaths = (target.matchDeaths || 0) + 1;
+  const killMessage = {
+    type: 'kill',
+    attackerId: attacker?.id || null,
+    targetId: target.id,
+    attackerName: attacker?.name || '玩家',
+    targetName: target.name || '玩家',
+    attackerTeam: 'mutation',
+    targetTeam: 'mutation',
+    weapon: weaponKey || 'rifle',
+    headshot: part === 'head',
+    assistIds: [],
+    ffa: true,
+    mutation: true,
+  };
+  broadcastMutationPairing(room, pairing.id, killMessage);
+  if (attacker) sendFfaDeathReport(room, target, attacker, 'mutation');
+  resolveMutationPairing(room, pairing, attacker?.id || null, 'kill');
+  checkMutationRoundResolved(room);
+}
+
+function mutationTryInterceptLethal(room, attacker, target, pairing, weaponKey, part) {
+  const runtime = mutationSkillRuntime(room, target.id);
+  const state = room.states.get(target.id);
+  if (!runtime || !state || !pairing || mutationSkillPairingActive(pairing)) return false;
+  if (runtime.state === 'phoenixMark') {
+    mutationPhoenixReturn(room, target.id, 'lethal');
+    return true;
+  }
+  if (runtime.skillId === 'clove'
+      && !runtime.used
+      && runtime.state === 'idle'
+      && state.mapId === pairing.mapId) {
+    return mutationBeginCloveWait(room, target, attacker, pairing, weaponKey, part);
+  }
+  return false;
+}
+
+function mutationLaunchIsoCarpet(room, id, yawOverride = null) {
+  const runtime = mutationSkillRuntime(room, id);
+  const state = room.states.get(id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || !state || !pairing || runtime.used || runtime.state !== 'idle'
+      || pairing.skillDuel) return false;
+  const now = Date.now();
+  const yaw = Number.isFinite(Number(yawOverride)) ? Number(yawOverride) : Number(state.yaw) || 0;
+  const carpet = {
+    id: crypto.randomUUID(),
+    ownerId: id,
+    targetId: pairing.playerIds.find(playerId => playerId !== id) || null,
+    mapId: pairing.mapId,
+    x: state.x,
+    y: state.y,
+    z: state.z,
+    dx: -Math.sin(yaw),
+    dz: -Math.cos(yaw),
+    yaw,
+    length: MUTATION_SKILL_ISO_RANGE,
+    width: MUTATION_SKILL_ISO_WIDTH,
+    speed: MUTATION_SKILL_ISO_SPEED,
+    startedAt: now,
+    revealed: 0,
+  };
+  if (!Array.isArray(pairing.skillCarpets)) pairing.skillCarpets = [];
+  pairing.skillCarpets.push(carpet);
+  runtime.used = true;
+  runtime.state = 'isoCarpet';
+  broadcastMutationSkillEffect(room, pairing, 'isoCarpetStart', {
+    playerId: id,
+    carpetId: carpet.id,
+    x: carpet.x,
+    y: carpet.y,
+    z: carpet.z,
+    yaw,
+    range: MUTATION_SKILL_ISO_RANGE,
+    width: MUTATION_SKILL_ISO_WIDTH,
+    speed: MUTATION_SKILL_ISO_SPEED,
+    durationMs: Math.round(MUTATION_SKILL_ISO_RANGE / MUTATION_SKILL_ISO_SPEED * 1000),
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationUseSkill(room, id, options = {}) {
+  if (!room || room.mode !== 'mutation' || !room.mutation
+      || room.phase !== 'mutation_duel' || room.mutation.ended) return false;
+  const state = room.states.get(id);
+  const runtime = mutationSkillRuntime(room, id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!state || !runtime || !pairing || pairing.resolved || !state.alive
+      || state.mapId !== pairing.mapId || pairing.skillDuel
+      || room.mutation.selectionOpen || !runtime.skillId) return false;
+  if (runtime.arenaLocked) return false;
+  if (runtime.skillId === 'clove') {
+    if (runtime.state === 'cloveWait') return mutationCloveActivate(room, id);
+    if (runtime.state === 'cloveRevive') return mutationCloveFinishRevive(room, id);
+    return false;
+  }
+  if (runtime.skillId === 'omen' && runtime.state === 'omenShift') {
+    return mutationCancelOmenShift(room, id, 'manual');
+  }
+  if (runtime.used || runtime.state !== 'idle') return false;
+  if (runtime.skillId === 'phoenix') {
+    const now = Date.now();
+    runtime.used = true;
+    runtime.state = 'phoenixMark';
+    runtime.stateEndsAt = now + MUTATION_SKILL_PHOENIX_MS;
+    runtime.mark = {
+      mapId: pairing.mapId,
+      x: state.x,
+      y: state.y,
+      z: state.z,
+      armor: Math.max(0, Number(state.armor) || 0),
+    };
+    broadcastMutationSkillEffect(room, pairing, 'phoenixMark', {
+      playerId: id,
+      x: state.x,
+      y: state.y,
+      z: state.z,
+      durationMs: MUTATION_SKILL_PHOENIX_MS,
+    });
+    sendMutationSkillState(room, id);
+    return true;
+  }
+  if (runtime.skillId === 'iso') {
+    return mutationLaunchIsoCarpet(room, id, options.yaw);
+  }
+  if (runtime.skillId === 'brimstone' || runtime.skillId === 'omen') {
+    return mutationBeginSkillAim(room, id, runtime.skillId);
+  }
+  return false;
+}
+
+function mutationBeginSkillAim(room, id, skillId) {
+  const runtime = mutationSkillRuntime(room, id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || !pairing || runtime.used || runtime.state !== 'idle') return false;
+  const now = Date.now();
+  runtime.state = skillId === 'brimstone' ? 'brimstoneAim' : 'omenAim';
+  runtime.aimEndsAt = now + MUTATION_SKILL_AIM_MS;
+  runtime.target = null;
+  broadcastMutationSkillEffect(room, pairing, 'mutationSkillAimStart', {
+    playerId: id,
+    skillId,
+    remainMs: MUTATION_SKILL_AIM_MS,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationCancelSkillAim(room, id, reason = 'manual') {
+  const runtime = mutationSkillRuntime(room, id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || !['brimstoneAim', 'omenAim'].includes(runtime.state)) return false;
+  runtime.state = 'idle';
+  runtime.aimEndsAt = 0;
+  runtime.target = null;
+  broadcastMutationSkillEffect(room, pairing, 'mutationSkillAimEnd', {
+    playerId: id,
+    skillId: runtime.skillId,
+    reason,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationOmenSurfaceValid(mapId, target) {
+  if (!target || target.surface !== 'obstacle') return true;
+  const mapData = MUTATION_LANDING_SURFACES?.maps?.[mapId];
+  if (!mapData) return false;
+  const surface = mapData.surfaces.find(item => item.id === target.surfaceId);
+  if (!surface) return false;
+  const x = Number(target.x);
+  const y = Number(target.y);
+  const z = Number(target.z);
+  if (Math.abs(y - surface.top) > 0.06
+      || x < surface.x0 + 0.08 || x > surface.x1 - 0.08
+      || z < surface.z0 + 0.08 || z > surface.z1 - 0.08) return false;
+  if (Number.isFinite(surface.floor)
+      && Number(target.floor) !== Number(surface.floor)) return false;
+  const radius = 0.42;
+  const playerTop = surface.top + 1.84;
+  for (const blocker of mapData.blockers) {
+    if (x + radius <= blocker.x0 || x - radius >= blocker.x1
+        || z + radius <= blocker.z0 || z - radius >= blocker.z1) continue;
+    if (blocker.top > surface.top + 0.05 && blocker.bottom < playerTop - 0.05) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function mutationSkillTargetValid(room, id, target) {
+  const state = room?.states?.get(id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!state || !pairing) return null;
+  const x = Number(target?.x);
+  const y = Number(target?.y);
+  const z = Number(target?.z);
+  const floor = Number(target?.floor);
+  if (![x, y, z].every(Number.isFinite)) return null;
+  const bounds = mapPingBounds(pairing.mapId);
+  const limits = observerBounds(room, pairing.mapId);
+  if (Math.abs(x) > bounds.halfX - 0.6
+      || Math.abs(z) > bounds.halfZ - 0.6
+      || y < -0.5
+      || y > limits.maxY) return null;
+  const multiFloor = pairing.mapId === 'medieval_manor'
+    || pairing.mapId === 'abandoned_factory';
+  let targetFloor = 0;
+  const runtime = mutationSkillRuntime(room, id);
+  if (multiFloor) {
+    targetFloor = Number.isInteger(floor) ? floor : Math.round(y / 4.3);
+    if (targetFloor < 0 || targetFloor > 2) return null;
+    const baseY = targetFloor * 4.3;
+    if (y < baseY - 0.25 || y > baseY + 3.65) return null;
+    if (runtime?.skillId === 'omen'
+        && String(target?.surface || 'ground') === 'ground'
+        && Math.abs(y - baseY) > 0.08) return null;
+  }
+  const surface = String(target?.surface || 'ground').slice(0, 24);
+  const surfaceId = String(target?.surfaceId || `ground:${targetFloor}`).slice(0, 80);
+  if (runtime?.skillId === 'omen'
+      && !mutationOmenSurfaceValid(pairing.mapId, {
+        ...target,
+        floor: multiFloor ? targetFloor : 0,
+        surface,
+        surfaceId,
+      })) return null;
+  return {
+    x,
+    y,
+    z,
+    floor: targetFloor,
+    surface,
+    surfaceId,
+    mapId: pairing.mapId,
+  };
+}
+
+function mutationConfirmSkillTarget(room, id, requestedTarget) {
+  const runtime = mutationSkillRuntime(room, id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || !pairing || pairing.resolved
+      || !['brimstoneAim', 'omenAim'].includes(runtime.state)) return false;
+  const target = mutationSkillTargetValid(room, id, requestedTarget);
+  if (!target) return false;
+  if (runtime.skillId === 'brimstone' && runtime.state !== 'brimstoneAim') return false;
+  if (runtime.skillId === 'omen' && runtime.state !== 'omenAim') return false;
+  const now = Date.now();
+  runtime.aimEndsAt = 0;
+  runtime.used = true;
+
+  if (runtime.skillId === 'brimstone') {
+    runtime.state = 'brimstoneStrike';
+    runtime.target = { ...target };
+    runtime.strikeId = crypto.randomUUID();
+    runtime.strikeStartsAt = now + MUTATION_SKILL_BRIMSTONE_ALERT_MS;
+    runtime.strikeEndsAt = runtime.strikeStartsAt + MUTATION_SKILL_BRIMSTONE_DURATION_MS;
+    runtime.nextStrikeAt = runtime.strikeStartsAt;
+    broadcastMutationSkillEffect(room, pairing, 'brimstoneTarget', {
+      playerId: id,
+      strikeId: runtime.strikeId,
+      target: { ...target },
+      alertMs: MUTATION_SKILL_BRIMSTONE_ALERT_MS,
+      durationMs: MUTATION_SKILL_BRIMSTONE_DURATION_MS,
+      radius: MUTATION_SKILL_BRIMSTONE_RADIUS,
+      intervalMs: MUTATION_SKILL_BRIMSTONE_INTERVAL_MS,
+      damage: MUTATION_SKILL_BRIMSTONE_DAMAGE,
+    });
+    sendMutationSkillState(room, id);
+    return true;
+  }
+
+  const state = room.states.get(id);
+  if (!state) return false;
+  runtime.state = 'omenShift';
+  runtime.omenOrigin = {
+    mapId: state.mapId,
+    x: state.x,
+    y: state.y,
+    z: state.z,
+    yaw: state.yaw,
+    pitch: state.pitch || 0,
+  };
+  runtime.omenTarget = { ...target };
+  runtime.omenEndsAt = now + MUTATION_SKILL_OMEN_SHIFT_MS;
+  runtime.shadowHp = MUTATION_SKILL_OMEN_SHADOW_HP;
+  runtime.shadowMaxHp = MUTATION_SKILL_OMEN_SHADOW_HP;
+  broadcastMutationSkillEffect(room, pairing, 'omenShiftStart', {
+    playerId: id,
+    origin: { ...runtime.omenOrigin },
+    target: { ...runtime.omenTarget },
+    remainMs: MUTATION_SKILL_OMEN_SHIFT_MS,
+    shadowHp: runtime.shadowHp,
+    shadowMaxHp: runtime.shadowMaxHp,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationRestoreOmenOrigin(room, id) {
+  const runtime = mutationSkillRuntime(room, id);
+  const state = room?.states?.get(id);
+  const origin = runtime?.omenOrigin;
+  if (!runtime || !state || !origin) return false;
+  Object.assign(state, {
+    mapId: origin.mapId,
+    x: origin.x,
+    y: origin.y,
+    z: origin.z,
+    yaw: origin.yaw,
+    pitch: origin.pitch || 0,
+    aiming: false,
+    aimStage: 0,
+    positionReady: true,
+  });
+  runtime.omenOrigin = null;
+  runtime.omenTarget = null;
+  runtime.omenEndsAt = 0;
+  runtime.shadowHp = 0;
+  runtime.shadowMaxHp = 0;
+  return true;
+}
+
+function mutationCancelOmenShift(room, id, reason = 'manual') {
+  const runtime = mutationSkillRuntime(room, id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || runtime.state !== 'omenShift') return false;
+  const origin = runtime.omenOrigin ? { ...runtime.omenOrigin } : null;
+  mutationRestoreOmenOrigin(room, id);
+  runtime.state = 'idle';
+  runtime.used = true;
+  broadcastMutationSkillEffect(room, pairing, 'omenShiftCancel', {
+    playerId: id,
+    reason,
+    origin,
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationFinishOmenShift(room, id) {
+  const runtime = mutationSkillRuntime(room, id);
+  const state = room?.states?.get(id);
+  const pairing = mutationSkillPairingFor(room, id);
+  if (!runtime || runtime.state !== 'omenShift' || !state || !runtime.omenTarget) return false;
+  const requested = runtime.omenTarget;
+  const bounds = mapPingBounds(requested.mapId);
+  const opponentId = pairing?.playerIds?.find(playerId => playerId !== id) || null;
+  const opponentState = room.states.get(opponentId);
+  let target = null;
+  for (const [ox, oz] of [
+    [0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5],
+    [1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2],
+  ]) {
+    const x = requested.x + ox;
+    const z = requested.z + oz;
+    if (Math.abs(x) > bounds.halfX - 0.6 || Math.abs(z) > bounds.halfZ - 0.6) continue;
+    if (opponentState
+        && Math.hypot(opponentState.x - x, opponentState.z - z) < 0.9) continue;
+    const candidate = { ...requested, x, z };
+    if (!mutationOmenSurfaceValid(requested.mapId, candidate)) continue;
+    target = candidate;
+    break;
+  }
+  if (!target) return mutationCancelOmenShift(room, id, 'blocked');
+  runtime.omenOrigin = null;
+  runtime.omenTarget = null;
+  runtime.omenEndsAt = 0;
+  runtime.shadowHp = 0;
+  runtime.shadowMaxHp = 0;
+  Object.assign(state, {
+    mapId: target.mapId,
+    x: target.x,
+    y: target.y,
+    z: target.z,
+    aiming: false,
+    aimStage: 0,
+    positionReady: true,
+  });
+  runtime.state = 'idle';
+  runtime.used = true;
+  broadcastMutationSkillEffect(room, pairing, 'omenShiftComplete', {
+    playerId: id,
+    target: { ...target },
+  });
+  sendMutationSkillState(room, id);
+  return true;
+}
+
+function mutationStartSkillArena(room, pairing, actorId, targetId) {
+  const actorState = room.states.get(actorId);
+  const targetState = room.states.get(targetId);
+  if (!actorState || !targetState || pairing.skillDuel) return;
+  const now = Date.now();
+  pairing.skillCarpets = [];
+  const origin = {};
+  for (const id of pairing.playerIds) {
+    const state = room.states.get(id);
+    origin[id] = {
+      mapId: state.mapId,
+      x: state.x,
+      y: state.y,
+      z: state.z,
+      yaw: state.yaw,
+      pitch: state.pitch || 0,
+    };
+  }
+  for (const id of pairing.playerIds) {
+    const runtime = mutationSkillRuntime(room, id);
+    if (!runtime) continue;
+    if (runtime.state === 'phoenixMark') {
+      runtime.state = 'idle';
+      runtime.stateEndsAt = 0;
+      runtime.mark = null;
+    } else if (runtime.state === 'isoCarpet') {
+      runtime.state = 'idle';
+    } else if (runtime.state === 'brimstoneAim' || runtime.state === 'omenAim') {
+      mutationCancelSkillAim(room, id, 'arena');
+    } else if (runtime.state === 'omenShift') {
+      mutationCancelOmenShift(room, id, 'arena');
+    } else if (runtime.state === 'brimstoneStrike') {
+      const strikeId = runtime.strikeId;
+      runtime.state = 'idle';
+      runtime.target = null;
+      runtime.strikeId = null;
+      runtime.strikeStartsAt = 0;
+      runtime.strikeEndsAt = 0;
+      runtime.nextStrikeAt = 0;
+      broadcastMutationSkillEffect(room, pairing, 'brimstoneEnd', {
+        playerId: id,
+        strikeId,
+        reason: 'arena',
+      });
+      sendMutationSkillState(room, id);
+    }
+    runtime.arenaLocked = true;
+  }
+  const actorRuntime = mutationSkillRuntime(room, actorId);
+  if (actorRuntime) actorRuntime.state = 'isoTransition';
+  pairing.skillDuel = {
+    actorId,
+    targetId,
+    phase: 'transition',
+    enterAt: now + MUTATION_SKILL_ISO_TRANSITION_MS,
+    wallsUntil: 0,
+    endsAt: 0,
+    wallsCleared: false,
+    origin,
+  };
+  broadcastMutationSkillEffect(room, pairing, 'isoHit', {
+    actorId,
+    targetId,
+    remainMs: MUTATION_SKILL_ISO_TRANSITION_MS,
+  });
+  sendMutationSkillState(room, actorId);
+  sendMutationSkillState(room, targetId);
+}
+
+function mutationExitSkillArena(room, pairing) {
+  const duel = pairing?.skillDuel;
+  if (!duel || duel.phase !== 'fight') return false;
+  for (const id of pairing.playerIds) {
+    const origin = duel.origin[id];
+    const state = room.states.get(id);
+    const runtime = mutationSkillRuntime(room, id);
+    if (state && origin) {
+      Object.assign(state, {
+        mapId: origin.mapId || pairing.mapId,
+        x: origin.x,
+        y: origin.y,
+        z: origin.z,
+        yaw: origin.yaw,
+        pitch: origin.pitch || 0,
+        aiming: false,
+        aimStage: 0,
+      });
+    }
+    if (runtime) {
+      runtime.arenaLocked = false;
+      if (id === duel.actorId) {
+        runtime.state = 'idle';
+        runtime.used = true;
+      }
+      if (runtime.state === 'isoTransition' || runtime.state === 'isoArena') {
+        runtime.state = 'idle';
+      }
+    }
+  }
+  for (const id of pairing.playerIds) {
+    const client = clients.get(id);
+    const origin = duel.origin[id];
+    if (!client?.ws || client.isAI || !origin) continue;
+    send(client.ws, {
+      type: 'mutationSkillArenaExit',
+      pairingId: pairing.id,
+      mapId: origin.mapId || pairing.mapId,
+      spawn: {
+        x: origin.x,
+        y: origin.y,
+        z: origin.z,
+        yaw: origin.yaw,
+      },
+      returnToMap: true,
+    });
+  }
+  broadcastMutationSkillEffect(room, pairing, 'isoArenaExit', {
+    actorId: duel.actorId,
+    targetId: duel.targetId,
+  });
+  pairing.skillDuel = null;
+  sendMutationSkillState(room, pairing.playerIds[0]);
+  sendMutationSkillState(room, pairing.playerIds[1]);
+  return true;
+}
+
+function updateMutationSkillCarpets(room, pairing, now) {
+  if (!pairing || pairing.resolved || pairing.skillDuel
+      || !Array.isArray(pairing.skillCarpets)
+      || pairing.skillCarpets.length === 0) return;
+  for (let index = 0; index < pairing.skillCarpets.length; index++) {
+    const carpet = pairing.skillCarpets[index];
+    const elapsed = Math.max(0, (now - carpet.startedAt) / 1000);
+    const revealed = Math.min(carpet.length, carpet.speed * elapsed);
+    const targetState = room.states.get(carpet.targetId);
+    const targetRuntime = mutationSkillRuntime(room, carpet.targetId);
+    const targetValid = !!targetState
+      && targetState.alive
+      && targetState.mapId === carpet.mapId
+      && targetRuntime?.state !== 'cloveWait'
+      && targetRuntime?.state !== 'cloveRevive'
+      && !targetRuntime?.arenaLocked;
+    const offsetX = targetValid ? (Number(targetState.x) || 0) - carpet.x : 0;
+    const offsetZ = targetValid ? (Number(targetState.z) || 0) - carpet.z : 0;
+    const along = offsetX * carpet.dx + offsetZ * carpet.dz;
+    const lateral = Math.abs(offsetX * -carpet.dz + offsetZ * carpet.dx);
+    if (targetValid
+        && along >= 0
+        && along <= revealed
+        && lateral <= carpet.width / 2) {
+      const actorId = carpet.ownerId;
+      const targetId = carpet.targetId;
+      mutationStartSkillArena(room, pairing, actorId, targetId);
+      return;
+    }
+    carpet.revealed = revealed;
+    if (carpet.revealed >= carpet.length) {
+      const runtime = mutationSkillRuntime(room, carpet.ownerId);
+      if (runtime) {
+        runtime.state = 'idle';
+        runtime.used = true;
+      }
+      pairing.skillCarpets.splice(index, 1);
+      broadcastMutationSkillEffect(room, pairing, 'isoCarpetEnd', {
+        playerId: carpet.ownerId,
+        carpetId: carpet.id,
+      });
+      sendMutationSkillState(room, carpet.ownerId);
+      index--;
+    }
+  }
+}
+
+function updateMutationSkillArena(room, pairing, now) {
+  const duel = pairing?.skillDuel;
+  if (!duel || pairing.resolved) return;
+  const nowDate = now || Date.now();
+  if (duel.phase === 'transition' && nowDate >= duel.enterAt) {
+    const actorSpawn = mutationSkillArenaSpawn('actor');
+    const targetSpawn = mutationSkillArenaSpawn('target');
+    for (const id of pairing.playerIds) {
+      const state = room.states.get(id);
+      if (!state) continue;
+      const spawn = id === duel.actorId ? actorSpawn : targetSpawn;
+      Object.assign(state, {
+        mapId: MUTATION_SKILL_ARENA_MAP,
+        x: spawn.x,
+        y: spawn.y,
+        z: spawn.z,
+        yaw: spawn.yaw,
+        pitch: 0,
+        aiming: false,
+        aimStage: 0,
+        positionReady: true,
+      });
+    }
+    duel.phase = 'fight';
+    duel.wallsUntil = nowDate + MUTATION_SKILL_ISO_WALL_MS;
+    duel.endsAt = nowDate + MUTATION_SKILL_ISO_ARENA_MS;
+    sendMutationArenaMessage(room, pairing, 'mutationSkillArenaEnter', {
+      wallsRemain: MUTATION_SKILL_ISO_WALL_MS,
+      duelRemain: MUTATION_SKILL_ISO_ARENA_MS,
+    });
+    broadcastMutationSkillEffect(room, pairing, 'isoArenaStart', {
+      actorId: duel.actorId,
+      targetId: duel.targetId,
+      wallsMs: MUTATION_SKILL_ISO_WALL_MS,
+      durationMs: MUTATION_SKILL_ISO_ARENA_MS,
+    });
+    sendMutationSkillState(room, pairing.playerIds[0]);
+    sendMutationSkillState(room, pairing.playerIds[1]);
+    return;
+  }
+  if (duel.phase !== 'fight') return;
+  if (!duel.wallsCleared && nowDate >= duel.wallsUntil) {
+    duel.wallsCleared = true;
+    broadcastMutationSkillEffect(room, pairing, 'isoWallsClear', {
+      actorId: duel.actorId,
+      targetId: duel.targetId,
+    });
+  }
+  if (nowDate >= duel.endsAt) mutationExitSkillArena(room, pairing);
+}
+
+function mutationApplyBrimstoneStrikeTick(room, id, pairing) {
+  const runtime = mutationSkillRuntime(room, id);
+  if (!runtime || runtime.state !== 'brimstoneStrike' || !runtime.target) return;
+  const attacker = clients.get(id);
+  const targetId = pairing?.playerIds?.find(playerId => playerId !== id) || null;
+  const target = clients.get(targetId);
+  const targetState = room.states.get(targetId);
+  const targetRuntime = mutationSkillRuntime(room, targetId);
+  if (!attacker || !target || !targetState || !targetState.alive) return;
+  const point = targetRuntime?.state === 'omenShift' && targetRuntime.omenTarget
+    ? targetRuntime.omenTarget
+    : targetState;
+  if (!point) return;
+  const distance = Math.hypot(
+    (Number(point.x) || 0) - runtime.target.x,
+    (Number(point.z) || 0) - runtime.target.z
+  );
+  if (distance > MUTATION_SKILL_BRIMSTONE_RADIUS) return;
+  applyDamage(
+    room,
+    attacker,
+    target,
+    'orbital',
+    'body',
+    distance,
+    MUTATION_SKILL_BRIMSTONE_DAMAGE,
+    { allowDeadAttacker: true, ignoreRange: true }
+  );
+}
+
+function updateMutationSkills(room, now) {
+  const mutation = room?.mutation;
+  if (!mutation || mutation.ended || mutation.phase !== 'duel') return;
+  for (const pairing of mutation.pairings) {
+    if (pairing.resolved || pairing.aiOnly) continue;
+    updateMutationSkillCarpets(room, pairing, now);
+    updateMutationSkillArena(room, pairing, now);
+  }
+  for (const id of mutationActiveIds(room)) {
+    const runtime = mutationSkillRuntime(room, id);
+    const state = room.states.get(id);
+    const pairing = mutationSkillPairingFor(room, id);
+    if (!runtime || !state || !pairing || pairing.resolved || pairing.aiOnly) continue;
+    if (runtime.state === 'phoenixMark' && now >= runtime.stateEndsAt) {
+      mutationPhoenixReturn(room, id, 'expired');
+    } else if (runtime.state === 'phoenixReturnLock' && now >= runtime.stateEndsAt) {
+      runtime.state = 'idle';
+      runtime.stateEndsAt = 0;
+      sendMutationSkillState(room, id);
+    } else if (runtime.state === 'cloveWait') {
+      const client = clients.get(id);
+      if (client?.isAI && runtime.autoActivateAt && now >= runtime.autoActivateAt) {
+        runtime.autoActivateAt = 0;
+        mutationCloveActivate(room, id);
+      } else if (now >= runtime.waitEndsAt) {
+        const attacker = clients.get(runtime.attackerId);
+        mutationFinalizeKill(room, pairing, client, attacker, runtime.weapon, runtime.part);
+      }
+    } else if (runtime.state === 'cloveRevive' && now >= runtime.reviveEndsAt) {
+      mutationCloveFinishRevive(room, id);
+    } else if (runtime.state === 'cloveAlive' && now >= runtime.windowEndsAt) {
+      const attacker = clients.get(runtime.attackerId);
+      mutationFinalizeKill(room, pairing, clients.get(id), attacker, runtime.weapon, runtime.part);
+    } else if (runtime.state === 'brimstoneAim' || runtime.state === 'omenAim') {
+      if (now >= runtime.aimEndsAt) mutationCancelSkillAim(room, id, 'timeout');
+    } else if (runtime.state === 'brimstoneStrike') {
+      let guard = 0;
+      while (now >= runtime.nextStrikeAt
+          && runtime.nextStrikeAt < runtime.strikeEndsAt
+          && guard < 4) {
+        mutationApplyBrimstoneStrikeTick(room, id, pairing);
+        runtime.nextStrikeAt += MUTATION_SKILL_BRIMSTONE_INTERVAL_MS;
+        guard++;
+        if (pairing.resolved || !runtime.target) break;
+      }
+      if (runtime.state === 'brimstoneStrike' && now >= runtime.strikeEndsAt) {
+        const strikeId = runtime.strikeId;
+        runtime.state = 'idle';
+        runtime.target = null;
+        runtime.strikeId = null;
+        runtime.strikeStartsAt = 0;
+        runtime.strikeEndsAt = 0;
+        runtime.nextStrikeAt = 0;
+        broadcastMutationSkillEffect(room, pairing, 'brimstoneEnd', {
+          playerId: id,
+          strikeId,
+        });
+        sendMutationSkillState(room, id);
+      }
+    } else if (runtime.state === 'omenShift' && now >= runtime.omenEndsAt) {
+      mutationFinishOmenShift(room, id);
+    }
+  }
+  for (const pairing of mutation.pairings) {
+    if (pairing.resolved || pairing.aiOnly || pairing.skillDuel) continue;
+    for (const id of pairing.playerIds) {
+      const client = clients.get(id);
+      if (!client?.isAI) continue;
+      const runtime = mutationSkillRuntime(room, id);
+      const state = room.states.get(id);
+      if (!runtime || !state || !state.alive || runtime.used || runtime.state !== 'idle') continue;
+      const opponentId = pairing.playerIds.find(playerId => playerId !== id);
+      const opponentState = room.states.get(opponentId);
+      const opponentRuntime = mutationSkillRuntime(room, opponentId);
+      if (!opponentState || !opponentState.alive
+          || opponentRuntime?.state === 'cloveWait'
+          || opponentRuntime?.state === 'cloveRevive'
+          || opponentRuntime?.state === 'omenShift') continue;
+      const dx = opponentState.x - state.x;
+      const dz = opponentState.z - state.z;
+      const distance = Math.hypot(dx, dz);
+      if (runtime.skillId === 'phoenix') {
+        const fallbackAt = (mutation.duelStartedAt || 0) + 4000;
+        if (state.hp <= Math.max(35, (state.maxHp || 100) * 0.4) || now >= fallbackAt) {
+          mutationUseSkill(room, id, { auto: true });
+        }
+      } else if (runtime.skillId === 'iso' && distance >= 4 && distance <= 18) {
+        mutationUseSkill(room, id, {
+          auto: true,
+          yaw: Math.atan2(-dx, -dz),
+        });
+      } else if (runtime.skillId === 'brimstone' && distance >= 6) {
+        const bounds = mapPingBounds(pairing.mapId);
+        const target = {
+          x: Math.max(-bounds.halfX + 1, Math.min(bounds.halfX - 1, opponentState.x)),
+          y: opponentState.y,
+          z: Math.max(-bounds.halfZ + 1, Math.min(bounds.halfZ - 1, opponentState.z)),
+          floor: Number.isInteger(Number(opponentState.floor))
+            ? Number(opponentState.floor)
+            : Math.round((Number(opponentState.y) || 0) / 4.3),
+        };
+        if (mutationBeginSkillAim(room, id, 'brimstone')) {
+          mutationConfirmSkillTarget(room, id, target);
+        }
+      } else if (runtime.skillId === 'omen'
+          && (state.hp <= 55 || now >= (mutation.duelStartedAt || 0) + 6000)) {
+        const bounds = mapPingBounds(pairing.mapId);
+        const len = Math.max(0.001, distance);
+        let tx = state.x - (dx / len) * 14;
+        let tz = state.z - (dz / len) * 14;
+        tx = Math.max(-bounds.halfX + 1, Math.min(bounds.halfX - 1, tx));
+        tz = Math.max(-bounds.halfZ + 1, Math.min(bounds.halfZ - 1, tz));
+        const target = {
+          x: tx,
+          y: state.y,
+          z: tz,
+          floor: Math.round((Number(state.y) || 0) / 4.3),
+        };
+        if (mutationBeginSkillAim(room, id, 'omen')) {
+          mutationConfirmSkillTarget(room, id, target);
+        }
+      }
+    }
+  }
+}
+
+function mutationActiveIds(room) {
+  return Array.from(room.memberIds).filter(id => {
+    const client = clients.get(id);
+    const state = room.states.get(id);
+    return client
+      && client.connected !== false
+      && state
+      && !room.mutation.eliminated.has(id);
+  });
+}
+
+function mutationPairingForPlayer(room, id) {
+  return room.mutation.pairings.find(pairing => (
+    !pairing.resolved && pairing.playerIds.includes(id)
+  )) || null;
+}
+
+function mutationPairingForAI(room, clientId, driverId) {
+  return room.mutation.pairings.find(pairing => (
+    !pairing.resolved
+    && pairing.aiDriverId === driverId
+    && pairing.playerIds.includes(clientId)
+  )) || null;
+}
+
+function canControlAI(room, client, aiClientId) {
+  if (!room || !client) return false;
+  if (room.mode !== 'mutation') return room.ownerId === client.id;
+  const aiState = room.states.get(aiClientId);
+  if (room.phase === 'mutation_hub' || aiState?.mapId === 'mutation_hub') {
+    return room.ownerId === client.id;
+  }
+  return !!mutationPairingForAI(room, aiClientId, client.id);
+}
+
+function mutationPublicPayload(room, client = null) {
+  const mutation = room.mutation;
+  if (!mutation) return null;
+  const selfPairing = client ? mutationPairingForPlayer(room, client.id) : null;
+  const energy = {};
+  const eliminations = [];
+  const records = {};
+  for (const id of room.memberIds) {
+    const member = clients.get(id);
+    if (!member) continue;
+    energy[id] = mutation.energy.get(id) ?? 0;
+    records[id] = {
+      wins: member.mutationWins || 0,
+      losses: member.mutationLosses || 0,
+      byes: member.mutationByes || 0,
+      eliminated: mutation.eliminated.has(id),
+      eliminatedRound: member.mutationEliminatedRound || null,
+    };
+    if (mutation.eliminated.has(id)) eliminations.push(id);
+  }
+  return {
+    type: 'mutationState',
+    phase: mutation.phase,
+    round: mutation.round,
+    energy,
+    records,
+    eliminated: eliminations,
+    byeId: mutation.byeId || null,
+    selfPairingId: selfPairing?.id || null,
+    selfBye: !!client && mutation.byeId === client.id,
+    pairings: mutation.pairings.map(pairing => ({
+      id: pairing.id,
+      mapId: pairing.mapId,
+      playerIds: pairing.playerIds.slice(),
+      aiDriverId: pairing.aiDriverId || null,
+      aiOnly: !!pairing.aiOnly,
+      resolved: !!pairing.resolved,
+      returned: !!pairing.returned,
+      winnerId: pairing.winnerId || null,
+      loserIds: Array.isArray(pairing.loserIds) ? pairing.loserIds.slice() : [],
+      reason: pairing.reason || null,
+      skillArenaWallsRemain: pairing.skillDuel?.phase === 'fight'
+        ? Math.max(0, pairing.skillDuel.wallsUntil - Date.now())
+        : 0,
+      skillArenaRemain: pairing.skillDuel?.phase === 'fight'
+        ? Math.max(0, pairing.skillDuel.endsAt - Date.now())
+        : 0,
+    })),
+    phaseRemain: Math.max(0, (mutation.phaseEnd || Date.now()) - Date.now()),
+    duelRemain: mutation.phase === 'duel'
+      ? Math.max(0, (mutation.duelEndsAt || Date.now()) - Date.now())
+      : 0,
+  };
+}
+
+function broadcastMutationState(room) {
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (!client?.ws) continue;
+    send(client.ws, mutationPublicPayload(room, client));
+  }
+  broadcastMutationHubActivityState(room);
+}
+
+function mutationHubSpawnFor(room, id) {
+  return mutationHubSpawn(Array.from(room.memberIds).indexOf(id));
+}
+
+function returnMutationPairingToHub(room, pairing) {
+  if (!pairing || pairing.returned) return;
+  pairing.returned = true;
+  const mutation = room.mutation;
+  for (const id of pairing.playerIds) {
+    const client = clients.get(id);
+    const state = room.states.get(id);
+    if (!state) continue;
+    if (client?.freeObserver?.enabled) setFreeObserver(room, client, false);
+    releaseSecurityController(room, id);
+    const previousMapId = state.mapId;
+    const eliminated = mutation.eliminated.has(id);
+    const spawn = mutationHubSpawnFor(room, id);
+    Object.assign(state, {
+      x: spawn.x,
+      y: 0,
+      z: spawn.z,
+      yaw: spawn.yaw,
+      pitch: 0,
+      height: 1.84,
+      alive: !eliminated,
+      downed: false,
+      hp: eliminated ? 0 : 100,
+      maxHp: 100,
+      armor: eliminated ? 0 : 50,
+      aiming: false,
+      aimStage: 0,
+      reloadRemain: 0,
+      boltRemain: 0,
+      meleeRemain: 0,
+      mapId: 'mutation_hub',
+      pairingId: null,
+      observer: false,
+      positionReady: true,
+    });
+    if (client && !client.isAI && client.ws && previousMapId !== 'mutation_hub') {
+      send(client.ws, {
+        type: 'mutationPairingReturn',
+        round: mutation.round,
+        pairingId: pairing.id,
+        spawn,
+        active: !eliminated,
+        winnerId: pairing.winnerId || null,
+        loserIds: Array.isArray(pairing.loserIds) ? pairing.loserIds.slice() : [],
+        reason: pairing.reason || '',
+      });
+    }
+  }
+}
+
+function resolveMutationPairing(room, pairing, winnerId, reason) {
+  if (!pairing || pairing.resolved) return null;
+  clearMutationSkillForPairing(room, pairing);
+  const mutation = room.mutation;
+  const loserIds = reason === 'timeout'
+    ? pairing.playerIds.slice()
+    : pairing.playerIds.filter(id => id !== winnerId);
+  pairing.resolved = true;
+  pairing.winnerId = winnerId || null;
+  pairing.loserIds = loserIds;
+  pairing.reason = reason;
+  for (const id of loserIds) {
+    const energy = Math.max(0, (mutation.energy.get(id) ?? MUTATION_ENERGY_START) - MUTATION_ENERGY_LOSS);
+    mutation.energy.set(id, energy);
+    const client = clients.get(id);
+    if (client) client.mutationLosses = (client.mutationLosses || 0) + 1;
+    if (energy <= 0) {
+      mutation.eliminated.add(id);
+      if (client) client.mutationEliminatedRound = mutation.round;
+      const state = room.states.get(id);
+      if (state) state.alive = false;
+    }
+  }
+  if (winnerId) {
+    const winner = clients.get(winnerId);
+    if (winner) winner.mutationWins = (winner.mutationWins || 0) + 1;
+  }
+  const result = {
+    pairingId: pairing.id,
+    mapId: pairing.mapId,
+    winnerId: winnerId || null,
+    loserIds: loserIds.slice(),
+    reason,
+    energy: Object.fromEntries(pairing.playerIds.map(id => [
+      id, mutation.energy.get(id) ?? 0,
+    ])),
+  };
+  mutation.results.push(result);
+  returnMutationPairingToHub(room, pairing);
+  broadcastMutationState(room);
+  return result;
+}
+
+function checkMutationRoundResolved(room) {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended) return false;
+  if (mutation.pairings.some(pairing => !pairing.resolved || !pairing.returned)) return false;
+  mutation.phase = 'result';
+  mutation.phaseEnd = Date.now() + MUTATION_RESULT_MS;
+  room.phase = 'mutation_result';
+  room.phaseEnd = mutation.phaseEnd;
+  broadcastRoom(room, {
+    type: 'mutationRoundResolved',
+    results: mutation.results.slice(),
+    phaseRemain: MUTATION_RESULT_MS,
+  });
+  broadcastMutationState(room);
+  return true;
+}
+
+function createMutationPairings(room) {
+  const mutation = room.mutation;
+  mutation.round++;
+  const active = mutationShuffle(mutationActiveIds(room));
+  let byeId = null;
+  if (active.length % 2 === 1) {
+    const minimumByes = Math.min(...active.map(id => mutation.byeCounts.get(id) || 0));
+    const candidates = active.filter(id => (mutation.byeCounts.get(id) || 0) === minimumByes);
+    byeId = candidates[Math.floor(Math.random() * candidates.length)] || active[active.length - 1];
+    active.splice(active.indexOf(byeId), 1);
+    mutation.byeCounts.set(byeId, (mutation.byeCounts.get(byeId) || 0) + 1);
+    const client = clients.get(byeId);
+    if (client) client.mutationByes = (client.mutationByes || 0) + 1;
+  }
+  const pairings = [];
+  const remaining = active.slice();
+  const usedMaps = new Set();
+  while (remaining.length >= 2) {
+    const first = remaining.shift();
+    let candidateIndex = remaining.findIndex(id => mutation.lastOpponents.get(first) !== id);
+    if (candidateIndex < 0) candidateIndex = 0;
+    const second = remaining.splice(candidateIndex, 1)[0];
+    const availableMaps = MUTATION_MAPS.filter(mapId => (
+      mapId !== mutation.lastMaps.get(first)
+      && mapId !== mutation.lastMaps.get(second)
+      && !usedMaps.has(mapId)
+    ));
+    const fallbackMaps = MUTATION_MAPS.filter(mapId => (
+      mapId !== mutation.lastMaps.get(first)
+      && mapId !== mutation.lastMaps.get(second)
+    ));
+    const forcedMap = String(process.env.MUTATION_FORCE_MAP || '').trim();
+    const forcedPool = MUTATION_MAPS.includes(forcedMap) ? [forcedMap] : [];
+    const pool = forcedPool.length
+      ? forcedPool
+      : (availableMaps.length ? availableMaps : (fallbackMaps.length ? fallbackMaps : MUTATION_MAPS));
+    const mapId = pool[Math.floor(Math.random() * pool.length)];
+    usedMaps.add(mapId);
+    mutation.lastOpponents.set(first, second);
+    mutation.lastOpponents.set(second, first);
+    mutation.lastMaps.set(first, mapId);
+    mutation.lastMaps.set(second, mapId);
+    const firstClient = clients.get(first);
+    const secondClient = clients.get(second);
+    const aiOnly = !!firstClient?.isAI && !!secondClient?.isAI;
+    let aiDriverId = null;
+    if (firstClient?.isAI && !secondClient?.isAI) aiDriverId = second;
+    else if (secondClient?.isAI && !firstClient?.isAI) aiDriverId = first;
+    pairings.push({
+      id: `m${mutation.round}-${pairings.length + 1}`,
+      mapId,
+      playerIds: [first, second],
+      aiDriverId,
+      resolved: false,
+      winnerId: null,
+      loserIds: [],
+      reason: null,
+      aiOnly,
+      resolveAt: 0,
+      returned: false,
+      skillDuel: null,
+      skillCarpets: [],
+    });
+  }
+  mutation.byeId = byeId;
+  mutation.pairings = pairings;
+}
+
+function setMutationHubStates(room) {
+  let slot = 0;
+  const spawns = new Map();
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    const state = room.states.get(id);
+    if (!client || !state) continue;
+    const eliminated = room.mutation.eliminated.has(id);
+    const spawn = mutationHubSpawn(slot++);
+    spawns.set(id, { spawn, eliminated });
+    Object.assign(state, {
+      x: spawn.x,
+      y: 0,
+      z: spawn.z,
+      yaw: spawn.yaw,
+      pitch: 0,
+      height: 1.84,
+      alive: !eliminated,
+      downed: false,
+      hp: eliminated ? 0 : 100,
+      maxHp: 100,
+      armor: eliminated ? 0 : 50,
+      mapId: 'mutation_hub',
+      pairingId: null,
+      observer: false,
+      positionReady: true,
+    });
+  }
+  return spawns;
+}
+
+function prepareMutationRound(room, now) {
+  const mutation = room.mutation;
+  const active = mutationActiveIds(room);
+  if (active.length <= 1) {
+    finishMutationMatch(room, active[0] || null, active[0] ? 'lastAlive' : 'allEliminated');
+    return;
+  }
+  mutation.results = [];
+  createMutationPairings(room);
+  resetMutationSkillsForRound(room);
+  room.round = mutation.round;
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (client) client.roundStats = createRoundStats();
+  }
+  const preservePosition = mutation.round > 1;
+  const hubSpawns = preservePosition
+    ? new Map()
+    : setMutationHubStates(room);
+  if (preservePosition) {
+    for (const id of room.memberIds) {
+      const client = clients.get(id);
+      const state = room.states.get(id);
+      if (!client || !state) continue;
+      const eliminated = mutation.eliminated.has(id);
+      if (state.mapId !== 'mutation_hub') {
+        const fallback = mutationHubSpawnFor(room, id);
+        Object.assign(state, {
+          x: fallback.x,
+          y: 0,
+          z: fallback.z,
+          yaw: fallback.yaw,
+          pitch: 0,
+        });
+      }
+      Object.assign(state, {
+        alive: !eliminated,
+        downed: false,
+        hp: eliminated ? 0 : 100,
+        maxHp: 100,
+        armor: eliminated ? 0 : 50,
+        mapId: 'mutation_hub',
+        pairingId: null,
+        observer: false,
+      });
+      hubSpawns.set(id, {
+        spawn: { x: state.x, z: state.z, yaw: state.yaw },
+        eliminated,
+      });
+    }
+  }
+  resetSecurityState(room, false);
+  mutation.phase = 'hub';
+  mutation.phaseEnd = now + MUTATION_HUB_MS;
+  mutation.duelEndsAt = 0;
+  mutation.prepEndsAt = 0;
+  mutation.ready.clear();
+  room.phase = 'mutation_hub';
+  room.phaseEnd = mutation.phaseEnd;
+  broadcastRoom(room, {
+    type: 'mutationRoundPrepared',
+    round: mutation.round,
+    hub: true,
+    returnHub: mutation.round > 1,
+    phaseRemain: MUTATION_HUB_MS,
+  });
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    const entry = hubSpawns.get(id);
+    if (!client?.ws || !entry) continue;
+    send(client.ws, {
+      type: 'mutationHubAssign',
+      round: mutation.round,
+      hub: true,
+      active: !entry.eliminated,
+      bye: mutation.byeId === id,
+      spawn: entry.spawn,
+      preservePosition,
+      phaseRemain: MUTATION_HUB_MS,
+    });
+  }
+  broadcastMutationSkillStates(room);
+  broadcastMutationState(room);
+}
+
+function startMutationMatch(room) {
+  const now = Date.now();
+  room.phase = 'mutation_hub';
+  room.round = 1;
+  room.blueScore = 0;
+  room.redScore = 0;
+  room.roundWinner = null;
+  room.roundEndsAt = 0;
+  room.security = null;
+  room.survival = null;
+  room.ffa = null;
+  room.finalProjectileFx?.clear();
+  if (Array.isArray(room.mapPings)) room.mapPings.length = 0;
+  room.returnedIds.clear();
+  room.matchId = crypto.randomUUID();
+  room.matchStartedAt = now;
+  room.hubActivity = createMutationHubActivity();
+  room.mutation = {
+    round: 0,
+    phase: 'hub',
+    phaseEnd: 0,
+    energy: new Map(),
+    eliminated: new Set(),
+    byeCounts: new Map(),
+    lastOpponents: new Map(),
+    lastMaps: new Map(),
+    pairings: [],
+    results: [],
+    byeId: null,
+    ready: new Set(),
+    duelEndsAt: 0,
+    prepEndsAt: 0,
+    winnerId: null,
+    finishReason: null,
+    ended: false,
+    startedAt: now,
+    skills: new Map(),
+    selectionOpen: true,
+    selectionFinalized: false,
+    duelStartedAt: 0,
+  };
+  clearTeamVision(room);
+  let slot = 0;
+  let numberSlot = 0;
+  const totalPlayers = room.memberIds.size;
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (!client) continue;
+    client.matchKills = 0;
+    client.matchDeaths = 0;
+    client.matchAssists = 0;
+    client.matchDamage = 0;
+    client.mutationWins = 0;
+    client.mutationLosses = 0;
+    client.mutationByes = 0;
+    client.mutationEliminatedRound = null;
+    client.team = 'mutation';
+    client.ffaColor = 0xd54a3a;
+    client.personalColor = 0xd54a3a;
+    client.teamNumber = totalPlayers > 1 ? numberSlot++ : null;
+    client.freeObserver = null;
+    room.mutation.energy.set(id, MUTATION_ENERGY_START);
+    room.mutation.byeCounts.set(id, 0);
+    room.states.set(id, createMutationPlayerState('mutation_hub', mutationHubSpawn(slot++)));
+    const offeredSkillIds = mutationAssignedOffers(Math.max(0, numberSlot - 1));
+    room.mutation.skills.set(id, createMutationSkillRuntime({
+      offeredSkillIds,
+      skillId: client.isAI ? mutationRandomChoice(offeredSkillIds) : null,
+      selectionOpen: true,
+    }));
+  }
+  broadcastRoom(room, {
+    type: 'matchStart',
+    mode: 'mutation',
+    mapId: 'mutation_hub',
+  });
+  broadcastVoicePresence(room);
+  prepareMutationRound(room, now);
+}
+
+function startMutationDuelLoading(room) {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended) return;
+  const now = Date.now();
+  if (!mutation.pairings.some(pairing => !pairing.resolved)) {
+    checkMutationRoundResolved(room);
+    return;
+  }
+  finalizeMutationSkillSelections(room);
+  mutation.phase = 'loading';
+  mutation.ready.clear();
+  room.phase = 'mutation_loading';
+  let hasHumanDuelist = false;
+  for (const pairing of mutation.pairings) {
+    if (pairing.resolved) continue;
+    const [firstId, secondId] = pairing.playerIds;
+    const firstClient = clients.get(firstId);
+    const secondClient = clients.get(secondId);
+    for (const duelist of [firstClient, secondClient]) {
+      if (duelist?.freeObserver?.enabled) {
+        setFreeObserver(room, duelist, false);
+      }
+    }
+    const firstSpawn = mutationDuelSpawn(pairing.mapId, 'blue');
+    const secondSpawn = mutationDuelSpawn(pairing.mapId, 'red');
+    const firstState = room.states.get(firstId);
+    const secondState = room.states.get(secondId);
+    if (firstState) {
+      Object.assign(firstState, createMutationPlayerState(pairing.mapId, firstSpawn), {
+        pairingId: pairing.id,
+      });
+    }
+    if (secondState) {
+      Object.assign(secondState, createMutationPlayerState(pairing.mapId, secondSpawn), {
+        pairingId: pairing.id,
+      });
+    }
+    for (const [humanClient, opponentClient, spawn, opponentSpawn] of [
+      [firstClient, secondClient, firstSpawn, secondSpawn],
+      [secondClient, firstClient, secondSpawn, firstSpawn],
+    ]) {
+      if (!humanClient || humanClient.isAI || !humanClient.ws) continue;
+      hasHumanDuelist = true;
+      send(humanClient.ws, {
+        type: 'mutationDuelAssign',
+        round: mutation.round,
+        pairingId: pairing.id,
+        mapId: pairing.mapId,
+        spawn,
+        opponentId: opponentClient?.id || null,
+        opponentName: opponentClient?.name || '玩家',
+        opponentSpawn,
+        opponentIsAI: !!opponentClient?.isAI,
+        aiDriverId: pairing.aiDriverId || null,
+        duelMs: MUTATION_DUEL_MS,
+      });
+    }
+  }
+  for (const id of mutationActiveIds(room)) {
+    const client = clients.get(id);
+    if (!client || client.isAI || !client.ws) continue;
+    if (mutation.byeId === id) {
+      send(client.ws, {
+        type: 'mutationByeWait',
+        round: mutation.round,
+        duelMs: MUTATION_DUEL_MS,
+      });
+    }
+  }
+  broadcastMutationState(room);
+  if (!hasHumanDuelist) beginMutationPreparation(room);
+}
+
+function beginMutationPreparation(room) {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended || mutation.phase === 'prep') return;
+  if (!mutation.pairings.some(pairing => !pairing.resolved)) {
+    checkMutationRoundResolved(room);
+    return;
+  }
+  const now = Date.now();
+  mutation.phase = 'prep';
+  mutation.prepEndsAt = now + MUTATION_PREP_MS;
+  mutation.phaseEnd = mutation.prepEndsAt;
+  room.phase = 'mutation_prep';
+  room.phaseEnd = mutation.prepEndsAt;
+  broadcastRoom(room, {
+    type: 'mutationPrepStart',
+    phaseRemain: MUTATION_PREP_MS,
+  });
+  broadcastMutationState(room);
+}
+
+function activateMutationDuels(room) {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended) return;
+  const now = Date.now();
+  mutation.phase = 'duel';
+  mutation.duelStartedAt = now;
+  mutation.duelEndsAt = now + MUTATION_DUEL_MS;
+  mutation.phaseEnd = mutation.duelEndsAt;
+  room.phase = 'mutation_duel';
+  room.phaseEnd = mutation.duelEndsAt;
+  for (const pairing of mutation.pairings) {
+    if (!pairing.aiOnly || pairing.resolved) continue;
+    const delay = MUTATION_AI_RESULT_MIN_MS
+      + Math.random() * (MUTATION_AI_RESULT_MAX_MS - MUTATION_AI_RESULT_MIN_MS);
+    pairing.resolveAt = now + Math.round(delay);
+  }
+  broadcastRoom(room, {
+    type: 'mutationDuelStart',
+    phaseRemain: MUTATION_DUEL_MS,
+  });
+  broadcastMutationSkillStates(room);
+  broadcastMutationState(room);
+}
+
+function finishMutationMatch(room, winnerId, reason = 'lastAlive') {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended) return;
+  const now = Date.now();
+  mutation.ended = true;
+  mutation.phase = 'matchEnd';
+  mutation.phaseEnd = now;
+  mutation.winnerId = winnerId || null;
+  mutation.finishReason = reason;
+  room.phase = 'matchEnd';
+  room.phaseEnd = now;
+  const players = Array.from(room.memberIds)
+    .map(id => clients.get(id))
+    .filter(Boolean)
+    .map(client => ({
+      id: client.id,
+      name: client.name,
+      isAI: !!client.isAI,
+      energy: mutation.energy.get(client.id) || 0,
+      eliminated: mutation.eliminated.has(client.id),
+      eliminatedRound: client.mutationEliminatedRound || null,
+      wins: client.mutationWins || 0,
+      losses: client.mutationLosses || 0,
+      byes: client.mutationByes || 0,
+      kills: client.matchKills || 0,
+      deaths: client.matchDeaths || 0,
+      assists: 0,
+    }))
+    .sort((a, b) => (
+      Number(b.id === winnerId) - Number(a.id === winnerId)
+      || b.energy - a.energy
+      || b.wins - a.wins
+      || a.losses - b.losses
+    ))
+    .map((player, index) => ({
+      ...player,
+      rank: index + 1,
+    }));
+  broadcastRoom(room, {
+    type: 'matchEnd',
+    mode: 'mutation',
+    matchId: room.matchId,
+    mapId: 'mixed',
+    rounds: mutation.round,
+    playedAt: new Date(mutation.startedAt || room.matchStartedAt || now).toISOString(),
+    durationMs: Math.max(0, now - (mutation.startedAt || room.matchStartedAt || now)),
+    winnerId: winnerId || null,
+    winners: winnerId ? [winnerId] : [],
+    finishReason: reason,
+    ranking: players,
+    players,
+  });
+}
+
+function finishMutationRound(room) {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended) return;
+  const active = mutationActiveIds(room);
+  if (active.length <= 1) {
+    finishMutationMatch(room, active[0] || null, active[0] ? 'lastAlive' : 'allEliminated');
+    return;
+  }
+  prepareMutationRound(room, Date.now());
+}
+
+function resolveMutationDisconnect(room, client) {
+  if (room.mode !== 'mutation' || !room.mutation || room.mutation.ended) return false;
+  const pairing = room.mutation.pairings.find(item => (
+    !item.resolved && item.playerIds.includes(client.id)
+  ));
+  if (!pairing) return false;
+  const winnerId = pairing.playerIds.find(id => id !== client.id) || null;
+  resolveMutationPairing(room, pairing, winnerId, 'disconnect');
+  checkMutationRoundResolved(room);
+  return true;
+}
+
+function updateMutation(room, now) {
+  const mutation = room.mutation;
+  if (!mutation || mutation.ended) return;
+  if (mutation.phase === 'hub' && now >= mutation.phaseEnd) {
+    startMutationDuelLoading(room);
+  } else if (mutation.phase === 'prep' && now >= mutation.prepEndsAt) {
+    activateMutationDuels(room);
+  } else if (mutation.phase === 'duel' && now >= mutation.duelEndsAt) {
+    for (const pairing of mutation.pairings) {
+      if (!pairing.resolved) resolveMutationPairing(room, pairing, null, 'timeout');
+    }
+    checkMutationRoundResolved(room);
+  } else if (mutation.phase === 'duel') {
+    updateMutationSkills(room, now);
+    let resolvedAny = false;
+    for (const pairing of mutation.pairings) {
+      if (!pairing.aiOnly || pairing.resolved
+          || !pairing.resolveAt || now < pairing.resolveAt) {
+        continue;
+      }
+      const winnerId = Math.random() < 0.5
+        ? pairing.playerIds[0]
+        : pairing.playerIds[1];
+      resolveMutationPairing(room, pairing, winnerId, 'ai');
+      resolvedAny = true;
+    }
+    if (resolvedAny) checkMutationRoundResolved(room);
+  } else if (mutation.phase === 'result' && now >= mutation.phaseEnd) {
+    finishMutationRound(room);
+  }
+}
+
+function startMatch(room) {
+  if (room.mode === 'survival') {
+    startSurvivalMatch(room);
+    return;
+  }
+  if (room.mode === 'ffa') {
+    startFfaMatch(room);
+    return;
+  }
+  if (room.mode === 'mutation') {
+    startMutationMatch(room);
+    return;
+  }
+  const blue = teamPlayers(room, 'blue').length;
+  const red = teamPlayers(room, 'red').length;
+  if (!blue || !red) return;
+
+  const teamSizes = { blue, red };
+  const teamSlots = { blue: 0, red: 0 };
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (!client) continue;
+    client.matchKills = 0;
+    client.matchDeaths = 0;
+    client.matchAssists = 0;
+    client.matchDamage = 0;
+    const team = client.team === 'red' ? 'red' : 'blue';
+    client.personalColor = TEAM_COLORS[team];
+    client.teamNumber = teamSizes[team] > 1 ? teamSlots[team]++ : null;
   }
   room.phase = 'prep';
   room.round = 1;
@@ -1485,6 +4440,7 @@ function checkElimination(room) {
 
 function roomTick(room) {
   const now = Date.now();
+  updateMutationHubActivities(room, now);
   if (tickLanLoading(room, now)) return;
   if (room.mode === 'survival' && room.survival) {
     const survival = room.survival;
@@ -1503,6 +4459,26 @@ function roomTick(room) {
     }
     processSurvivalHeals(room, now);
     processSurvivalRescue(room, now);
+  } else if (room.mode === 'ffa' && room.ffa) {
+    if (room.phase === 'prep' && now >= room.phaseEnd) {
+      room.phase = 'ffa';
+      room.ffa.startedAt = now;
+      room.ffa.endsAt = now + FFA_DURATION_MS;
+      room.phaseEnd = room.ffa.endsAt;
+      broadcastRoom(room, {
+        type: 'ffaState',
+        phase: 'ffa',
+        phaseRemain: FFA_DURATION_MS,
+        killTarget: FFA_KILL_TARGET,
+      });
+    } else if (room.phase === 'ffa') {
+      updateFfaRespawns(room, now);
+      if (now >= room.ffa.endsAt) {
+        endFfaMatch(room, null, 'timeout');
+      }
+    }
+  } else if (room.mode === 'mutation' && room.mutation) {
+    updateMutation(room, now);
   } else if (room.phase === 'prep' && now >= room.phaseEnd) {
     room.phase = 'round';
     room.phaseEnd = now + ROUND_LIMIT_MS;
@@ -1551,7 +4527,20 @@ function roomTick(room) {
   }
 
   const survivalMode = room.mode === 'survival' && room.survival;
-  if (!survivalMode && !['prep', 'round', 'roundEnd', 'matchEnd'].includes(room.phase)) return;
+  const ffaMode = room.mode === 'ffa' && room.ffa;
+  const mutationMode = room.mode === 'mutation' && room.mutation;
+  const teamMode = (room.mode || 'team') === 'team';
+  const teamSizes = teamMode
+    ? {
+      blue: teamPlayers(room, 'blue').length,
+      red: teamPlayers(room, 'red').length,
+    }
+    : { blue: 0, red: 0 };
+  if (!survivalMode
+      && !mutationMode
+      && !['prep', 'ffa', 'round', 'roundEnd', 'matchEnd'].includes(room.phase)) {
+    return;
+  }
   const players = [];
   for (const id of room.memberIds) {
     const client = clients.get(id);
@@ -1567,6 +4556,10 @@ function roomTick(room) {
       : state.weapon;
     const ammoSlot = survivalProfile && ammoWeapon
       ? survivalProfile.weapons?.[ammoWeapon]
+      : null;
+    const mutationSkill = mutationMode ? mutationSkillRuntime(room, id) : null;
+    const mutationActionPolicy = mutationMode
+      ? mutationSkillActionPolicy(room, id)
       : null;
     players.push({
       id,
@@ -1598,6 +4591,7 @@ function roomTick(room) {
       crouching: !!state.crouching,
       rescuingTargetId: state.rescuingTargetId || null,
       alive: !!state.alive,
+      observer: !!state.observer,
       downed: !!state.downed,
       connected: client.connected !== false,
       hp: state.hp,
@@ -1612,6 +4606,58 @@ function roomTick(room) {
       deaths: client.matchDeaths || 0,
       assists: client.matchAssists || 0,
       damage: client.matchDamage || 0,
+      teamNumber: teamMode
+        ? (client.teamNumber ?? null)
+        : ((ffaMode || mutationMode) && room.memberIds.size > 1
+          ? (client.teamNumber ?? null)
+          : null),
+      teamSize: teamMode
+        ? (teamSizes[client.team] || 0)
+        : ((ffaMode || mutationMode) && room.memberIds.size > 1
+          ? room.memberIds.size
+          : 0),
+      personalColor: client.personalColor || client.ffaColor || null,
+      ffaColor: ffaMode ? (client.ffaColor || null) : null,
+      mutationEnergy: mutationMode
+        ? (room.mutation.energy.get(id) ?? 0)
+        : null,
+      mutationEliminated: mutationMode
+        ? room.mutation.eliminated.has(id)
+        : false,
+      mutationWins: mutationMode ? (client.mutationWins || 0) : 0,
+      mutationLosses: mutationMode ? (client.mutationLosses || 0) : 0,
+      mutationByes: mutationMode ? (client.mutationByes || 0) : 0,
+      mutationSkillState: mutationSkill?.state || null,
+      mutationSkillUsed: !!mutationSkill?.used,
+      mutationCanMove: mutationActionPolicy ? mutationActionPolicy.canMove : true,
+      mutationCanUseWeapons: mutationActionPolicy
+        ? mutationActionPolicy.canUseWeapons
+        : true,
+      mutationCanUseThrowables: mutationActionPolicy
+        ? mutationActionPolicy.canUseThrowables
+        : true,
+      mutationSkillRemain: mutationSkill
+        ? mutationSkillRemain(room, id, now)
+        : 0,
+      mutationSkillId: mutationSkill?.skillId || null,
+      mutationSkillSelectionOpen: mutationMode
+        ? (!!room.mutation.selectionOpen && !!mutationSkill?.selectionOpen)
+        : false,
+      mutationSkillTarget: mutationSkill?.target
+        ? { ...mutationSkill.target }
+        : (mutationSkill?.omenTarget ? { ...mutationSkill.omenTarget } : null),
+      mutationShadowHp: mutationSkill?.omenTarget
+        ? Math.max(0, Number(mutationSkill.shadowHp) || 0)
+        : 0,
+      mutationShadowMaxHp: mutationSkill?.omenTarget
+        ? Math.max(0, Number(mutationSkill.shadowMaxHp) || 0)
+        : 0,
+      mapId: state.mapId || null,
+      pairingId: state.pairingId || null,
+      respawnRemain: ffaMode && !state.alive && state.respawnAt
+        ? Math.max(0, state.respawnAt - now)
+        : 0,
+      invulnRemain: ffaMode ? Math.max(0, (state.invulnUntil || 0) - now) : 0,
       shotAgeMs: Math.max(0, now - (client.lastShotAt || 0)),
       survivalKills: client.survivalKills || 0,
       survivalWaveKills: client.survivalWaveKills || 0,
@@ -1625,21 +4671,104 @@ function roomTick(room) {
   const phase = survivalMode ? room.survival.phase : room.phase;
   const phaseRemain = survivalMode
     ? Math.max(0, room.survival.phaseEnd - now)
-    : Math.max(0, room.phaseEnd - now);
-  broadcastRoom(room, {
+    : (mutationMode
+      ? Math.max(0, (room.mutation.phaseEnd || 0) - now)
+      : (ffaMode
+      ? Math.max(0, (
+        room.phase === 'prep'
+          ? room.phaseEnd - now
+          : (room.ffa.endsAt || room.phaseEnd) - now
+      ))
+      : Math.max(0, room.phaseEnd - now)));
+  const snapshot = {
     type: 'snapshot',
     serverTime: now,
     phase,
     mode: room.mode || 'team',
-    mapId: survivalMode ? room.survival.mapId : room.mapId,
+    mapId: survivalMode
+      ? room.survival.mapId
+      : (mutationMode ? 'mutation_hub' : room.mapId),
     round: room.round,
     blueScore: room.blueScore,
     redScore: room.redScore,
     phaseRemain,
+    ffa: ffaMode ? {
+      killTarget: FFA_KILL_TARGET,
+      winnerId: room.ffa.winnerId || null,
+      finishReason: room.ffa.finishReason || null,
+    } : null,
+    killTarget: ffaMode ? FFA_KILL_TARGET : null,
+    mutation: mutationMode ? {
+      phase: room.mutation.phase,
+      round: room.mutation.round,
+      energy: Object.fromEntries(room.mutation.energy),
+      records: Object.fromEntries(players.map(player => [
+        player.id,
+        {
+          wins: player.mutationWins || 0,
+          losses: player.mutationLosses || 0,
+          byes: player.mutationByes || 0,
+          eliminated: !!player.mutationEliminated,
+          eliminatedRound: clients.get(player.id)?.mutationEliminatedRound || null,
+        },
+      ])),
+      eliminated: Array.from(room.mutation.eliminated),
+      byeId: room.mutation.byeId || null,
+      pairings: room.mutation.pairings.map(pairing => ({
+        id: pairing.id,
+        mapId: pairing.mapId,
+        playerIds: pairing.playerIds.slice(),
+        aiDriverId: pairing.aiDriverId || null,
+        aiOnly: !!pairing.aiOnly,
+        resolved: !!pairing.resolved,
+        returned: !!pairing.returned,
+        winnerId: pairing.winnerId || null,
+        loserIds: Array.isArray(pairing.loserIds) ? pairing.loserIds.slice() : [],
+        reason: pairing.reason || null,
+        skillArenaWallsRemain: pairing.skillDuel?.phase === 'fight'
+          ? Math.max(0, pairing.skillDuel.wallsUntil - now)
+          : 0,
+        skillArenaRemain: pairing.skillDuel?.phase === 'fight'
+          ? Math.max(0, pairing.skillDuel.endsAt - now)
+          : 0,
+      })),
+      duelRemain: room.mutation.phase === 'duel'
+        ? Math.max(0, room.mutation.duelEndsAt - now)
+        : 0,
+      winnerId: room.mutation.winnerId || null,
+    } : null,
     players,
     security: securityPublicState(room),
     vision: aggregateTeamVision(room, now),
-  });
+  };
+  if (!mutationMode) {
+    broadcastRoom(room, snapshot);
+    return;
+  }
+  for (const id of room.memberIds) {
+    const client = clients.get(id);
+    if (!client?.ws) continue;
+    const selfState = room.states.get(id);
+    const gatheringPhase = room.phase === 'mutation_hub';
+    const waitingOnHub = selfState?.mapId === 'mutation_hub';
+    const eliminatedSpectator = room.mutation.eliminated.has(id);
+    const scopedPlayers = gatheringPhase
+      ? players
+      : (eliminatedSpectator
+        ? players
+        : (waitingOnHub
+        ? players.filter(player => player.mapId === 'mutation_hub')
+        : players.filter(player => (
+          player.id === id
+          || (selfState?.pairingId && player.pairingId === selfState.pairingId)
+        ))));
+    send(client.ws, {
+      ...snapshot,
+      mapId: selfState?.mapId || 'mutation_hub',
+      players: scopedPlayers,
+      security: securityPublicState(room, id),
+    });
+  }
 }
 
 const WEAPON_DAMAGE = {
@@ -1654,27 +4783,117 @@ const WEAPON_DAMAGE = {
   odin: { head: 95, body: 38, leg: 32, fireMs: 65 },
 };
 
+function mutationApplyOmenShadowDamage(
+  room,
+  attacker,
+  target,
+  weaponKey,
+  distance,
+  damageOverride
+) {
+  if (room?.mode !== 'mutation' || room.phase !== 'mutation_duel') return false;
+  const runtime = mutationSkillRuntime(room, target.id);
+  if (!runtime || runtime.state !== 'omenShift' || !runtime.omenTarget) return false;
+  const attackerState = room.states.get(attacker.id);
+  const pairing = mutationSkillPairingFor(room, attacker.id);
+  if (!attackerState || !pairing || pairing.resolved
+      || !pairing.playerIds.includes(target.id)) return true;
+  const point = runtime.omenTarget;
+  const maxDistance = weaponKey === 'orbital'
+    ? Infinity
+    : (weaponKey === 'sniper' ? 300 : 160);
+  const hitDistance = Math.hypot(
+    attackerState.x - point.x,
+    attackerState.y - point.y,
+    attackerState.z - point.z
+  );
+  if (hitDistance > maxDistance) return true;
+  let damage = Number(damageOverride);
+  if (!Number.isFinite(damage)) {
+    const weapon = WEAPON_DAMAGE[weaponKey];
+    if (!weapon) return true;
+    const farDistance = Number.isFinite(Number(distance))
+      ? Number(distance)
+      : hitDistance;
+    damage = farDistance > Number(weapon.falloffDistance)
+      && weapon.bodyFar !== undefined
+      ? weapon.bodyFar
+      : (weapon.body || 0);
+    if (weaponKey === 'odin' && farDistance > 30) damage = Math.max(1, damage * 0.82);
+  }
+  damage = Math.max(0, Math.min(300, damage));
+  runtime.shadowHp = Math.max(0, runtime.shadowHp - damage);
+  attacker.matchDamage = (attacker.matchDamage || 0) + Math.round(damage);
+  recordDamageInteraction(attacker, target, 'body', damage, weaponKey);
+  broadcastMutationSkillEffect(room, pairing, 'omenShadowHit', {
+    playerId: target.id,
+    attackerId: attacker.id,
+    damage: Math.round(damage),
+    shadowHp: runtime.shadowHp,
+    shadowMaxHp: runtime.shadowMaxHp,
+    x: point.x,
+    y: point.y,
+    z: point.z,
+  });
+  sendMutationSkillState(room, target.id);
+  if (runtime.shadowHp <= 0) mutationCancelOmenShift(room, target.id, 'destroyed');
+  return true;
+}
+
 function applyDamage(room, attacker, target, weaponKey, part, distance, damageOverride, options = {}) {
   const survivalDamage = room.mode === 'survival'
     && room.phase === 'survival'
     && room.survival
     && !['defeat', 'victory'].includes(room.survival.phase);
-  if (room.phase !== 'round' && !survivalDamage) return;
+  const ffaDamage = room.mode === 'ffa'
+    && room.phase === 'ffa'
+    && room.ffa
+    && !room.ffa.ended;
+  const mutationDamage = room.mode === 'mutation'
+    && room.phase === 'mutation_duel'
+    && room.mutation
+    && !room.mutation.ended;
+  if (room.phase !== 'round' && !survivalDamage && !ffaDamage && !mutationDamage) return;
   if (!attacker || !target) return;
   if (attacker.id === target.id && !options.allowSelf) return;
   if (!attacker.team) return;
-  if (attacker.team === target.team && !options.allowFriendly) return;
+  if (!ffaDamage && !mutationDamage && attacker.team === target.team && !options.allowFriendly) return;
 
   const attackerState = room.states.get(attacker.id);
   const targetState = room.states.get(target.id);
   if (!attackerState || !targetState) return;
+  if (attackerState.observer || targetState.observer) return;
+  const mutationPairing = mutationDamage
+    ? mutationPairingForPlayer(room, attacker.id)
+    : null;
+  const mutationCombatMapId = mutationPairing?.skillDuel
+    ? MUTATION_SKILL_ARENA_MAP
+    : mutationPairing?.mapId;
+  if (mutationDamage && (
+    !mutationPairing
+    || !mutationPairing.playerIds.includes(target.id)
+    || attackerState.mapId !== mutationCombatMapId
+    || targetState.mapId !== mutationCombatMapId
+  )) return;
   if (!attackerState.alive && !options.allowDeadAttacker) return;
   if (!targetState.alive) return;
+  if (mutationDamage
+      && mutationApplyOmenShadowDamage(
+        room,
+        attacker,
+        target,
+        weaponKey,
+        distance,
+        damageOverride
+      )) return;
+  if (mutationDamage && mutationPairing
+      && !mutationSkillTargetable(room, target.id)) return;
+  if (ffaDamage && (targetState.invulnUntil || 0) > Date.now()) return;
 
   const dx = attackerState.x - targetState.x;
   const dz = attackerState.z - targetState.z;
   const maxHitDistance = weaponKey === 'sniper' ? 300 : 160;
-  if (Math.hypot(dx, dz) > maxHitDistance) return;
+  if (!options.ignoreRange && Math.hypot(dx, dz) > maxHitDistance) return;
 
   let damage = Number(damageOverride);
   if (!Number.isFinite(damage)) {
@@ -1691,18 +4910,33 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
   }
   if ((targetState.vulnerableUntil || 0) > Date.now()) damage *= 2;
   damage = Math.max(0, Math.min(300, damage));
-  const isEnemyHit = attacker.team !== target.team;
+  const isEnemyHit = (ffaDamage || mutationDamage)
+    ? attacker.id !== target.id
+    : attacker.team !== target.team;
   if (isEnemyHit) {
     attacker.matchDamage = (attacker.matchDamage || 0) + Math.round(damage);
   }
-  if (!survivalDamage) recordDamageInteraction(attacker, target, part, damage, weaponKey);
+  if (!survivalDamage) {
+    recordDamageInteraction(attacker, target, part, damage, weaponKey);
+  }
 
   const absorb = Math.min(targetState.armor, damage * 0.66);
   targetState.armor = Math.max(0, targetState.armor - absorb);
   targetState.hp = Math.max(0, targetState.hp - (damage - absorb));
+  const mutationIntercepted = targetState.hp <= 0
+    && mutationDamage
+    && mutationPairing
+    && mutationTryInterceptLethal(
+      room,
+      attacker,
+      target,
+      mutationPairing,
+      weaponKey,
+      part
+    );
 
   if (!options.suppressDamageBroadcast) {
-    broadcastRoom(room, {
+    const damageMessage = {
       type: 'damage',
       attackerId: attacker.id,
       targetId: target.id,
@@ -1710,11 +4944,24 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
       damage: Math.round(damage),
       hp: Math.round(targetState.hp),
       armor: Math.round(targetState.armor),
-    });
+      mutationIntercepted: !!mutationIntercepted,
+    };
+    if (mutationDamage && mutationPairing) {
+      broadcastMutationPairing(room, mutationPairing.id, damageMessage);
+    } else {
+      broadcastRoom(room, damageMessage);
+    }
   }
 
   if (targetState.hp <= 0) {
+    if (mutationDamage && mutationPairing) {
+      if (!mutationIntercepted) {
+        mutationFinalizeKill(room, mutationPairing, target, attacker, weaponKey, part);
+      }
+      return;
+    }
     targetState.alive = false;
+    releaseSecurityController(room, target.id);
     if (survivalDamage) {
       targetState.downed = true;
       targetState.hp = 0;
@@ -1728,6 +4975,57 @@ function applyDamage(room, attacker, target, weaponKey, part, distance, damageOv
         weapon: weaponKey,
       });
       checkSurvivalWipe(room);
+      return;
+    }
+    if (mutationDamage && mutationPairing) {
+      target.matchDeaths = (target.matchDeaths || 0) + 1;
+      attacker.matchKills = (attacker.matchKills || 0) + 1;
+      targetState.aiming = false;
+      targetState.aimStage = 0;
+      const killMessage = {
+        type: 'kill',
+        attackerId: attacker.id,
+        targetId: target.id,
+        attackerName: attacker.name || '玩家',
+        targetName: target.name || '玩家',
+        attackerTeam: 'mutation',
+        targetTeam: 'mutation',
+        weapon: weaponKey,
+        headshot: part === 'head',
+        assistIds: [],
+        ffa: true,
+        mutation: true,
+      };
+      broadcastMutationPairing(room, mutationPairing.id, killMessage);
+      sendFfaDeathReport(room, target, attacker, 'mutation');
+      resolveMutationPairing(room, mutationPairing, attacker.id, 'kill');
+      checkMutationRoundResolved(room);
+      return;
+    }
+    if (ffaDamage) {
+      if (isEnemyHit) attacker.matchKills = (attacker.matchKills || 0) + 1;
+      target.matchDeaths = (target.matchDeaths || 0) + 1;
+      targetState.respawnAt = Date.now() + FFA_RESPAWN_MS;
+      targetState.aiming = false;
+      targetState.aimStage = 0;
+      broadcastRoom(room, {
+        type: 'kill',
+        attackerId: attacker.id,
+        targetId: target.id,
+        attackerName: attacker.name || '玩家',
+        targetName: target.name || '玩家',
+        attackerTeam: attacker.team,
+        targetTeam: target.team,
+        weapon: weaponKey,
+        headshot: part === 'head',
+        assistIds: [],
+        ffa: true,
+        respawnMs: FFA_RESPAWN_MS,
+      });
+      sendFfaDeathReport(room, target, attacker);
+      if (isEnemyHit && attacker.matchKills >= FFA_KILL_TARGET) {
+        endFfaMatch(room, attacker.id, 'killTarget');
+      }
       return;
     }
     if (isEnemyHit) attacker.matchKills = (attacker.matchKills || 0) + 1;
@@ -1776,6 +5074,7 @@ wss.on('connection', ws => {
     voiceMicEnabled: false,
     voiceSpeaking: false,
     lastVoiceStateAt: 0,
+    freeObserver: null,
   };
   clients.set(client.id, client);
   send(ws, { type: 'welcome', id: client.id, serverTime: Date.now() });
@@ -1804,7 +5103,7 @@ wss.on('connection', ws => {
       const room = {
         code,
         ownerId: client.id,
-        mapId: ['battlefield', 'desert', 'indoor_complex', 'medieval_manor'].includes(msg.mapId)
+        mapId: ['battlefield', 'desert', 'indoor_complex', 'medieval_manor', 'abandoned_factory'].includes(msg.mapId)
           ? msg.mapId
           : 'battlefield',
         mode: 'team',
@@ -1856,6 +5155,30 @@ wss.on('connection', ws => {
         broadcastLobby(room);
         return;
       }
+      if (room.mode === 'ffa') {
+        if (room.memberIds.size >= MAX_FFA_PLAYERS) {
+          send(ws, { type: 'error', message: '乱斗房间已满（最多 10 人）' });
+          return;
+        }
+        room.memberIds.add(client.id);
+        client.roomId = code;
+        client.team = 'ffa';
+        client.ready = false;
+        broadcastLobby(room);
+        return;
+      }
+      if (room.mode === 'mutation') {
+        if (room.memberIds.size >= MAX_FFA_PLAYERS) {
+          send(ws, { type: 'error', message: '异变轮战房间已满（最多 10 人）' });
+          return;
+        }
+        room.memberIds.add(client.id);
+        client.roomId = code;
+        client.team = 'mutation';
+        client.ready = false;
+        broadcastLobby(room);
+        return;
+      }
       const blue = teamPlayers(room, 'blue').length;
       const red = teamPlayers(room, 'red').length;
       let team = null;
@@ -1875,6 +5198,22 @@ wss.on('connection', ws => {
 
     const room = client.roomId ? rooms.get(client.roomId) : null;
     if (!room) return;
+
+    if (msg.type === 'toggleFreeObserver') {
+      if (client.isAI) return;
+      const enabled = !!msg.enabled;
+      const ok = setFreeObserver(room, client, enabled);
+      const state = room.states.get(client.id);
+      if (!ok) {
+        send(ws, {
+          type: 'survivalActionResult',
+          ok: false,
+          message: '当前状态无法进入自由旁观',
+        });
+      }
+      send(ws, freeObserverPayload(state, ok && enabled));
+      return;
+    }
 
     if (msg.type === 'voiceJoin') {
       if (client.isAI) return;
@@ -1992,7 +5331,7 @@ wss.on('connection', ws => {
 
     if (msg.type === 'switchTeam') {
       if (room.phase !== 'lobby') return;
-      if (room.mode === 'survival') return;
+      if (room.mode === 'survival' || room.mode === 'ffa' || room.mode === 'mutation') return;
       const team = msg.team === 'red' ? 'red' : 'blue';
       if (teamPlayers(room, team).length >= MAX_TEAM) {
         send(ws, { type: 'error', message: '该队伍已满' });
@@ -2008,14 +5347,18 @@ wss.on('connection', ws => {
       if (room.ownerId !== client.id || room.phase !== 'lobby') {
         return;
       }
-      const team = room.mode === 'survival' ? 'blue' : (msg.team === 'red' ? 'red' : 'blue');
+      const team = (room.mode === 'survival' || room.mode === 'ffa' || room.mode === 'mutation')
+        ? 'blue'
+        : (msg.team === 'red' ? 'red' : 'blue');
       const aiClient = addAIClient(room, team);
       if (!aiClient) {
         send(ws, {
           type: 'error',
           message: room.mode === 'survival'
             ? '生存小队已满（最多 10 人）'
-            : '该队伍已满，无法添加电脑玩家',
+            : ((room.mode === 'ffa' || room.mode === 'mutation')
+              ? '房间已满（最多 10 人）'
+              : '该队伍已满，无法添加电脑玩家'),
         });
         return;
       }
@@ -2043,8 +5386,8 @@ wss.on('connection', ws => {
 
     if (msg.type === 'setMap') {
       if (room.ownerId !== client.id || room.phase !== 'lobby') return;
-      if (room.mode === 'survival') return;
-      if (['battlefield', 'desert', 'indoor_complex', 'medieval_manor'].includes(msg.mapId)) {
+      if (room.mode === 'survival' || room.mode === 'mutation') return;
+      if (['battlefield', 'desert', 'indoor_complex', 'medieval_manor', 'abandoned_factory'].includes(msg.mapId)) {
         room.mapId = msg.mapId;
         broadcastLobby(room);
       }
@@ -2053,7 +5396,7 @@ wss.on('connection', ws => {
 
     if (msg.type === 'setMode') {
       if (room.ownerId !== client.id || room.phase !== 'lobby') return;
-      if (['team', 'survival'].includes(msg.mode)) {
+      if (['team', 'survival', 'ffa', 'mutation'].includes(msg.mode)) {
         room.mode = msg.mode;
         if (room.mode === 'survival') {
           room.mapId = 'battlefield';
@@ -2061,6 +5404,22 @@ wss.on('connection', ws => {
             const member = clients.get(id);
             if (member) {
               member.team = 'blue';
+              member.ready = !!member.isAI;
+            }
+          }
+        } else if (room.mode === 'ffa') {
+          for (const id of room.memberIds) {
+            const member = clients.get(id);
+            if (member) {
+              member.team = 'ffa';
+              member.ready = !!member.isAI;
+            }
+          }
+        } else if (room.mode === 'mutation') {
+          for (const id of room.memberIds) {
+            const member = clients.get(id);
+            if (member) {
+              member.team = 'mutation';
               member.ready = !!member.isAI;
             }
           }
@@ -2086,6 +5445,16 @@ wss.on('connection', ws => {
       if (room.mode === 'survival') {
         if (members < 1 || members > MAX_SURVIVAL_PLAYERS || !allReady) {
           send(ws, { type: 'error', message: '所有生存小队成员准备后才能开始' });
+          return;
+        }
+      } else if (room.mode === 'ffa') {
+        if (members < 1 || members > MAX_FFA_PLAYERS || !allReady) {
+          send(ws, { type: 'error', message: '所有乱斗玩家准备后才能开始' });
+          return;
+        }
+      } else if (room.mode === 'mutation') {
+        if (members < 2 || members > MAX_FFA_PLAYERS || !allReady) {
+          send(ws, { type: 'error', message: '至少两名玩家准备后才能开始异变轮战' });
           return;
         }
       } else if (!teamPlayers(room, 'blue').length
@@ -2159,16 +5528,18 @@ wss.on('connection', ws => {
 
     if (msg.type === 'securityEnter') {
       const state = room.states.get(client.id);
-      if (!isSecurityAvailable(room)
+      if (!isSecurityAvailable(room, client.id)
           || !ensureSecurityState(room).powered
           || !state
-          || !state.alive) {
+          || !state.alive
+          || state.downed
+          || state.observer) {
         send(ws, { type: 'securityDenied', message: '当前无法使用监控终端' });
         return;
       }
       const security = ensureSecurityState(room);
       if (security.controllerId && security.controllerId !== client.id) {
-        send(ws, { type: 'securityDenied', message: '监控终端正在被队友使用' });
+        send(ws, { type: 'securityDenied', message: '监控终端正在被其他玩家使用' });
         return;
       }
       if (!securityNear(state, SECURITY_TERMINAL, SECURITY_TERMINAL.radius)) {
@@ -2185,7 +5556,7 @@ wss.on('connection', ws => {
 
     if (msg.type === 'securityLook') {
       const security = room.security;
-      if (!isSecurityAvailable(room)
+      if (!isSecurityAvailable(room, client.id)
           || !security
           || !security.powered
           || security.controllerId !== client.id) {
@@ -2215,7 +5586,7 @@ wss.on('connection', ws => {
 
     if (msg.type === 'securityCamera') {
       const security = room.security;
-      if (!isSecurityAvailable(room)
+      if (!isSecurityAvailable(room, client.id)
           || !security
           || !security.powered
           || security.controllerId !== client.id) {
@@ -2241,7 +5612,7 @@ wss.on('connection', ws => {
     }
 
     if (msg.type === 'securityPowerToggle') {
-      if (!isSecurityAvailable(room)) {
+      if (!isSecurityAvailable(room, client.id)) {
         send(ws, { type: 'securityDenied', message: '当前地图没有可用的配电箱' });
         return;
       }
@@ -2249,6 +5620,8 @@ wss.on('connection', ws => {
       const security = ensureSecurityState(room);
       if (!state
           || !state.alive
+          || state.downed
+          || state.observer
           || !securityNear(state, SECURITY_POWER_PANEL, SECURITY_POWER_PANEL.radius)) {
         send(ws, { type: 'securityDenied', message: '请靠近配电箱后长按 F' });
         return;
@@ -2298,13 +5671,17 @@ wss.on('connection', ws => {
         if (![x, y, z].every(Number.isFinite)) continue;
         nextZombies.set(netId, {
           netId,
-          type: ['normal', 'small', 'big', 'musician'].includes(item.type)
+          type: ['normal', 'small', 'big', 'musician', 'leaper', 'armored', 'splitter', 'summoner'].includes(item.type)
             ? item.type
             : 'normal',
           hp: Math.max(1, Math.min(10000, Math.round(Number(item.hp) || 1))),
           maxHp: Math.max(1, Math.min(10000, Math.round(Number(item.maxHp) || 1))),
           x, y, z,
           yaw: Number(item.yaw) || 0,
+          specialState: ['charge', 'leap', 'howl'].includes(item.specialState)
+            ? item.specialState
+            : '',
+          buffed: !!item.buffed,
           slowStartedAt: item.type === 'musician'
             ? (Number(room.survival.zombies.get(netId)?.slowStartedAt)
               || Date.now() - Math.max(0, Math.min(3600000, Number(item.slowElapsedMs) || 0)))
@@ -2467,6 +5844,7 @@ wss.on('connection', ws => {
     if (msg.type === 'survivalShot') {
       if (room.mode !== 'survival' || !room.survival) return;
       if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      if (client.freeObserver?.enabled) return;
       let shooter = client;
       if (msg.attackerId != null) {
         if (room.ownerId !== client.id) return;
@@ -2585,6 +5963,7 @@ wss.on('connection', ws => {
 
     if (msg.type === 'survivalZombieHit') {
       if (room.mode !== 'survival' || !room.survival || room.survival.phase !== 'wave') return;
+      if (client.freeObserver?.enabled) return;
       const zombie = room.survival.zombies.get(String(msg.zombieId || ''));
       if (!zombie || room.survival.deadZombies.has(zombie.netId)) return;
       let attacker = client;
@@ -2609,7 +5988,29 @@ wss.on('connection', ws => {
         shot.damageKind
       );
       if (!resolved) return;
-      const damage = resolved.damage;
+      let damage = resolved.damage;
+      let armorBlocked = false;
+      if (zombie.type === 'armored' && resolved.part !== 'leg') {
+        const attackerState = room.states.get(attacker.id);
+        const ax = Number(attackerState?.x) - Number(zombie.x);
+        const az = Number(attackerState?.z) - Number(zombie.z);
+        const attackerDistance = Math.hypot(ax, az) || 1;
+        const forwardX = -Math.sin(Number(zombie.yaw) || 0);
+        const forwardZ = -Math.cos(Number(zombie.yaw) || 0);
+        const frontDot = (ax / attackerDistance) * forwardX
+          + (az / attackerDistance) * forwardZ;
+        if (frontDot >= 0.25) {
+          const multiplier = shot.weapon === 'knife'
+            ? 0.65
+            : (resolved.part === 'head' ? 0.55 : 0.3);
+          damage = Math.max(1, Math.round(damage * multiplier));
+          armorBlocked = true;
+        }
+      }
+      const interruptedHowl = zombie.type === 'summoner'
+        && zombie.specialState === 'howl'
+        && damage >= 20;
+      if (interruptedHowl) zombie.specialState = '';
       shot.remainingHits -= 1;
       zombie.hp = Math.max(0, zombie.hp - damage);
       let killed = false;
@@ -2624,12 +6025,15 @@ wss.on('connection', ws => {
         };
         attacker.survivalKills = (attacker.survivalKills || 0) + 1;
         attacker.survivalWaveKills = (attacker.survivalWaveKills || 0) + 1;
-        coinReward = (zombie.type === 'big' || zombie.type === 'musician') ? 2 : 1;
+        coinReward = survivalZombieCoinReward(zombie.type);
         const profile = ensureSurvivalProfile(attacker);
         profile.coins += coinReward;
         attacker.survivalCoins = profile.coins;
         sendSurvivalProfile(attacker);
       }
+      const split = killed
+        && zombie.type === 'splitter'
+        && resolved.part !== 'head';
       broadcastRoom(room, {
         type: 'survivalZombieDamaged',
         zombieId: zombie.netId,
@@ -2644,6 +6048,12 @@ wss.on('connection', ws => {
         killed,
         killerId: killed ? attacker.id : null,
         coinReward,
+        armorBlocked,
+        split,
+        splitX: killed && split ? zombie.x : undefined,
+        splitY: killed && split ? zombie.y : undefined,
+        splitZ: killed && split ? zombie.z : undefined,
+        interruptedHowl,
       });
       return;
     }
@@ -2654,7 +6064,7 @@ wss.on('connection', ws => {
       const target = clients.get(String(msg.targetId || ''));
       if (!target) return;
       const targetState = room.states.get(target.id);
-      if (!targetState || !targetState.alive || targetState.downed) return;
+      if (!targetState || !targetState.alive || targetState.downed || targetState.observer) return;
       applyDamage(
         room,
         client,
@@ -3016,21 +6426,276 @@ wss.on('connection', ws => {
       return;
     }
 
+    if (msg.type === 'mutationHubActivityRequest') {
+      if (room.mode !== 'mutation' || !room.hubActivity) return;
+      const activity = mutationHubPublicState(room, client);
+      if (activity) send(ws, activity);
+      return;
+    }
+
+    if (msg.type === 'mutationHubTargetResult') {
+      if (room.mode !== 'mutation' || !room.mutation || !room.hubActivity) return;
+      const state = room.states.get(client.id);
+      if (!state || state.mapId !== 'mutation_hub' || !state.alive) return;
+      const score = Math.max(0, Math.min(60, Math.floor(Number(msg.score) || 0)));
+      const hits = Math.max(0, Math.min(60, Math.floor(Number(msg.hits) || 0)));
+      const combo = Math.max(0, Math.min(60, Math.floor(Number(msg.bestCombo) || 0)));
+      if (!score && !hits) return;
+      const stat = mutationHubStat(room, client.id);
+      const improved = score > stat.targetBest;
+      stat.targetBest = Math.max(stat.targetBest, score);
+      stat.targetHits = Math.max(stat.targetHits, hits);
+      stat.targetBestCombo = Math.max(stat.targetBestCombo, combo);
+      broadcastMutationHub(room, {
+        type: 'mutationHubTargetResult',
+        playerId: client.id,
+        name: client.name || '玩家',
+        score,
+        hits,
+        bestCombo: combo,
+        improved,
+      });
+      broadcastMutationHubActivityState(room);
+      return;
+    }
+
+    if (msg.type === 'mutationHubParkourResult') {
+      if (room.mode !== 'mutation' || !room.mutation || !room.hubActivity) return;
+      const state = room.states.get(client.id);
+      if (!state || state.mapId !== 'mutation_hub' || !state.alive) return;
+      const timeMs = Math.round(Number(msg.timeMs));
+      if (!Number.isFinite(timeMs) || timeMs < 1000 || timeMs > 120000) return;
+      const stat = mutationHubStat(room, client.id);
+      const improved = !stat.parkourBestMs || timeMs < stat.parkourBestMs;
+      if (improved) stat.parkourBestMs = timeMs;
+      broadcastMutationHub(room, {
+        type: 'mutationHubParkourResult',
+        playerId: client.id,
+        name: client.name || '玩家',
+        timeMs,
+        improved,
+      });
+      broadcastMutationHubActivityState(room);
+      return;
+    }
+
+    if (msg.type === 'mutationHubBasketGrab') {
+      if (room.mode !== 'mutation' || !room.mutation || !room.hubActivity) return;
+      const state = room.states.get(client.id);
+      if (!state || state.mapId !== 'mutation_hub' || !state.alive || state.freeObserver) return;
+      const ballId = safeText(msg.ballId, 20);
+      const ball = room.hubActivity.balls.find(item => item.id === ballId);
+      if (!ball || ball.ownerId || ball.resetAt) return;
+      const distance = Math.hypot(
+        (Number(state.x) || 0) - ball.x,
+        ((Number(state.y) || 0) + 1) - ball.y,
+        (Number(state.z) || 0) - ball.z
+      );
+      if (distance > 2.8) return;
+      const now = Date.now();
+      ball.ownerId = client.id;
+      ball.throwerId = null;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.vz = 0;
+      ball.resetAt = 0;
+      ball.scored = false;
+      ball.heldAt = now;
+      broadcastMutationHub(room, {
+        type: 'mutationHubBallState',
+        mapId: 'mutation_hub',
+        balls: room.hubActivity.balls.map(mutationHubBallState),
+      });
+      return;
+    }
+
+    if (msg.type === 'mutationHubBasketHold') {
+      if (room.mode !== 'mutation' || !room.mutation || !room.hubActivity) return;
+      const ball = room.hubActivity.balls.find(item => item.id === safeText(msg.ballId, 20));
+      if (!ball || ball.ownerId !== client.id) return;
+      const now = Date.now();
+      if (now - (ball.heldAt || 0) < 60) return;
+      const x = Number(msg.x);
+      const y = Number(msg.y);
+      const z = Number(msg.z);
+      if (![x, y, z].every(Number.isFinite)
+          || Math.abs(x) > 12.5
+          || y < 0.14
+          || y > 7
+          || Math.abs(z) > 12.5) return;
+      const state = room.states.get(client.id);
+      const distance = Math.hypot(
+        x - (Number(state?.x) || 0),
+        y - ((Number(state?.y) || 0) + 1),
+        z - (Number(state?.z) || 0)
+      );
+      if (distance > 4.2) return;
+      ball.x = x;
+      ball.y = y;
+      ball.z = z;
+      ball.heldAt = now;
+      broadcastMutationHub(room, {
+        type: 'mutationHubBallState',
+        mapId: 'mutation_hub',
+        balls: room.hubActivity.balls.map(mutationHubBallState),
+      }, client);
+      return;
+    }
+
+    if (msg.type === 'mutationHubBasketDrop') {
+      if (room.mode !== 'mutation' || !room.mutation || !room.hubActivity) return;
+      const ball = room.hubActivity.balls.find(item => item.id === safeText(msg.ballId, 20));
+      if (!ball || ball.ownerId !== client.id) return;
+      ball.ownerId = null;
+      ball.throwerId = client.id;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.vz = 0;
+      ball.resetAt = Date.now() + 6000;
+      broadcastMutationHub(room, {
+        type: 'mutationHubBallState',
+        mapId: 'mutation_hub',
+        balls: room.hubActivity.balls.map(mutationHubBallState),
+      });
+      return;
+    }
+
+    if (msg.type === 'mutationHubBasketThrow') {
+      if (room.mode !== 'mutation' || !room.mutation || !room.hubActivity) return;
+      const ball = room.hubActivity.balls.find(item => item.id === safeText(msg.ballId, 20));
+      if (!ball || ball.ownerId !== client.id) return;
+      const x = Number(msg.x);
+      const y = Number(msg.y);
+      const z = Number(msg.z);
+      const vx = Number(msg.vx);
+      const vy = Number(msg.vy);
+      const vz = Number(msg.vz);
+      const speed = Math.hypot(vx, vy, vz);
+      if (![x, y, z, vx, vy, vz].every(Number.isFinite)
+          || Math.abs(x) > 12.5
+          || y < 0.14
+          || y > 7
+          || Math.abs(z) > 12.5
+          || speed <= 0
+          || speed > 18) return;
+      ball.x = x;
+      ball.y = y;
+      ball.z = z;
+      ball.vx = vx;
+      ball.vy = vy;
+      ball.vz = vz;
+      ball.ownerId = null;
+      ball.throwerId = client.id;
+      ball.thrownAt = Date.now();
+      ball.resetAt = 0;
+      ball.scored = false;
+      const stat = mutationHubStat(room, client.id);
+      stat.basketballShots++;
+      broadcastMutationHub(room, {
+        type: 'mutationHubBallState',
+        mapId: 'mutation_hub',
+        balls: room.hubActivity.balls.map(mutationHubBallState),
+      });
+      return;
+    }
+
+    if (msg.type === 'mutationSkillSelect') {
+      if (room.mode !== 'mutation' || !room.mutation || client.isAI
+          || client.freeObserver?.enabled) return;
+      mutationSelectSkill(room, client.id, String(msg.skillId || ''));
+      return;
+    }
+
+    if (msg.type === 'mutationSkillTarget') {
+      if (room.mode !== 'mutation' || room.phase !== 'mutation_duel'
+          || !room.mutation || room.mutation.ended
+          || client.isAI || client.freeObserver?.enabled) return;
+      const pairing = mutationSkillPairingFor(room, client.id);
+      if (!pairing || pairing.aiOnly) return;
+      mutationConfirmSkillTarget(room, client.id, msg.target || msg);
+      return;
+    }
+
+    if (msg.type === 'mutationSkillLook') {
+      if (room.mode !== 'mutation' || room.phase !== 'mutation_duel'
+          || !room.mutation || room.mutation.ended || client.isAI) return;
+      const runtime = mutationSkillRuntime(room, client.id);
+      const state = room.states.get(client.id);
+      if (!runtime || runtime.state !== 'omenShift' || !state) return;
+      const yaw = Number(msg.yaw);
+      const pitch = Number(msg.pitch);
+      if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return;
+      state.yaw = yaw;
+      state.pitch = Math.max(-1.35, Math.min(1.35, pitch));
+      return;
+    }
+
+    if (msg.type === 'mutationSkillCancel') {
+      if (room.mode !== 'mutation' || room.phase !== 'mutation_duel'
+          || !room.mutation || room.mutation.ended
+          || client.isAI || client.freeObserver?.enabled) return;
+      const pairing = mutationSkillPairingFor(room, client.id);
+      if (!pairing || pairing.aiOnly) return;
+      const runtime = mutationSkillRuntime(room, client.id);
+      if (runtime?.state === 'omenShift') {
+        mutationCancelOmenShift(room, client.id, 'manual');
+      } else {
+        mutationCancelSkillAim(room, client.id, 'manual');
+      }
+      return;
+    }
+
+    if (msg.type === 'mutationSkillUse') {
+      if (room.mode !== 'mutation' || room.phase !== 'mutation_duel'
+          || !room.mutation || room.mutation.ended
+          || client.isAI || client.freeObserver?.enabled) return;
+      const pairing = mutationSkillPairingFor(room, client.id);
+      if (!pairing || pairing.aiOnly) return;
+      mutationUseSkill(room, client.id, {
+        yaw: Number.isFinite(Number(msg.yaw)) ? Number(msg.yaw) : undefined,
+      });
+      return;
+    }
+
+    if (msg.type === 'mutationMapReady') {
+      if (room.mode !== 'mutation' || !room.mutation || room.phase !== 'mutation_loading') return;
+      const pairing = mutationPairingForPlayer(room, client.id);
+      if (!pairing || pairing.id !== String(msg.pairingId || '')) return;
+      room.mutation.ready.add(client.id);
+      const waiting = Array.from(room.mutation.pairings)
+        .filter(pairing => !pairing.resolved)
+        .flatMap(pairing => pairing.playerIds)
+        .filter(id => {
+          const member = clients.get(id);
+          return member && !member.isAI;
+        });
+      if (waiting.length > 0 && waiting.every(id => room.mutation.ready.has(id))) {
+        beginMutationPreparation(room);
+      }
+      return;
+    }
+
     if (msg.type === 'lanAIStates') {
-      if (room.ownerId !== client.id) return;
+      if (room.mode !== 'mutation' && room.ownerId !== client.id) return;
       const survivalMode = room.mode === 'survival' && room.survival;
       if (survivalMode) {
         if (!['prep', 'wave', 'portal'].includes(room.survival.phase)) return;
+      } else if (room.mode === 'ffa') {
+        if (!['prep', 'ffa'].includes(room.phase)) return;
+      } else if (room.mode === 'mutation') {
+        if (!['mutation_hub', 'mutation_prep', 'mutation_duel'].includes(room.phase)) return;
       } else if (room.mode !== 'team' || !['prep', 'round'].includes(room.phase)) {
         return;
       }
-      const list = Array.isArray(msg.states) ? msg.states.slice(0, MAX_TEAM * 2) : [];
+      const list = Array.isArray(msg.states) ? msg.states.slice(0, 10) : [];
       const now = Date.now();
       for (const item of list) {
         const aiClient = clients.get(String(item?.id || ''));
         if (!aiClient?.isAI || aiClient.roomId !== room.code) continue;
+        if (!canControlAI(room, client, aiClient.id)) continue;
         const state = room.states.get(aiClient.id);
         if (!state || !state.alive) continue;
+      if (mutationSkillBlocksMovement(room, aiClient.id)) continue;
         if (now - (aiClient.lastStateAt || 0) < 16) continue;
         aiClient.lastStateAt = now;
 
@@ -3040,7 +6705,10 @@ wss.on('connection', ws => {
         if (![x, y, z].every(Number.isFinite)) continue;
         if (Math.abs(x) > 180 || Math.abs(y) > 80 || Math.abs(z) > 180) continue;
         const prevAt = aiClient._prevStateServerAt || 0;
-        if ((room.phase === 'round' || room.survival?.phase === 'wave') && prevAt > 0) {
+        if ((room.phase === 'round'
+          || room.phase === 'ffa'
+          || room.phase === 'mutation_duel'
+          || room.survival?.phase === 'wave') && prevAt > 0) {
           const elapsed = Math.max(0.016, (now - prevAt) / 1000);
           const dist = Math.hypot(x - state.x, y - state.y, z - state.z);
           if (dist / elapsed > 20) continue;
@@ -3075,21 +6743,29 @@ wss.on('connection', ws => {
     }
 
     if (msg.type === 'lanAIShot') {
-      if (room.ownerId !== client.id) return;
+      if (room.mode !== 'mutation' && room.ownerId !== client.id) return;
       const survivalShot = room.mode === 'survival' && room.survival?.phase === 'wave';
-      if (!survivalShot && (room.mode !== 'team' || room.phase !== 'round')) return;
+      const ffaShot = room.mode === 'ffa' && room.phase === 'ffa';
+      const mutationShot = room.mode === 'mutation' && room.phase === 'mutation_duel';
+      if (!survivalShot && !ffaShot && !mutationShot
+          && (room.mode !== 'team' || room.phase !== 'round')) return;
       const attacker = clients.get(String(msg.attackerId || ''));
       if (!attacker?.isAI || attacker.roomId !== room.code) return;
+      if (!canControlAI(room, client, attacker.id)) return;
+      if (mutationShot && mutationSkillBlocksCombat(room, attacker.id)) return;
       const weapon = WEAPON_DAMAGE[msg.weapon];
       if (!weapon) return;
       const now = Date.now();
       if (now - (attacker.lastShotAt || 0) < weapon.fireMs * 0.7) return;
       attacker.lastShotAt = now;
+      const pairing = room.mode === 'mutation'
+        ? mutationPairingForPlayer(room, attacker.id)
+        : null;
 
       if (msg.visual) {
         const v = msg.visual;
         if ([v.sx, v.sy, v.sz, v.ex, v.ey, v.ez].every(Number.isFinite)) {
-          broadcastRoom(room, {
+          const visualMessage = {
             type: 'shotVisual',
             shooterId: attacker.id,
             weapon: msg.weapon,
@@ -3097,17 +6773,27 @@ wss.on('connection', ws => {
               sx: v.sx, sy: v.sy, sz: v.sz,
               ex: v.ex, ey: v.ey, ez: v.ez,
             },
-          }, client);
+          };
+          if (pairing) {
+            broadcastMutationPairing(room, pairing.id, visualMessage, client);
+          } else {
+            broadcastRoom(room, visualMessage, client);
+          }
         }
       }
       const impacts = sanitizeShotImpacts(msg.impacts);
       if (impacts.length > 0) {
-        broadcastRoom(room, {
+        const impactsMessage = {
           type: 'shotImpacts',
           shooterId: attacker.id,
           weapon: msg.weapon,
           impacts,
-        }, client);
+        };
+        if (pairing) {
+          broadcastMutationPairing(room, pairing.id, impactsMessage, client);
+        } else {
+          broadcastRoom(room, impactsMessage, client);
+        }
       }
       const hits = survivalShot
         ? []
@@ -3125,15 +6811,29 @@ wss.on('connection', ws => {
       if (room.phase === 'lobby' || room.phase === 'matchEnd') return;
       const state = room.states.get(client.id);
       if (!state) return;
+      if (room.mode === 'mutation' && mutationSkillBlocksMovement(room, client.id)) return;
+      if (room.mode === 'ffa' && !state.alive) return;
+      if (room.mode === 'mutation'
+          && !['mutation_hub', 'mutation_loading', 'mutation_prep', 'mutation_duel', 'mutation_result'].includes(room.phase)
+          && state.mapId !== 'mutation_hub') return;
+      if (room.mode === 'mutation' && !state.alive) return;
       const now = Date.now();
       if (now - client.lastStateAt < 16) return;
       client.lastStateAt = now;
 
-      const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z);
+      let x = Number(msg.x), y = Number(msg.y), z = Number(msg.z);
       if (![x, y, z].every(Number.isFinite)) return;
       if (Math.abs(x) > 180 || Math.abs(y) > 80 || Math.abs(z) > 180) return;
       if (room.phase === 'prep' && msg.spawnReady !== true) return;
-      if (room.phase === 'round' && client.lastStateAt > 0) {
+      if (state.observer) {
+        const bounds = observerBounds(room, state.mapId || room.mapId);
+        x = Math.max(-bounds.halfX + 0.8, Math.min(bounds.halfX - 0.8, x));
+        z = Math.max(-bounds.halfZ + 0.8, Math.min(bounds.halfZ - 0.8, z));
+        y = Math.max(0, Math.min(bounds.maxY, y));
+      } else if ((room.phase === 'round'
+          || room.phase === 'ffa'
+          || (room.phase === 'mutation_duel' && state.mapId !== 'mutation_hub'))
+          && client.lastStateAt > 0) {
         const elapsed = Math.max(0.016, (now - client._prevStateServerAt) / 1000);
         const horizontalSpeed = Math.hypot(x - state.x, z - state.z) / elapsed;
         const verticalSpeed = Math.abs(y - state.y) / elapsed;
@@ -3144,6 +6844,8 @@ wss.on('connection', ws => {
       state.yaw = Number(msg.yaw) || 0;
       state.pitch = Number(msg.pitch) || 0;
       state.height = Math.max(0.8, Math.min(2.2, Number(msg.height) || 1.84));
+      const mutationCombatBlocked = room.mode === 'mutation'
+        && mutationSkillBlocksCombat(room, client.id);
       if (room.mode === 'survival') {
         const profile = ensureSurvivalProfile(client);
         state.maxHp = survivalMaxHp(profile);
@@ -3153,27 +6855,52 @@ wss.on('connection', ws => {
           profile.selectedWeapon = requestedWeapon;
         }
         state.weapon = requestedWeapon;
-      } else {
+      } else if (!mutationCombatBlocked) {
         state.maxHp = Math.max(100, Math.min(300, Number(msg.maxHp) || 100));
         state.weapon = String(msg.weapon || 'rifle').slice(0, 16);
       }
       state.crouching = !!msg.crouching;
-      state.aiming = !!msg.aiming;
-      state.aimStage = Math.max(0, Math.min(2, Number(msg.aimStage) || 0));
-      state.ammo = Math.max(0, Math.min(9999, Number(msg.ammo) || 0));
-      state.reserve = Math.max(0, Math.min(9999, Number(msg.reserve) || 0));
-      state.medkits = Math.max(0, Math.min(99, Number(msg.medkits) || 0));
-      state.smokeCharges = Math.max(0, Math.min(99, Number(msg.smokeCharges) || 0));
-      state.flashCharges = Math.max(0, Math.min(99, Number(msg.flashCharges) || 0));
-      state.reloadRemain = Math.max(0, Math.min(10000, Number(msg.reloadRemain) || 0));
-      state.boltRemain = Math.max(0, Math.min(5000, Number(msg.boltRemain) || 0));
-      state.meleeRemain = Math.max(0, Math.min(5000, Number(msg.meleeRemain) || 0));
-      state.meleeHeavy = !!msg.meleeHeavy;
+      if (mutationCombatBlocked) {
+        state.aiming = false;
+        state.aimStage = 0;
+        state.reloadRemain = 0;
+        state.boltRemain = 0;
+        state.meleeRemain = 0;
+        state.meleeHeavy = false;
+      } else {
+        state.aiming = !!msg.aiming;
+        state.aimStage = Math.max(0, Math.min(2, Number(msg.aimStage) || 0));
+        state.ammo = Math.max(0, Math.min(9999, Number(msg.ammo) || 0));
+        state.reserve = Math.max(0, Math.min(9999, Number(msg.reserve) || 0));
+        state.medkits = Math.max(0, Math.min(99, Number(msg.medkits) || 0));
+        state.smokeCharges = Math.max(0, Math.min(99, Number(msg.smokeCharges) || 0));
+        state.flashCharges = Math.max(0, Math.min(99, Number(msg.flashCharges) || 0));
+        state.reloadRemain = Math.max(0, Math.min(10000, Number(msg.reloadRemain) || 0));
+        state.boltRemain = Math.max(0, Math.min(5000, Number(msg.boltRemain) || 0));
+        state.meleeRemain = Math.max(0, Math.min(5000, Number(msg.meleeRemain) || 0));
+        state.meleeHeavy = !!msg.meleeHeavy;
+      }
       client._prevStateServerAt = now;
       return;
     }
 
     if (msg.type === 'shot') {
+      if (client.freeObserver?.enabled) return;
+      const mutationShooterState = room.mode === 'mutation'
+        ? room.states.get(client.id)
+        : null;
+      const mutationShooterPairing = room.mode === 'mutation'
+        && room.phase === 'mutation_duel'
+        ? mutationPairingForPlayer(room, client.id)
+        : null;
+      if (room.mode === 'mutation' && mutationSkillBlocksCombat(room, client.id)) return;
+      if (room.mode === 'mutation') {
+        const onGatheringPlatform = mutationShooterState?.mapId === 'mutation_hub';
+        const canShootInRound = room.phase === 'mutation_duel' && !!mutationShooterPairing;
+        if (!onGatheringPlatform && !canShootInRound) return;
+        if (room.phase === 'matchEnd') return;
+        if (room.phase === 'mutation_result' && !onGatheringPlatform) return;
+      }
       const now = Date.now();
       const weapon = WEAPON_DAMAGE[msg.weapon];
       if (!weapon) return;
@@ -3183,7 +6910,7 @@ wss.on('connection', ws => {
       if (msg.visual) {
         const v = msg.visual;
         if ([v.sx, v.sy, v.sz, v.ex, v.ey, v.ez].every(Number.isFinite)) {
-          broadcastRoom(room, {
+          const visualMessage = {
             type: 'shotVisual',
             shooterId: client.id,
             weapon: msg.weapon,
@@ -3191,17 +6918,37 @@ wss.on('connection', ws => {
               sx: v.sx, sy: v.sy, sz: v.sz,
               ex: v.ex, ey: v.ey, ez: v.ez,
             },
-          }, client);
+          };
+          const pairing = room.mode === 'mutation'
+            ? mutationShooterPairing
+            : null;
+          if (pairing) {
+            broadcastMutationPairing(room, pairing.id, visualMessage, client);
+          } else if (room.mode === 'mutation') {
+            broadcastMutationHub(room, visualMessage, client);
+          } else {
+            broadcastRoom(room, visualMessage, client);
+          }
         }
       }
       const impacts = sanitizeShotImpacts(msg.impacts);
       if (impacts.length > 0) {
-        broadcastRoom(room, {
+        const impactsMessage = {
           type: 'shotImpacts',
           shooterId: client.id,
           weapon: msg.weapon,
           impacts,
-        }, client);
+        };
+        const pairing = room.mode === 'mutation'
+          ? mutationShooterPairing
+          : null;
+        if (pairing) {
+          broadcastMutationPairing(room, pairing.id, impactsMessage, client);
+        } else if (room.mode === 'mutation') {
+          broadcastMutationHub(room, impactsMessage, client);
+        } else {
+          broadcastRoom(room, impactsMessage, client);
+        }
       }
       for (const hit of hits) {
         const target = clients.get(hit.targetId);
@@ -3215,6 +6962,20 @@ wss.on('connection', ws => {
     if (msg.type === 'melee') {
       const attackerState = room.states.get(client.id);
       if (!attackerState) return;
+      if (attackerState.observer) return;
+      if (room.mode === 'mutation' && mutationSkillBlocksCombat(room, client.id)) return;
+      const mutationMode = room.mode === 'mutation';
+      const mutationPairing = mutationMode
+        ? mutationPairingForPlayer(room, client.id)
+        : null;
+      const onGatheringPlatform = mutationMode && attackerState.mapId === 'mutation_hub';
+      if (mutationMode) {
+        if (room.phase === 'matchEnd') return;
+        if (room.phase === 'mutation_result' && !onGatheringPlatform) return;
+        if (!onGatheringPlatform && (room.phase !== 'mutation_duel' || !mutationPairing)) {
+          return;
+        }
+      }
       const now = Date.now();
       if (now - client.lastShotAt < 250) return;
       client.lastShotAt = now;
@@ -3226,12 +6987,19 @@ wss.on('connection', ws => {
 
       const impact = sanitizeImpact(msg.impact);
       if (impact) {
-        broadcastRoom(room, {
+        const impactMessage = {
           type: 'slashMark',
           ...impact,
           yaw: Number(msg.impact.yaw) || 0,
           isVertical: !!msg.impact.isVertical,
-        }, client);
+        };
+        if (onGatheringPlatform) {
+          broadcastMutationHub(room, impactMessage, client);
+        } else if (mutationPairing) {
+          broadcastMutationPairing(room, mutationPairing.id, impactMessage, client);
+        } else {
+          broadcastRoom(room, impactMessage, client);
+        }
       }
 
       for (const requested of requestedTargets) {
@@ -3260,13 +7028,25 @@ wss.on('connection', ws => {
     }
 
     if (msg.type === 'barrel') {
+      if (client.freeObserver?.enabled) return;
+      if (room.mode === 'mutation' && mutationSkillBlocksThrowables(room, client.id)) return;
+      const mutationBarrel = room.mode === 'mutation';
+      const mutationPairing = mutationBarrel
+        ? mutationPairingForPlayer(room, client.id)
+        : null;
+      if (mutationBarrel && (room.phase !== 'mutation_duel' || !mutationPairing)) return;
       const now = Date.now();
       if (now - client.lastBarrelAt < 300) return;
       client.lastBarrelAt = now;
       const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z);
       if (![x, y, z].every(Number.isFinite)) return;
 
-      broadcastRoom(room, { type: 'barrel', x, y, z, fromId: client.id }, client);
+      const barrelMessage = { type: 'barrel', x, y, z, fromId: client.id };
+      if (mutationPairing) {
+        broadcastMutationPairing(room, mutationPairing.id, barrelMessage, client);
+      } else {
+        broadcastRoom(room, barrelMessage, client);
+      }
       for (const target of room.memberIds) {
         const targetClient = clients.get(target);
         const state = room.states.get(target);
@@ -3310,7 +7090,7 @@ wss.on('connection', ws => {
             room.survival.deadZombies.add(zombie.netId);
             client.survivalKills = (client.survivalKills || 0) + 1;
             client.survivalWaveKills = (client.survivalWaveKills || 0) + 1;
-            coinReward = (zombie.type === 'big' || zombie.type === 'musician') ? 2 : 1;
+            coinReward = survivalZombieCoinReward(zombie.type);
             const profile = ensureSurvivalProfile(client);
             profile.coins += coinReward;
             client.survivalCoins = profile.coins;
@@ -3331,6 +7111,21 @@ wss.on('connection', ws => {
     }
 
     if (msg.type === 'fx') {
+      if (client.freeObserver?.enabled) return;
+      if (room.mode === 'mutation' && mutationSkillBlocksThrowables(room, client.id)) return;
+      const mutationFx = room.mode === 'mutation';
+      const mutationState = mutationFx ? room.states.get(client.id) : null;
+      const onGatheringPlatform = mutationFx && mutationState?.mapId === 'mutation_hub';
+      const mutationPairing = mutationFx
+        ? mutationPairingForPlayer(room, client.id)
+        : null;
+      if (mutationFx) {
+        if (room.phase === 'matchEnd') return;
+        if (room.phase === 'mutation_result' && !onGatheringPlatform) return;
+        if (!onGatheringPlatform && (room.phase !== 'mutation_duel' || !mutationPairing)) {
+          return;
+        }
+      }
       const kind = msg.kind;
       const payload = msg.payload || {};
       if (kind === 'smokePop' || kind === 'flashDetonate') {
@@ -3354,13 +7149,25 @@ wss.on('connection', ws => {
             Math.min(10000, Number(payload.durationMs) || 3000)
           );
         }
+        if (kind === 'flashDetonate') {
+          payload.skinId = payload.skinId === 'sharingan' ? 'sharingan' : 'default';
+        }
+      } else if (kind === 'flash') {
+        payload.skinId = payload.skinId === 'sharingan' ? 'sharingan' : 'default';
       }
-      broadcastRoom(room, {
+      const fxMessage = {
         type: 'fx',
         fromId: client.id,
         kind,
         payload,
-      }, client);
+      };
+      if (onGatheringPlatform) {
+        broadcastMutationHub(room, fxMessage, client);
+      } else if (mutationPairing) {
+        broadcastMutationPairing(room, mutationPairing.id, fxMessage, client);
+      } else {
+        broadcastRoom(room, fxMessage, client);
+      }
       return;
     }
 
@@ -3392,6 +7199,9 @@ wss.on('connection', ws => {
           room.round = 0;
           room.blueScore = 0;
           room.redScore = 0;
+          room.ffa = null;
+          room.mutation = null;
+          room.hubActivity = null;
           room.states.clear();
           clearTeamVision(room);
           resetSecurityState(room, false);
@@ -3399,7 +7209,12 @@ wss.on('connection', ws => {
           room.returnedIds?.clear();
           for (const id of room.memberIds) {
             const member = clients.get(id);
-            if (member) member.ready = !!member.isAI;
+            if (member) {
+              member.ready = !!member.isAI;
+              member.ffaColor = null;
+              member.personalColor = null;
+              member.freeObserver = null;
+            }
           }
         }
         client.ready = false;
@@ -3424,6 +7239,9 @@ wss.on('connection', ws => {
       room.round = 0;
       room.blueScore = 0;
       room.redScore = 0;
+      room.ffa = null;
+      room.mutation = null;
+      room.hubActivity = null;
       room.states.clear();
       clearTeamVision(room);
       resetSecurityState(room, false);
@@ -3432,7 +7250,12 @@ wss.on('connection', ws => {
       room.returnedIds?.clear();
       for (const id of room.memberIds) {
         const member = clients.get(id);
-        if (member) member.ready = !!member.isAI;
+        if (member) {
+          member.ready = !!member.isAI;
+          member.ffaColor = null;
+          member.personalColor = null;
+          member.freeObserver = null;
+        }
       }
       broadcastLobby(room);
       return;
@@ -3463,8 +7286,10 @@ wss.on('connection', ws => {
       client.connected = false;
       client.ws = null;
       client.ready = false;
+      releaseSecurityController(room, client.id);
       resetClientVoice(client);
       broadcastVoicePresence(room);
+      resolveMutationDisconnect(room, client);
       checkElimination(room);
       return;
     }

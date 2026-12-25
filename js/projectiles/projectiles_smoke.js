@@ -92,7 +92,7 @@ function createSmokeCloud(pos, radius, verticalRadius, centerHeight, team) {
 //   serverId：客户端从广播里拿到的 id；房主 / 单机不传（自动分配）
 //   返回：创建的投掷物对象（供房主广播时取 id）
 // ============================================================
-function spawnSmokeProjectile(pos, vel, fuseMs, now, serverId, team, waitForLanResult = false) {
+function spawnSmokeProjectile(pos, vel, fuseMs, now, serverId, team, waitForLanResult = false, ownerId = null) {
     const nextLocalId = ++_smokeIdCounter;
     const id = (serverId != null)
         ? serverId
@@ -130,6 +130,7 @@ function spawnSmokeProjectile(pos, vel, fuseMs, now, serverId, team, waitForLanR
         _waitUntil: 0,
         _clientSide: isClientSide,
         _waitForLanResult: waitForResult,
+        _ownerId: ownerId,
         // ★ 客户端插值目标（由 projectilesUpdate 写入）
         _targetX: 0, _targetY: 0, _targetZ: 0,
         _hasTarget: false,
@@ -146,6 +147,11 @@ window.spawnSmokeProjectile = spawnSmokeProjectile;
 function updateSmokes(dt, now) {
     for (let i = activeSmokes.length - 1; i >= 0; i--) {
         const s = activeSmokes[i];
+        const hiddenByIllusion = s._ownerId != null
+            && typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+            && window.LAN_SHARINGAN_isRemoteFrozen(s._ownerId);
+        if (s.mesh) s.mesh.visible = !hiddenByIllusion;
+        if (s.cloudMesh) s.cloudMesh.visible = !hiddenByIllusion;
 
         if (s.state === 'flying') {
             if (s._clientSide) {

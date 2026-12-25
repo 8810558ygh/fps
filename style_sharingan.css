@@ -1,0 +1,154 @@
+#lanSharinganIllusion {
+    position: fixed;
+    inset: 0;
+    z-index: 46;
+    display: none;
+    place-items: center;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+#lanSharinganIllusion.is-active {
+    display: grid;
+}
+
+#lanSharinganIllusion .sharingan-vignette {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(
+            circle at 50% 48%,
+            rgba(70, 0, 8, 0) 27%,
+            rgba(76, 0, 9, 0.13) 56%,
+            rgba(19, 0, 3, 0.58) 100%
+        ),
+        linear-gradient(
+            rgba(74, 0, 8, 0.045),
+            rgba(14, 0, 2, 0.12)
+        );
+    animation: sharinganVignettePulse 2.8s ease-in-out infinite;
+}
+
+@keyframes sharinganVignettePulse {
+    0%, 100% { opacity: 0.78; }
+    50% { opacity: 0.92; }
+}
+
+#lanSharinganIllusion .sharingan-eye-glow {
+    position: absolute;
+    width: min(72vw, 850px);
+    aspect-ratio: 1.8;
+    border-radius: 50%;
+    background: radial-gradient(
+        ellipse,
+        rgba(255, 24, 34, 0.24) 0%,
+        rgba(122, 0, 10, 0.14) 38%,
+        transparent 71%
+    );
+    filter: blur(26px);
+    opacity: 0;
+    transform: scale(0.84);
+}
+
+#lanSharinganIllusion.is-opening .sharingan-eye-glow {
+    animation: sharinganGlowIn 1s ease both;
+}
+
+@keyframes sharinganGlowIn {
+    0% { opacity: 0; transform: scale(0.72); }
+    45% { opacity: 0.72; transform: scale(1); }
+    72% { opacity: 1; transform: scale(1.03); }
+    100% { opacity: 0.82; transform: scale(1); }
+}
+
+#lanSharinganIllusion .sharingan-eye-socket {
+    position: relative;
+    width: min(82vw, 1040px);
+    aspect-ratio: 1.72;
+    opacity: 0;
+}
+
+#lanSharinganIllusion.is-opening .sharingan-eye-socket {
+    opacity: 1;
+}
+
+#lanSharinganIllusion .sharingan-eye-open {
+    position: absolute;
+    inset: 0;
+    transform: scaleY(0.025);
+    transform-origin: 50% 50%;
+    filter:
+        drop-shadow(0 0 5px rgba(255, 45, 55, 0.74))
+        drop-shadow(0 0 26px rgba(190, 0, 13, 0.56));
+}
+
+#lanSharinganIllusion.is-opening .sharingan-eye-open {
+    animation: sharinganOpenEye 1s cubic-bezier(0.18, 0.78, 0.21, 1) both;
+}
+
+@keyframes sharinganOpenEye {
+    0% {
+        transform: scaleY(0.018) scaleX(0.9);
+        filter: drop-shadow(0 0 2px rgba(255, 30, 40, 0.25));
+    }
+    16% { transform: scaleY(0.07) scaleX(0.94); }
+    44% { transform: scaleY(0.54) scaleX(0.985); }
+    69% { transform: scaleY(1.075) scaleX(1.018); }
+    84% { transform: scaleY(0.975) scaleX(1); }
+    100% {
+        transform: scaleY(1) scaleX(1);
+        filter:
+            drop-shadow(0 0 5px rgba(255, 45, 55, 0.74))
+            drop-shadow(0 0 26px rgba(190, 0, 13, 0.56));
+    }
+}
+
+#lanSharinganIllusion .sharingan-eye-open svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+#lanSharinganIllusion .sharingan-tomoe-group {
+    transform-box: view-box;
+    transform-origin: 500px 285px;
+    transform: rotate(-34deg) scale(0.74);
+    opacity: 0.28;
+}
+
+#lanSharinganIllusion.is-opening .sharingan-tomoe-group {
+    animation: sharinganAwakenTomoe 1s ease-out both;
+}
+
+@keyframes sharinganAwakenTomoe {
+    0%, 22% { transform: rotate(-34deg) scale(0.74); opacity: 0.28; }
+    70% { transform: rotate(3deg) scale(1.035); opacity: 1; }
+    100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+#lanSharinganIllusion .sharingan-pupil {
+    transform-box: view-box;
+    transform-origin: 500px 285px;
+    transform: scale(1.16);
+}
+
+#lanSharinganIllusion.is-opening .sharingan-pupil {
+    animation: sharinganPupilPaint 1s ease-out both;
+}
+
+@keyframes sharinganPupilPaint {
+    0%, 18% { transform: scale(1.16); }
+    66% { transform: scale(0.96); }
+    84% { transform: scale(1.025); }
+    100% { transform: scale(1); }
+}
+
+#lanSharinganIllusion .sharingan-lids {
+    position: absolute;
+    inset: 0;
+}
+
+#lanSharinganIllusion .sharingan-lids svg {
+    width: 100%;
+    height: 100%;
+}

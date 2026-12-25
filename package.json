@@ -1,13 +1,25 @@
 {
   "name": "heroes-duel-lan",
-  "version": "3.5.1",
+  "version": "4.0.0",
   "private": true,
   "description": "双雄对决局域网团队战",
   "main": "electron/main.js",
   "scripts": {
+    "generate:version": "node tools/generate_version.js",
+    "prestart": "npm run generate:version",
+    "prelan": "npm run generate:version",
+    "preelectron": "npm run generate:version",
+    "predist": "npm run generate:version",
+    "predist:installer": "npm run generate:version",
     "start": "node server/index.js",
     "lan": "node server/index.js",
     "electron": "electron .",
+    "launcher": "electron launcher",
+    "build:launcher": "electron-builder --config launcher/electron-builder.yml",
+    "pack:game": "node tools/pack_game_package.js",
+    "pack:launcher-release": "node tools/pack_launcher_release.js",
+    "sign:launcher-release": "node tools/sign_launcher_release.js",
+    "generate:launcher-key": "node tools/generate_launcher_signing_key.js",
     "generate:kill-icons": "node tools/generate_kill_weapon_icons.js",
     "dist": "electron-builder --win nsis",
     "dist:installer": "electron-builder --win nsis",
@@ -15,9 +27,15 @@
     "test:voice": "node e2e_voice.js",
     "test:manor": "node e2e_manor.js",
     "test:manor:5v5": "node e2e_manor_5v5.js",
-    "test:domain-lan": "node e2e_domain_lan.js"
+    "test:domain-lan": "node e2e_domain_lan.js",
+    "test:mutation": "node e2e_mutation_server.js",
+    "test:mutation:client": "node e2e_mutation_client.js",
+    "test:launcher": "node e2e_launcher.js",
+    "test:launcher:electron": "node e2e_launcher_electron.js",
+    "test:security-modes": "node e2e_security_modes.js"
   },
   "dependencies": {
+    "adm-zip": "^0.5.16",
     "ws": "^8.18.0"
   },
   "devDependencies": {

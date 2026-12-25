@@ -229,13 +229,9 @@ document.getElementById('weaponPanel').addEventListener('click', function(e) {
     // ★ 锁定检查
     if (btn.classList.contains('locked') || btn.disabled) return;
 
-    let canSelect = false;
-    if (running && !isOver()) {
-        if (gameState === 'prep') canSelect = true;
-        else if (typeof gameMode !== 'undefined' && gameMode === 'survival'
-                 && typeof SurvivalState !== 'undefined'
-                 && SurvivalState.phase === 'prep') canSelect = true;
-    }
+    const canSelect = typeof window.canSelectWeaponFromPanel === 'function'
+        ? window.canSelectWeaponFromPanel()
+        : (running && !isOver() && gameState === 'prep');
     if (!canSelect) return;
     if (NET.isSpectator()) return;
 
@@ -247,10 +243,14 @@ document.getElementById('weaponPanel').addEventListener('click', function(e) {
             && NET.role === 'player' && !NET.isHost) {
             NET.pendingWeaponSwitch = key;
         }
-        document.getElementById('weaponPanel').style.display = 'none';
-        if (document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
-            if (typeof isChatOpen === 'function' && isChatOpen()) return;
-            requestGamePointerLock();
+        if (typeof closeWeaponPanel === 'function') {
+            closeWeaponPanel(true);
+        } else {
+            document.getElementById('weaponPanel').style.display = 'none';
+            if (document.pointerLockElement !== renderer.domElement && !isTouchDevice) {
+                if (typeof isChatOpen === 'function' && isChatOpen()) return;
+                requestGamePointerLock();
+            }
         }
     }
 });

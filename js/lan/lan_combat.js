@@ -2,6 +2,12 @@
 
 function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
     if (!LAN.active || p !== p1 || !weaponCfg) return;
+    if (LAN.mode === 'mutation'
+        && LAN.phase !== 'mutation_duel'
+        && LAN.phase !== 'mutation_hub'
+        && getCurrentMapId() !== 'mutation_hub') return;
+    if (typeof window.LAN_OBSERVER_isActive === 'function'
+        && window.LAN_OBSERVER_isActive()) return;
 
     const w = weaponCfg;
     const hitRange = typeof _weaponHitRange === 'function'
@@ -20,7 +26,9 @@ function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
     const meshToZombie = new Map();
 
     for (const enemy of enemies) {
-        const meshes = getPlayerHitMeshes(enemy);
+        const shadowMeshes = window.LAN_MUTATION_SKILLS_getOmenShadowMeshes?.(enemy.netId) || [];
+        if (enemy._lanMutationShadowTarget && shadowMeshes.length === 0) continue;
+        const meshes = shadowMeshes.length > 0 ? shadowMeshes : getPlayerHitMeshes(enemy);
         for (const mesh of meshes) {
             if (!mesh) continue;
             mesh.userData.lanPlayerRef = enemy;
@@ -36,6 +44,18 @@ function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
                 mesh.userData.lanZombieRef = zombie;
                 targets.push(mesh);
                 meshToZombie.set(mesh, zombie);
+            }
+        }
+        if (typeof PlayerZombie !== 'undefined'
+            && PlayerZombie.active
+            && PlayerZombie.active.alive
+            && !PlayerZombie.active.dead) {
+            const musician = PlayerZombie.active;
+            for (const mesh of musician.hitMeshes || []) {
+                if (!mesh) continue;
+                mesh.userData.lanZombieRef = musician;
+                targets.push(mesh);
+                meshToZombie.set(mesh, musician);
             }
         }
     }
@@ -76,6 +96,18 @@ function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
         if (intersections.length > 0) {
             for (const hit of intersections) {
                 _rcEnd.copy(hit.point);
+                const hubTarget = hit.object.userData.hubTarget;
+                if (hubTarget) {
+                    if (!hubTarget.active) continue;
+                    window.LAN_HUB_handleTargetHit?.(hit.object, hit.point, w.key);
+                    emitWorldSound('hit', hit.point.x, hit.point.y, hit.point.z, true);
+                    if (!showedHitmark) {
+                        showedHitmark = true;
+                        hitmark(p1);
+                        sHit(1);
+                    }
+                    break;
+                }
                 const zombie = meshToZombie.get(hit.object) || hit.object.userData.lanZombieRef;
                 if (zombie && zombie.alive) {
                     const rawPart = hit.object.userData.part || '';
@@ -101,7 +133,9 @@ function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
                 }
                 const target = meshToPlayer.get(hit.object) || hit.object.userData.lanPlayerRef;
                 if (target) {
-                    if (!target.baseVisible || target.team === p1.team || pierced.has(target)) continue;
+                    if ((!target.baseVisible && !target._lanMutationShadowTarget)
+                        || (!LAN_isFreeForAllMode() && target.team === p1.team)
+                        || pierced.has(target)) continue;
                     pierced.add(target);
 
                     const part = hit.object.userData.part || 'body';
@@ -174,6 +208,12 @@ function LAN_tryFire(p, now, weaponCfg, precomputedSpread) {
 
 function LAN_tryMelee(p, now, isHeavy) {
     if (!LAN.active || p !== p1) return;
+    if (LAN.mode === 'mutation'
+        && LAN.phase !== 'mutation_duel'
+        && LAN.phase !== 'mutation_hub'
+        && getCurrentMapId() !== 'mutation_hub') return;
+    if (typeof window.LAN_OBSERVER_isActive === 'function'
+        && window.LAN_OBSERVER_isActive()) return;
     const survivalShotId = LAN.mode === 'survival'
         && typeof window.LAN_SURVIVAL_sendShot === 'function'
         ? window.LAN_SURVIVAL_sendShot('knife', isHeavy ? 'heavy' : 'light')
@@ -186,7 +226,9 @@ function LAN_tryMelee(p, now, isHeavy) {
     const targets = worldTargets.slice();
     const enemies = LAN_getEnemies(p);
     for (const enemy of enemies) {
-        const meshes = getPlayerHitMeshes(enemy);
+        const shadowMeshes = window.LAN_MUTATION_SKILLS_getOmenShadowMeshes?.(enemy.netId) || [];
+        if (enemy._lanMutationShadowTarget && shadowMeshes.length === 0) continue;
+        const meshes = shadowMeshes.length > 0 ? shadowMeshes : getPlayerHitMeshes(enemy);
         for (const mesh of meshes) {
             if (!mesh) continue;
             mesh.userData.lanPlayerRef = enemy;
@@ -200,19 +242,27 @@ function LAN_tryMelee(p, now, isHeavy) {
     const hits = _ray.intersectObjects(targets, false);
     const hit = hits[0] || null;
     const directTarget = hit ? hit.object.userData.lanPlayerRef : null;
-    const coneTargets = typeof findMeleeTargetsInCone === 'function'
+    const coneTargets = (typeof findMeleeTargetsInCone === 'function'
         ? findMeleeTargetsInCone(p1, enemies, worldTargets)
-        : [];
-    const zombieConeTargets = (LAN.mode === 'survival'
+        : []).filter(item => !item.target._lanMutationShadowTarget);
+    let zombieConeTargets = [];
+    if (LAN.mode === 'survival'
         && typeof getAllZombies === 'function'
-        && typeof findMeleeTargetsInCone === 'function')
-        ? findMeleeTargetsInCone(
+        && typeof findMeleeTargetsInCone === 'function') {
+        const zombies = getAllZombies().filter(zombie => zombie.alive);
+        if (typeof PlayerZombie !== 'undefined'
+            && PlayerZombie.active
+            && PlayerZombie.active.alive
+            && !PlayerZombie.active.dead) {
+            zombies.push(PlayerZombie.active);
+        }
+        zombieConeTargets = findMeleeTargetsInCone(
             p1,
-            getAllZombies().filter(zombie => zombie.alive),
+            zombies,
             worldTargets,
             { isAlive: zombie => zombie.alive, getTeam: () => null }
-        )
-        : [];
+        );
+    }
     const attackTargets = new Map();
 
     for (const item of zombieConeTargets) {
@@ -230,13 +280,14 @@ function LAN_tryMelee(p, now, isHeavy) {
     }
 
     for (const item of coneTargets) {
-        if (!item.target.baseVisible) continue;
+        if (!item.target.baseVisible && !item.target._lanMutationShadowTarget) continue;
         attackTargets.set(item.target.netId, {
             target: item.target,
             point: item.point,
         });
     }
-    if (directTarget && directTarget.baseVisible) {
+    if (directTarget
+        && (directTarget.baseVisible || directTarget._lanMutationShadowTarget)) {
         attackTargets.set(directTarget.netId, {
             target: directTarget,
             point: hit.point,
@@ -276,7 +327,8 @@ function LAN_tryMelee(p, now, isHeavy) {
     let firstHitPoint = null;
     for (const item of attackTargets.values()) {
         const target = item.target;
-        if (!target.baseVisible || target.team === p.team) continue;
+        if ((!target.baseVisible && !target._lanMutationShadowTarget)
+            || (!LAN_isFreeForAllMode() && target.team === p.team)) continue;
         let damage = isHeavy ? MELEE.dmgHeavy : MELEE.dmgLight;
         if (typeof isBackAttack === 'function' && isBackAttack(p, target)) {
             damage *= MELEE.backMultiplier;

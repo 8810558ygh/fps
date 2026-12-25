@@ -16,7 +16,10 @@
             { id: 'katana', name: '日本武士刀' },
         ],
         smoke: [{ id: 'default', name: '原版' }],
-        flash: [{ id: 'default', name: '原版' }],
+        flash: [
+            { id: 'default', name: '原皮' },
+            { id: 'sharingan', name: '写轮眼' },
+        ],
         medkit: [{ id: 'default', name: '原版' }],
     };
 

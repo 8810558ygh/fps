@@ -22,7 +22,7 @@ document.write(`
             <span id="spColumnPlayer">玩家</span>
             <span id="spColumnStat1">击杀</span>
             <span id="spColumnStat2">死亡</span>
-            <span id="spColumnStat3">助攻</span>
+            <span id="spColumnStat3">—</span>
         </div>
         <div id="spPlayerRows" class="sp-player-rows"></div>
         <div class="sp-hint">按住 TAB 显示 · 松开关闭</div>

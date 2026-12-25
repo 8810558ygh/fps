@@ -12,7 +12,6 @@
 
     function _enabled() {
         if (typeof gameMode === 'undefined') return false;
-        if (gameMode === 'survival') return false;
         if (gameMode !== 'ai' && gameMode !== 'lan' && gameMode !== 'online') return false;
         return !(gameMode === 'lan' && window.LAN?.mode === 'survival');
     }

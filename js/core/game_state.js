@@ -40,6 +40,28 @@ function isOnlineClientPlayer() {
         && !NET.isHost;
 }
 
+function isMutationHubPracticeActive() {
+    return typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && !!window.LAN?.active
+        && window.LAN.mode === 'mutation'
+        && typeof getCurrentMapId === 'function'
+        && getCurrentMapId() === 'mutation_hub'
+        && typeof p1 !== 'undefined'
+        && !!p1
+        && p1.deadUntil !== Infinity
+        && !p1.downed
+        && !(typeof window.LAN_OBSERVER_isActive === 'function'
+            && window.LAN_OBSERVER_isActive());
+}
+window.isMutationHubPracticeActive = isMutationHubPracticeActive;
+
+function canPerformCombatAction() {
+    if (window.LAN_MUTATION_SKILLS_blocksCombat?.()) return false;
+    return gameState === 'combat' || isMutationHubPracticeActive();
+}
+window.canPerformCombatAction = canPerformCombatAction;
+
 // ===== 地形高度查询 =====
 function terrainGroundAt(x, z) {
     if (typeof window.terrainHeightFn === 'function') {
@@ -144,7 +166,8 @@ function collideWorld(p) {
 function collidePlayers() {
     if (gameMode === 'online') return;
     if (gameMode === 'lan') return;
-    if (gameMode === 'survival') return;   // ★ 生存模式跳过（p2 隐藏了，僵尸与玩家不互推）
+    if (p1.pos.y >= p2.pos.y + p2.height
+        || p2.pos.y >= p1.pos.y + p1.height) return;
     const dx = p2.pos.x - p1.pos.x, dz = p2.pos.z - p1.pos.z;
     const d2 = dx * dx + dz * dz;
     if (d2 < 0.64 && d2 > 1e-6) {
@@ -333,7 +356,7 @@ function startReload(p, now) {
 
 // ===== 开镜切换 =====
 function toggleAim() {
-    if (!running || isOver() || gameState !== 'combat') return;
+    if (!running || isOver() || !canPerformCombatAction()) return;
     if (_isPlayerStunned(p1)) return;
     if (p1.isMelee || p1.isSmoke || p1.isFlash) return;
     if (p1.weapon && p1.weapon.canAim === false) return;

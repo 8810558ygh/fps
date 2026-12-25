@@ -161,7 +161,7 @@
     //   · mode 'ai'       → 用大厅选的地图
     //   · mode 'survival' → 强制 battlefield（不受大厅地图选择影响）
     // ============================================================
-    async function beginSinglePlayerLoading(mode) {
+    async function beginSinglePlayerLoading() {
         if (typeof audio === 'function') audio();
         if (typeof window.enterFullscreenAndLock === 'function') {
             window.enterFullscreenAndLock();
@@ -170,19 +170,11 @@
         const ll = document.getElementById('lobbyOverlay');
         if (ll) ll.style.display = 'none';
 
-        const isSurvival = (mode === 'survival');
-        show(isSurvival ? '正在载入生存模式' : '正在载入人机对战');
-
-        // ★ 生存模式强制从战场图开始
-        let mapId;
-        if (isSurvival) {
-            mapId = 'battlefield';
-        } else {
-            mapId = (window.getCurrentMapId && window.getCurrentMapId()) || 'battlefield';
-        }
+        show('正在载入人机对战');
+        const mapId = (window.getCurrentMapId && window.getCurrentMapId()) || 'battlefield';
 
         const tasks = (typeof window.buildGameLoadTasks === 'function')
-            ? window.buildGameLoadTasks(mapId, mode)
+            ? window.buildGameLoadTasks(mapId, 'ai')
             : [];
         await runTasks(tasks);
 
@@ -191,16 +183,8 @@
 
         hide();
 
-        if (isSurvival) {
-            if (typeof window.enterSurvival === 'function') {
-                window.enterSurvival();
-            } else {
-                console.warn('[loading] enterSurvival 未定义');
-            }
-        } else {
-            if (typeof window.enterGame === 'function') {
-                window.enterGame(mode);
-            }
+        if (typeof window.enterGame === 'function') {
+            window.enterGame('ai');
         }
     }
 
@@ -243,8 +227,7 @@
     }
 
     function installLobbyHooks() {
-        hijackClick('lobbyAiBtn', () => beginSinglePlayerLoading('ai'));
-        hijackClick('lobbySurvivalBtn', () => beginSinglePlayerLoading('survival'));
+        hijackClick('lobbyAiBtn', () => beginSinglePlayerLoading());
     }
 
     // ---------- 对外暴露 ----------

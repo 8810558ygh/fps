@@ -5,7 +5,7 @@ document.write(`
             <div class="lan-topbar">
                 <button id="lanBackBtn" class="lan-back-btn">← 返回大厅</button>
                 <div>
-                    <div class="lan-title">局 域 网 团 队 战</div>
+                    <div class="lan-title">局 域 网 联 机</div>
                     <div id="lanLobbySubtitle" class="lan-subtitle">蓝队 vs 红队 · 每队最多 5 人</div>
                 </div>
                 <div id="lanConnectionState" class="lan-connection">未连接</div>
@@ -34,6 +34,7 @@ document.write(`
                                 <option value="desert">沙漠</option>
                                 <option value="indoor_complex">设备间</option>
                                 <option value="medieval_manor">庄园</option>
+                                <option value="abandoned_factory">废弃工厂</option>
                             </select>
                         </div>
                     </div>
@@ -43,6 +44,8 @@ document.write(`
                             <select id="lanRoomModeSelect" class="lan-room-select" aria-label="选择房间模式">
                                 <option value="team">团队作战</option>
                                 <option value="survival">生存模式</option>
+                                <option value="ffa">乱斗模式</option>
+                                <option value="mutation">异变轮战</option>
                             </select>
                         </div>
                     </div>
@@ -128,6 +131,7 @@ document.write(`
         <div class="lan-round-box">
             <div id="lanRoundTimer">准备 5.0s</div>
             <div id="lanRoundNumber">第 1 回合</div>
+            <div id="lanMutationOpponent" class="lan-mutation-opponent" style="display:none;"></div>
         </div>
         <div class="lan-score-side red">
             <span>红队</span>
@@ -137,6 +141,12 @@ document.write(`
     </div>
 
     <div id="lanNotice"></div>
+
+    <div id="lanHubPrompt" class="lan-hub-prompt" style="display:none;"></div>
+    <div id="lanHubChallenge" class="lan-hub-challenge" style="display:none;"></div>
+    <div id="lanHubInfoOverlay" class="lan-hub-info-overlay" style="display:none;">
+        <div id="lanHubInfoOverlayBody" class="lan-hub-info-card"></div>
+    </div>
 
     <div id="lanVoiceHud" style="display:none;">
         <button id="lanGameVoiceBtn" class="lan-voice-toggle" type="button"
@@ -163,6 +173,7 @@ document.write(`
                 <div id="lanBoardRedList"></div>
             </div>
         </div>
+        <div id="lanFfaBoardList" class="lan-ffa-board" style="display:none;"></div>
     </div>
 
     <div id="lanOutcomeOverlay" style="display:none;" aria-hidden="true">

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
   resolveRoom: code => ipcRenderer.invoke('lan:resolve-room', code),
   getLocalInfo: () => ipcRenderer.invoke('lan:local-info'),
+  copyText: text => ipcRenderer.invoke('app:copy-text', text),
   setFullscreen: enabled => ipcRenderer.invoke('window:set-fullscreen', enabled),
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   setDisplayMode: mode => ipcRenderer.invoke('window:set-display-mode', mode),

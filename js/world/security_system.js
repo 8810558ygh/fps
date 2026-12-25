@@ -2,6 +2,10 @@
 (function () {
     'use strict';
 
+    function _specialKey() {
+        return window.KEYBINDS_Label?.('specialAction') || 'F';
+    }
+
     const TERMINAL = Object.freeze({ x: -35, z: 26, radius: 2.7 });
     const POWER_PANEL = Object.freeze({ x: 35, z: -26, radius: 2.7 });
     const POWER_HOLD_MS = 2000;
@@ -96,12 +100,32 @@
             && getCurrentMapId() === 'indoor_complex';
     }
 
-    function _isLanTeam() {
+    function _isLanMode() {
         return typeof gameMode !== 'undefined'
             && gameMode === 'lan'
             && typeof window.LAN !== 'undefined'
             && window.LAN.active
-            && window.LAN.mode === 'team';
+            && ['team', 'ffa', 'survival', 'mutation'].includes(window.LAN.mode);
+    }
+
+    function _lanSecurityPhaseAvailable() {
+        if (!_isLanMode()) return false;
+        if (window.LAN.mode === 'team') {
+            return window.LAN.phase === 'prep' || window.LAN.phase === 'round';
+        }
+        if (window.LAN.mode === 'ffa') {
+            return window.LAN.phase === 'prep' || window.LAN.phase === 'ffa';
+        }
+        if (window.LAN.mode === 'survival') {
+            const survival = window.LAN_SURVIVAL_STATE;
+            return !!survival?.active
+                && ['prep', 'wave', 'portal'].includes(survival.phase);
+        }
+        if (window.LAN.mode === 'mutation') {
+            return window.LAN.phase === 'mutation_prep'
+                || window.LAN.phase === 'mutation_duel';
+        }
+        return false;
     }
 
     function _isLocalAi() {
@@ -121,7 +145,13 @@
 
     function _systemAvailable() {
         if (!_isIndoorMap() || !running || isOver()) return false;
-        if (_isLanTeam()) return window.LAN.phase === 'prep' || window.LAN.phase === 'round';
+        if (typeof p1 !== 'undefined' && p1) {
+            if (p1.downed || p1.deadUntil === Infinity
+                || (Number.isFinite(p1.deadUntil) && p1.deadUntil > performance.now())) {
+                return false;
+            }
+        }
+        if (_isLanMode()) return _lanSecurityPhaseAvailable();
         if (_isPeerOnline()) {
             return (gameState === 'prep' || gameState === 'combat')
                 && !window.NET.isSpectator();
@@ -130,7 +160,7 @@
     }
 
     function _localControllerId() {
-        if (_isLanTeam()) return window.LAN.selfId || null;
+        if (_isLanMode()) return window.LAN.selfId || null;
         if (_isPeerOnline()) {
             return window.NET.isHost ? PEER_HOST_CONTROLLER : PEER_CLIENT_CONTROLLER;
         }
@@ -292,7 +322,7 @@
         if (cameraHintEl?.dataset.defaultText) {
             cameraHintEl.textContent = cameraHintEl.dataset.defaultText;
         }
-        if (sendExit && !_isObservedController() && _isLanTeam() && window.LANNET?.send) {
+        if (sendExit && !_isObservedController() && _isLanMode() && window.LANNET?.send) {
             window.LANNET.send({ type: 'securityExit' });
         } else if (sendExit && !_isObservedController() && _isPeerOnline()) {
             if (_isPeerHost()) {
@@ -351,7 +381,7 @@
             _toast(powered ? '监控供电已恢复' : '全区域监控供电已切断', 2200);
         } else if (controllerChanged && STATE.controllerId && STATE.controllerId !== _localControllerId()
             && !following && powered && _systemAvailable()) {
-            _toast('监控终端已被队友占用', 1800);
+            _toast('监控终端已被其他玩家占用', 1800);
         }
     }
 
@@ -362,12 +392,12 @@
             return true;
         }
         if (STATE.controllerId && STATE.controllerId !== _localControllerId()) {
-            _toast('监控终端正在被队友使用', 1800);
+            _toast('监控终端正在被其他玩家使用', 1800);
             return true;
         }
         STATE.exitRequestedAt = 0;
 
-        if (_isLanTeam()) {
+        if (_isLanMode()) {
             if (!window.LANNET?.send) {
                 _toast('未连接到局域网服务器');
                 return true;
@@ -378,7 +408,7 @@
         if (_isPeerOnline()) {
             if (_isPeerHost()) {
                 if (_distanceTo(TERMINAL) > TERMINAL.radius) {
-                    _toast('请靠近监控终端后按 F', 1500);
+                    _toast(`请靠近监控终端后按 ${_specialKey()}`, 1500);
                     return true;
                 }
                 STATE.controllerId = PEER_HOST_CONTROLLER;
@@ -403,7 +433,7 @@
 
     function _togglePower() {
         if (!_systemAvailable()) return;
-        if (_isLanTeam()) {
+        if (_isLanMode()) {
             window.LANNET?.send?.({ type: 'securityPowerToggle' });
             return;
         }
@@ -444,7 +474,7 @@
         STATE.pitch = BASE_PITCH;
         STATE.lastHeldYaw = STATE.yaw;
         STATE.lastHeldPitch = STATE.pitch;
-        if (_isLanTeam()) {
+        if (_isLanMode()) {
             window.LANNET?.send?.({
                 type: 'securityCamera',
                 direction,
@@ -461,12 +491,12 @@
     function _handleKeyDown(event) {
         if (STATE.active) {
             if (_isObservedController()) return true;
-            if (event.code === 'KeyF' && !event.repeat) {
+            if (window.KEYBINDS_Matches('specialAction', event) && !event.repeat) {
                 _deactivateLocalView('', true);
             }
             return true;
         }
-        if (event.code !== 'KeyF' || !_systemAvailable()) return false;
+        if (!window.KEYBINDS_Matches('specialAction', event) || !_systemAvailable()) return false;
 
         if (_distanceTo(TERMINAL) <= TERMINAL.radius) {
             return _enterCamera();
@@ -479,7 +509,7 @@
     }
 
     function _handleKeyUp(event) {
-        if (event.code !== 'KeyF') return false;
+        if (!window.KEYBINDS_Matches('specialAction', event)) return false;
         if (STATE.powerHoldStart > 0) {
             _cancelPowerHold();
             return true;
@@ -531,14 +561,14 @@
 
     function _sendLookIfNeeded(now) {
         if (!STATE.active || !_isSelfController()) return;
-        if (!_isLanTeam() && !_isPeerOnline()) return;
+        if (!_isLanMode() && !_isPeerOnline()) return;
         if (Math.abs(STATE.yaw - STATE.lastHeldYaw) < 0.0005
             && Math.abs(STATE.pitch - STATE.lastHeldPitch) < 0.0005) return;
         if (now - STATE.lastLookSentAt < LOOK_SEND_MS) return;
         STATE.lastLookSentAt = now;
         STATE.lastHeldYaw = STATE.yaw;
         STATE.lastHeldPitch = STATE.pitch;
-        if (_isLanTeam()) {
+        if (_isLanMode()) {
             window.LANNET?.send?.({
                 type: 'securityLook',
                 yaw: STATE.yaw,
@@ -565,8 +595,8 @@
         if (nearPower) {
             if (STATE.powerHoldStart <= 0) {
                 _setPrompt(STATE.powered
-                    ? '长按 F 切断全部监控供电'
-                    : '长按 F 恢复监控供电');
+                    ? `长按 ${_specialKey()} 切断全部监控供电`
+                    : `长按 ${_specialKey()} 恢复监控供电`);
                 return;
             }
             const progress = Math.min(1, (now - STATE.powerHoldStart) / POWER_HOLD_MS);
@@ -585,7 +615,7 @@
             else if (STATE.controllerId && STATE.controllerId !== _localControllerId()) {
                 _setPrompt('监控终端正在被队友使用');
             } else {
-                _setPrompt('按 F 使用监控终端');
+                _setPrompt(`按 ${_specialKey()} 使用监控终端`);
             }
             return;
         }
@@ -636,11 +666,12 @@
         visionFrom.copy(camera.position);
 
         const candidates = [];
-        if (_isLanTeam() && window.LAN?.models) {
+        if (_isLanMode() && window.LAN?.models) {
+            const freeForAll = window.LAN.mode === 'ffa' || window.LAN.mode === 'mutation';
             for (const [id, player] of window.LAN.models) {
                 const remoteState = window.LAN.playerStates.get(id);
                 if (!remoteState
-                    || remoteState.team === p1.team
+                    || (!freeForAll && remoteState.team === p1.team)
                     || !remoteState.alive
                     || remoteState.downed
                     || remoteState.connected === false
@@ -714,7 +745,7 @@
                 && (p1.deadUntil === Infinity || now < (p1.deadUntil || 0));
             const following = _isObservedController();
             if (!running || isOver() || !_isIndoorMap() || (dead && !following)
-                || (_isLanTeam() && window.LAN.phase !== 'prep' && window.LAN.phase !== 'round')) {
+                || (_isLanMode() && !_lanSecurityPhaseAvailable())) {
                 _deactivateLocalView(dead ? '你已阵亡，监控连接已断开' : '监控连接已结束', true);
             } else if (!_isSelfController() && !following) {
                 _deactivateLocalView('监控操作已结束', false);
@@ -868,7 +899,7 @@
     }
 
     function _resetLocalSystem() {
-        if (_isLanTeam()) return;
+        if (_isLanMode()) return;
         STATE.powered = true;
         STATE.controllerId = null;
         STATE.cameraIndex = 0;
@@ -954,7 +985,7 @@
                 return;
             }
             if (!_peerPlayerAlive(p2) || _distancePlayerTo(p2, TERMINAL) > TERMINAL.radius) {
-                _denyPeerRequest(fromId, '请靠近监控终端后按 F');
+                _denyPeerRequest(fromId, `请靠近监控终端后按 ${_specialKey()}`);
                 return;
             }
             STATE.controllerId = PEER_CLIENT_CONTROLLER;
@@ -992,7 +1023,7 @@
         }
         if (action === 'power') {
             if (!_peerPlayerAlive(p2) || _distancePlayerTo(p2, POWER_PANEL) > POWER_PANEL.radius) {
-                _denyPeerRequest(fromId, '请靠近配电箱后长按 F');
+                _denyPeerRequest(fromId, `请靠近配电箱后长按 ${_specialKey()}`);
                 return;
             }
             if (performance.now() - STATE.lastPowerAt < 900) return;

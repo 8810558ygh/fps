@@ -2,7 +2,7 @@
 // 从 game_combat.js 拆出，不改变任何对外接口
 
 function tryFire(p, now) {
-    if (gameState !== 'combat') return;
+    if (!canPerformCombatAction()) return;
     if (p.isMelee || p.isSmoke || p.isFlash) return;
     if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
     if (p.weapon?.semiAuto) {

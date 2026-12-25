@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Menu, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, session, clipboard } = require('electron');
 const path = require('path');
 const net = require('net');
 const dgram = require('dgram');
@@ -67,6 +67,9 @@ function sanitizeSkins(value) {
 }
 
 function executableDataDirectory() {
+  if (process.env.GAME_DATA_DIR) {
+    return path.resolve(process.env.GAME_DATA_DIR);
+  }
   if (process.env.HEROES_DUEL_DATA_DIR) {
     return path.resolve(process.env.HEROES_DUEL_DATA_DIR);
   }
@@ -265,6 +268,9 @@ function appendMatchHistory(record) {
   const result = ['win', 'loss', 'draw'].includes(record.result)
     ? record.result
     : 'draw';
+  const mode = ['team', 'survival', 'ffa', 'mutation'].includes(record.mode)
+    ? record.mode
+    : 'team';
   const team = ['blue', 'red'].includes(record.team) ? record.team : null;
   const numeric = (value, max) => {
     const parsed = Number(value);
@@ -273,11 +279,50 @@ function appendMatchHistory(record) {
   const playedAt = Number.isFinite(Date.parse(record.playedAt))
     ? new Date(record.playedAt).toISOString()
     : new Date().toISOString();
+  const playerRows = Array.isArray(record.players)
+    ? record.players.slice(0, 20).map(player => ({
+        id: String(player?.id || '').slice(0, 80),
+        name: normalizePlayerId(player?.name) || '玩家',
+        team: ['blue', 'red'].includes(player?.team) ? player.team : null,
+        kills: numeric(player?.kills, 99999),
+        deaths: numeric(player?.deaths, 99999),
+        assists: numeric(player?.assists, 99999),
+        energy: numeric(player?.energy, 999),
+        wins: numeric(player?.wins, 999),
+        losses: numeric(player?.losses, 999),
+        byes: numeric(player?.byes, 999),
+        eliminated: !!player?.eliminated,
+        eliminatedRound: player?.eliminatedRound
+          ? numeric(player.eliminatedRound, 999)
+          : null,
+      }))
+    : [];
+  const rankingSource = Array.isArray(record.ranking)
+    ? record.ranking
+    : playerRows;
+  const ranking = rankingSource.slice(0, 20).map((player, index) => ({
+    id: String(player?.id || '').slice(0, 80),
+    name: normalizePlayerId(player?.name) || '玩家',
+    kills: numeric(player?.kills, 99999),
+    deaths: numeric(player?.deaths, 99999),
+    assists: mode === 'ffa' || mode === 'mutation' ? 0 : numeric(player?.assists, 99999),
+    energy: mode === 'mutation' ? numeric(player?.energy, 999) : null,
+    wins: mode === 'mutation' ? numeric(player?.wins, 999) : null,
+    losses: mode === 'mutation' ? numeric(player?.losses, 999) : null,
+    byes: mode === 'mutation' ? numeric(player?.byes, 999) : null,
+    eliminated: mode === 'mutation' ? !!player?.eliminated : false,
+    eliminatedRound: mode === 'mutation' && player?.eliminatedRound
+      ? numeric(player.eliminatedRound, 999)
+      : null,
+    rank: numeric(player?.rank, 999) || index + 1,
+  }));
 
   const match = {
     matchId: matchId || crypto.randomUUID(),
+    mode,
     playedAt,
     playerId: normalizePlayerId(record.playerId) || profileRecord.playerId,
+    selfId: String(record.selfId || '').slice(0, 80) || null,
     mapId: String(record.mapId || 'unknown').slice(0, 40),
     team,
     result,
@@ -286,22 +331,29 @@ function appendMatchHistory(record) {
     winnerTeam: ['blue', 'red'].includes(record.winnerTeam)
       ? record.winnerTeam
       : null,
-    players: Array.isArray(record.players)
-      ? record.players.slice(0, 20).map(player => ({
-          id: normalizePlayerId(player?.id),
-          name: normalizePlayerId(player?.name) || '玩家',
-          team: player?.team === 'red' ? 'red' : 'blue',
-          kills: numeric(player?.kills, 99999),
-          deaths: numeric(player?.deaths, 99999),
-          assists: numeric(player?.assists, 99999),
-        }))
-      : [],
+    players: playerRows,
+    ranking,
+    finishReason: (
+      (mode === 'ffa' && ['killTarget', 'timeout'].includes(record.finishReason))
+      || (mode === 'mutation' && ['lastAlive', 'allEliminated', 'timeout'].includes(record.finishReason))
+    )
+      ? record.finishReason
+      : null,
+    winnerId: String(record.winnerId || '').slice(0, 80) || null,
     rounds: numeric(record.rounds, 999),
     kills: numeric(record.kills, 99999),
     deaths: numeric(record.deaths, 99999),
     assists: numeric(record.assists, 99999),
     damage: numeric(record.damage, 99999999),
     durationSeconds: numeric(record.durationSeconds, 86400),
+    energy: mode === 'mutation' ? numeric(record.energy, 999) : null,
+    wins: mode === 'mutation' ? numeric(record.wins, 999) : null,
+    losses: mode === 'mutation' ? numeric(record.losses, 999) : null,
+    byes: mode === 'mutation' ? numeric(record.byes, 999) : null,
+    eliminatedRound: mode === 'mutation' && record.eliminatedRound
+      ? numeric(record.eliminatedRound, 999)
+      : null,
+    eliminated: mode === 'mutation' ? !!record.eliminated : false,
   };
 
   matchHistoryRecord.matches.push(match);
@@ -360,10 +412,15 @@ function waitForHealth(port, timeoutMs = 15000) {
 async function startEmbeddedServer() {
   // 自动化测试会在同一台电脑启动多个实例，使用随机端口避免争抢 8090。
   serverPort = await findFreePort(process.env.HEROES_DUEL_E2E === '1' ? 0 : 8090);
-  const appRoot = app.getAppPath();
-  const serverScript = app.isPackaged
-    ? path.join(process.resourcesPath, 'app.asar.unpacked', 'server', 'index.js')
-    : path.join(appRoot, 'server', 'index.js');
+  const externalGameRoot = process.env.HEROES_DUEL_GAME_ROOT
+    ? path.resolve(process.env.HEROES_DUEL_GAME_ROOT)
+    : '';
+  const appRoot = externalGameRoot || app.getAppPath();
+  const serverScript = externalGameRoot
+    ? path.join(externalGameRoot, 'server', 'index.js')
+    : (app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'server', 'index.js')
+      : path.join(appRoot, 'server', 'index.js'));
 
   serverProcess = spawn(process.execPath, [serverScript], {
     env: {
@@ -665,6 +722,14 @@ ipcMain.handle('window:capture-game', async event => {
   await new Promise(resolve => setTimeout(resolve, 120));
   applyWindowDisplayMode(win, desiredDisplayMode);
   return true;
+});
+ipcMain.handle('app:copy-text', (_event, value) => {
+  const text = String(value ?? '');
+  if (!text || text.length > 4096) {
+    return { ok: false, message: 'invalid clipboard text' };
+  }
+  clipboard.writeText(text);
+  return { ok: clipboard.readText() === text };
 });
 ipcMain.handle('profile:get', () => playerProfilePayload(profileWasCreated));
 ipcMain.handle('profile:set-id', (_event, playerId) => updatePlayerId(playerId));

@@ -18,6 +18,16 @@ const _spColumnStat3El = document.getElementById('spColumnStat3');
 
 let _scorePanelVisible = false;
 
+function _syncScoreboardKeyHint() {
+    const hint = document.querySelector('#scorePanel .sp-hint');
+    if (hint) {
+        const key = window.KEYBINDS_Label?.('scoreboard') || 'Tab';
+        hint.textContent = `按住 ${key} 显示 · 松开关闭`;
+    }
+}
+_syncScoreboardKeyHint();
+window.addEventListener('keybinds-changed', _syncScoreboardKeyHint);
+
 const _spCache = {
     blueScore: -1,
     redScore: -1,
@@ -33,11 +43,34 @@ function _isLanSurvivalScoreboard() {
         && LAN.mode === 'survival';
 }
 
+function _isLanFfaScoreboard() {
+    if (typeof gameMode === 'undefined'
+        || gameMode !== 'lan'
+        || typeof LAN === 'undefined') {
+        return false;
+    }
+    if (LAN.mode === 'ffa'
+        || LAN.room?.mode === 'ffa'
+        || LAN.phase === 'ffa') {
+        return true;
+    }
+    const states = LAN.playerStates?.size > 0
+        ? Array.from(LAN.playerStates.values())
+        : (Array.isArray(LAN.room?.players) ? LAN.room.players : []);
+    return states.length > 0 && states.every(state => state.team === 'ffa');
+}
+
+function _isLanMutationScoreboard() {
+    return typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof LAN !== 'undefined'
+        && (LAN.mode === 'mutation' || LAN.room?.mode === 'mutation');
+}
+
 function showScorePanel() {
     if (_scorePanelVisible || !_scorePanelEl) return;
     if (typeof running === 'undefined' || !running) return;
     if (typeof isOver === 'function' && isOver()) return;
-    if (typeof gameMode !== 'undefined' && gameMode === 'survival') return;
 
     _scorePanelVisible = true;
     _scorePanelEl.classList.add('visible');
@@ -97,6 +130,95 @@ function _getScoreboardData() {
             redScore: 0,
             blueName: '生存小队',
             redName: '生存小队',
+            rows,
+        };
+    }
+
+    if (_isLanMutationScoreboard()) {
+        const mutation = LAN.mutation || {};
+        const energy = mutation.energy || {};
+        const records = mutation.records || {};
+        const eliminated = new Set(Array.isArray(mutation.eliminated) ? mutation.eliminated : []);
+        const pairings = Array.isArray(mutation.pairings) ? mutation.pairings : [];
+        const statusFor = id => {
+            if (eliminated.has(id)) return '已淘汰';
+            if (mutation.byeId === id) return '本轮轮空';
+            const pairing = pairings.find(item => item.playerIds?.includes(id));
+            if (pairing?.resolved) {
+                if (mutation.phase === 'result' || mutation.phase === 'matchEnd') return '本轮结束';
+                return '等待其他分组';
+            }
+            if (mutation.phase === 'hub') return '集结平台';
+            if (mutation.phase === 'loading') return '地图载入';
+            if (mutation.phase === 'prep') return '准备阶段';
+            if (mutation.phase === 'duel') return '对战中';
+            if (mutation.phase === 'result') return '本轮结束';
+            return '等待中';
+        };
+        const sources = Array.isArray(LAN.room?.players) && LAN.room.players.length
+            ? LAN.room.players
+            : Array.from(LAN.playerStates.values());
+        const rows = sources.map(state => {
+            const stateEnergy = Math.max(0, Number(
+                energy[state.id] ?? state.mutationEnergy
+            ) || 0);
+            const record = records[state.id] || state;
+            return {
+                id: state.id,
+                name: state.name || '玩家',
+                team: 'mutation',
+                kills: Number(record.mutationWins ?? record.wins) || 0,
+                deaths: Number(record.mutationLosses ?? record.losses) || 0,
+                assists: 0,
+                energy: stateEnergy,
+                status: statusFor(state.id),
+                eliminated: eliminated.has(state.id),
+                alive: state.connected !== false && !eliminated.has(state.id),
+                disconnected: state.connected === false,
+                self: state.id === LAN.selfId,
+            };
+        }).sort((a, b) => (
+            (b.energy - a.energy)
+            || (b.kills - a.kills)
+            || (a.deaths - b.deaths)
+            || a.name.localeCompare(b.name, 'zh-CN')
+        ));
+        return {
+            mutation: true,
+            blueScore: 0,
+            redScore: 0,
+            blueName: '',
+            redName: '',
+            rows,
+        };
+    }
+
+    if (_isLanFfaScoreboard()) {
+        const sources = LAN.playerStates.size > 0
+            ? Array.from(LAN.playerStates.values())
+            : (LAN.room?.players || []);
+        const rows = sources.map(state => ({
+            id: state.id,
+            name: state.name || '玩家',
+            team: 'ffa',
+            kills: Number(state.kills) || 0,
+            deaths: Number(state.deaths) || 0,
+            assists: 0,
+            alive: state.alive !== false && state.connected !== false,
+            disconnected: state.connected === false,
+            respawnRemain: Math.max(0, Number(state.respawnRemain) || 0),
+            self: state.id === LAN.selfId,
+        })).sort((a, b) => (
+            (b.kills - a.kills)
+            || (a.deaths - b.deaths)
+            || a.name.localeCompare(b.name, 'zh-CN')
+        ));
+        return {
+            ffa: true,
+            blueScore: 0,
+            redScore: 0,
+            blueName: '',
+            redName: '',
             rows,
         };
     }
@@ -207,14 +329,34 @@ function _updateScorePanelContent() {
     if (!_scorePanelEl) return;
     const data = _getScoreboardData();
     const survivalBoard = data.survival === true;
+    const ffaBoard = data.ffa === true;
+    const mutationBoard = data.mutation === true;
 
     _scorePanelEl.classList.toggle('survival-board', survivalBoard);
-    if (_spTitleEl) _spTitleEl.textContent = survivalBoard ? '生存小队' : '战 绩';
-    if (_spScoreLineEl) _spScoreLineEl.style.display = survivalBoard ? 'none' : '';
+    _scorePanelEl.classList.toggle('ffa-board', ffaBoard);
+    _scorePanelEl.classList.toggle('mutation-board', mutationBoard);
+    if (_spTitleEl) {
+        _spTitleEl.textContent = survivalBoard
+            ? '生存小队'
+            : (ffaBoard
+                ? '乱 斗 战 绩'
+                : (mutationBoard ? '异 变 轮 战' : '战 绩'));
+    }
+    if (_spScoreLineEl) {
+        _spScoreLineEl.style.display = survivalBoard || ffaBoard || mutationBoard ? 'none' : '';
+    }
     if (_spColumnPlayerEl) _spColumnPlayerEl.textContent = '玩家';
-    if (_spColumnStat1El) _spColumnStat1El.textContent = survivalBoard ? '血量' : '击杀';
-    if (_spColumnStat2El) _spColumnStat2El.textContent = survivalBoard ? '护甲' : '死亡';
-    if (_spColumnStat3El) _spColumnStat3El.textContent = survivalBoard ? '金币' : '助攻';
+    if (_spColumnStat1El) {
+        _spColumnStat1El.textContent = survivalBoard ? '血量' : (mutationBoard ? '能量' : '击杀');
+    }
+    if (_spColumnStat2El) {
+        _spColumnStat2El.textContent = survivalBoard ? '护甲' : (mutationBoard ? '胜场' : '死亡');
+    }
+    if (_spColumnStat3El) {
+        _spColumnStat3El.textContent = survivalBoard
+            ? '金币'
+            : (ffaBoard || mutationBoard ? '状态' : '助攻');
+    }
 
     if (_spBlueNameEl) _spBlueNameEl.textContent = data.blueName;
     if (_spRedNameEl) _spRedNameEl.textContent = data.redName;
@@ -242,7 +384,8 @@ function _updateScorePanelContent() {
     const rowsKey = data.rows.map(row => (
         `${row.id}|${row.name}|${row.team}|${row.kills}|${row.deaths}|${row.assists}`
         + `|${row.hp}|${row.maxHp}|${row.armor}|${row.coins}`
-        + `|${row.alive}|${row.downed}|${row.self}`
+        + `|${row.alive}|${row.downed}|${row.self}|${row.respawnRemain}`
+        + `|${row.energy}|${row.status}|${row.eliminated}`
     )).join(';');
     if (rowsKey === _spCache.rowsKey || !_spPlayerRowsEl) return;
     _spCache.rowsKey = rowsKey;
@@ -257,12 +400,15 @@ function _updateScorePanelContent() {
 
         const name = document.createElement('span');
         name.className = 'sp-player-name';
-        const team = document.createElement('i');
-        team.className = `sp-team-mark ${player.team}`;
-        team.textContent = survivalBoard ? '队' : (player.team === 'red' ? '红' : '蓝');
         const nameText = document.createElement('span');
         nameText.textContent = player.name;
-        name.append(team, nameText);
+        if (!ffaBoard && !mutationBoard) {
+            const team = document.createElement('i');
+            team.className = `sp-team-mark ${player.team}`;
+            team.textContent = survivalBoard ? '队' : (player.team === 'red' ? '红' : '蓝');
+            name.append(team);
+        }
+        name.append(nameText);
 
         if (survivalBoard) {
             const hp = document.createElement('strong');
@@ -278,6 +424,37 @@ function _updateScorePanelContent() {
             coins.textContent = player.coins;
 
             row.append(name, hp, armor, coins);
+        } else if (ffaBoard) {
+            const kills = document.createElement('strong');
+            kills.className = 'sp-kills';
+            kills.textContent = player.kills;
+
+            const deaths = document.createElement('strong');
+            deaths.className = 'sp-deaths';
+            deaths.textContent = player.deaths;
+
+            const status = document.createElement('strong');
+            status.className = 'sp-status';
+            const respawnSec = Math.ceil(player.respawnRemain / 1000);
+            status.textContent = player.alive
+                ? '存活'
+                : (player.disconnected ? '离线' : (respawnSec > 0 ? `${respawnSec}s后复活` : '阵亡'));
+
+            row.append(name, kills, deaths, status);
+        } else if (mutationBoard) {
+            const energy = document.createElement('strong');
+            energy.className = 'sp-kills';
+            energy.textContent = player.energy;
+
+            const wins = document.createElement('strong');
+            wins.className = 'sp-deaths';
+            wins.textContent = player.kills;
+
+            const status = document.createElement('strong');
+            status.className = 'sp-status';
+            status.textContent = player.disconnected ? '离线' : player.status;
+
+            row.append(name, energy, wins, status);
         } else {
             const kills = document.createElement('strong');
             kills.className = 'sp-kills';
@@ -304,10 +481,6 @@ function _tickScorePanel() {
         return;
     }
     if (typeof isOver === 'function' && isOver()) {
-        hideScorePanel();
-        return;
-    }
-    if (typeof gameMode !== 'undefined' && gameMode === 'survival') {
         hideScorePanel();
         return;
     }
@@ -390,14 +563,14 @@ if (_aiToggleEl) {
 // TAB 键绑定
 // ============================================================
 window.addEventListener('keydown', (event) => {
-    if (event.code !== 'Tab') return;
+    if (!window.KEYBINDS_Matches('scoreboard', event)) return;
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
     event.preventDefault();
     showScorePanel();
 }, false);
 
 window.addEventListener('keyup', (event) => {
-    if (event.code !== 'Tab') return;
+    if (!window.KEYBINDS_Matches('scoreboard', event)) return;
     event.preventDefault();
     hideScorePanel();
 }, false);

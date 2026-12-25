@@ -10,8 +10,11 @@
 // ============================================================
 function startThrowFuse(p, type) {
     if (!p) return;
-    if (p.throwFuseActive) return;
-    if (gameState !== 'combat') return;
+    if (p.throwFuseActive) {
+        if (p.throwFuseInHand) return;
+        cancelThrowFuse(p);
+    }
+    if (!canPerformCombatAction()) return;
     if (typeof running !== 'undefined' && !running) return;
     if (typeof isOver === 'function' && isOver()) return;
 
@@ -59,12 +62,12 @@ function releaseThrowFuse(p) {
     let thrown = null;
     if (type === 'smoke') {
         if (!p.isSmoke) return null;
-        p.throwFuseInHand = false;
+        cancelThrowFuse(p);
         throwSmoke(p, now, remainMs);
         thrown = 'smoke';
     } else if (type === 'flash') {
         if (!p.isFlash) return null;
-        p.throwFuseInHand = false;
+        cancelThrowFuse(p);
         throwFlash(p, now, remainMs);
         thrown = 'flash';
     }
@@ -77,6 +80,8 @@ function cancelThrowFuse(p) {
     p.throwFuseActive = false;
     p.throwFuseType = null;
     p.throwFuseInHand = false;
+    p.throwFuseStart = 0;
+    p.throwFuseEnd = 0;
 }
 window.cancelThrowFuse = cancelThrowFuse;
 
@@ -135,7 +140,7 @@ function dropFuseInPlace(p) {
     const now = performance.now();
     const remainMs = Math.max(0, p.throwFuseEnd - now);
 
-    p.throwFuseInHand = false;
+    cancelThrowFuse(p);
 
     const origin = new THREE.Vector3(p.pos.x, p.pos.y + 1.0, p.pos.z);
     const vel = new THREE.Vector3(0, 0, 0);
@@ -166,13 +171,18 @@ function dropFuseInPlace(p) {
             });
         }
     } else if (type === 'flash') {
-        const proj = spawnFlashProjectile(origin, vel, remainMs, now);
+        const effectSkinId = _flashEffectSkinForPlayer(p);
+        const proj = spawnFlashProjectile(
+            origin, vel, remainMs, now,
+            undefined, false, null, effectSkinId
+        );
         if (typeof sFlashThrow === 'function') sFlashThrow();
         if (gameMode === 'lan' && typeof LAN_broadcastFx === 'function') {
             LAN_broadcastFx('flash', {
                 id: proj ? proj.id : null,
                 px: origin.x, py: origin.y, pz: origin.z,
                 vx: 0, vy: 0, vz: 0, fuseMs: remainMs,
+                skinId: effectSkinId,
             });
         }
         if (gameMode === 'online'
@@ -233,13 +243,18 @@ function detonateInHand(p, type, now) {
             });
         }
     } else if (type === 'flash') {
-        const proj = spawnFlashProjectile(origin, vel, 0, now);
+        const effectSkinId = _flashEffectSkinForPlayer(p);
+        const proj = spawnFlashProjectile(
+            origin, vel, 0, now,
+            undefined, false, null, effectSkinId
+        );
         if (typeof sFlashThrow === 'function') sFlashThrow();
         if (gameMode === 'lan' && typeof LAN_broadcastFx === 'function') {
             LAN_broadcastFx('flash', {
                 id: proj ? proj.id : null,
                 px: origin.x, py: origin.y, pz: origin.z,
                 vx: 0, vy: 0, vz: 0, fuseMs: 0,
+                skinId: effectSkinId,
             });
         }
         if (gameMode === 'online'

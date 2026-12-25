@@ -7,6 +7,7 @@ const LAN = {
     room: null,
     mode: 'team',
     phase: 'lobby',
+    freeObserver: { active: false, pending: false },
     round: 0,
     blueScore: 0,
     redScore: 0,
@@ -44,6 +45,12 @@ const LAN = {
     matchEndSummaryTimer: 0,
     lastMatchEndId: null,
     teamVision: { blue: [], red: [] },
+    mutation: null,
+    mutationSelf: null,
+    mutationDriverForAI: [],
+    mutationSpectating: false,
+    mutationSpectatePairingId: null,
+    flashViewStates: new Map(),
 };
 
 window.LAN = LAN;
@@ -52,6 +59,7 @@ const LAN_TEAM_COLORS = {
     blue: 0x3a7bd5,
     red: 0xd54a3a,
 };
+const LAN_TEAM_NUMBER_TEXTURES = new Map();
 
 const LAN_MATCH_OUTCOME_MS = 2200;
 
@@ -60,11 +68,16 @@ const LAN_MAP_NAMES = Object.freeze({
     desert: '沙漠',
     indoor_complex: '设备间',
     medieval_manor: '庄园',
+    abandoned_factory: '废弃工厂',
+    mutation_hub: '异变集结平台',
+    mutation_skill_arena: '决斗通牒竞技场',
 });
 
 const LAN_ROOM_MODE_NAMES = Object.freeze({
     team: '团队作战',
     survival: '生存模式',
+    ffa: '乱斗模式',
+    mutation: '异变轮战',
 });
 
 const LAN_SPAWN_OFFSETS = [
@@ -112,8 +125,232 @@ function _lanPlayerByIdFromSnapshot(id) {
     return LAN.playerStates.get(id) || null;
 }
 
+function _lanResetSharingan(reason = '') {
+    if (typeof window.LAN_SHARINGAN_reset === 'function') {
+        window.LAN_SHARINGAN_reset(reason);
+    }
+}
+
+function _lanFinishSharingan(reason = '') {
+    if (typeof window.LAN_SHARINGAN_finish === 'function') {
+        window.LAN_SHARINGAN_finish(reason);
+    } else {
+        _lanResetSharingan(reason);
+    }
+}
+
+window.LAN_recordFlashViewState = function (id, state) {
+    if (id == null || !state) return;
+    LAN.flashViewStates.set(String(id), {
+        flashUntil: Math.max(0, Number(state.flashUntil) || 0),
+        effectSkin: state.effectSkin === 'sharingan' ? 'sharingan' : 'default',
+    });
+};
+
+window.LAN_getFlashViewSubject = function (now = performance.now()) {
+    const freeObserver = typeof window.LAN_OBSERVER_isActive === 'function'
+        && window.LAN_OBSERVER_isActive();
+    if (freeObserver) {
+        return {
+            spectating: false,
+            id: null,
+            state: null,
+            model: null,
+            team: null,
+            flashUntil: 0,
+            effectSkin: 'default',
+            valid: false,
+        };
+    }
+
+    const targetId = LAN.spectateNetId
+        && p1?.deadUntil === Infinity
+        && LAN.active
+        && LAN.mode !== 'survival'
+        ? LAN.spectateNetId
+        : null;
+    if (targetId != null) {
+        const state = LAN.playerStates.get(targetId) || null;
+        const model = LAN.models.get(targetId) || null;
+        const stored = LAN.flashViewStates.get(String(targetId)) || null;
+        const flashUntil = stored
+            ? Number(stored.flashUntil) || 0
+            : Number(model?.flashUntil) || 0;
+        const effectSkin = stored?.effectSkin
+            || model?.flashEffectSkin
+            || 'default';
+        const valid = !!state
+            && state.alive
+            && !state.downed
+            && state.connected !== false;
+        return {
+            spectating: true,
+            id: targetId,
+            state,
+            model,
+            team: state?.team ?? model?.team ?? null,
+            flashUntil: valid && flashUntil > now ? flashUntil : 0,
+            effectSkin,
+            valid,
+        };
+    }
+
+    const selfState = LAN.playerStates.get(LAN.selfId) || null;
+    const alive = !!p1 && p1.deadUntil !== Infinity && !p1.downed;
+    return {
+        spectating: false,
+        id: LAN.selfId,
+        state: selfState,
+        model: p1 || null,
+        team: selfState?.team ?? p1?.team ?? null,
+        flashUntil: alive ? Math.max(0, Number(p1?.flashUntil) || 0) : 0,
+        effectSkin: p1?.flashEffectSkin === 'sharingan' ? 'sharingan' : 'default',
+        valid: alive,
+    };
+};
+
+window.LAN_SharinganResyncRemotes = function (ids) {
+    if (!LAN.active || !Array.isArray(ids)) return;
+    for (const id of ids) {
+        const player = LAN.models.get(id);
+        const state = LAN.playerStates.get(id);
+        if (!player || !state || state.observer) {
+            if (player?.mesh) player.mesh.visible = false;
+            continue;
+        }
+        _lanSyncRemote(state, true);
+    }
+};
+
 function _lanTeamColor(team) {
     return LAN_TEAM_COLORS[team] || 0xffffff;
+}
+
+function _lanStatePlayerColor(state) {
+    if (LAN.mode === 'ffa' || LAN.mode === 'mutation') return 0xd54a3a;
+    if (LAN.mode === 'team') return _lanTeamColor(state?.team);
+    if (LAN.mode === 'survival' && Number.isFinite(Number(state?.personalColor))) {
+        return Number(state.personalColor);
+    }
+    return _lanTeamColor(state?.team);
+}
+
+function _lanTeamNumberTexture(team, number) {
+    const textureGroup = team === 'red'
+        ? 'red'
+        : (team === 'ffa'
+            ? 'ffa'
+            : (team === 'mutation' ? 'mutation' : 'blue'));
+    const key = `${textureGroup}:${number}`;
+    const cached = LAN_TEAM_NUMBER_TEXTURES.get(key);
+    if (cached) return cached;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = '900 94px "Arial Black", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 11;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.82)';
+    ctx.strokeText(String(number), 64, 66);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+    ctx.strokeText(String(number), 64, 66);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(number), 64, 66);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.needsUpdate = true;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    if ('colorSpace' in texture && THREE.SRGBColorSpace) {
+        texture.colorSpace = THREE.SRGBColorSpace;
+    }
+    LAN_TEAM_NUMBER_TEXTURES.set(key, texture);
+    return texture;
+}
+
+function _lanDisposeTeamNumberLabel(player) {
+    const label = player?._lanTeamNumberBadge;
+    if (!label) return;
+    if (label.parent) label.parent.remove(label);
+    label.userData.geometry?.dispose();
+    label.userData.material?.dispose();
+    player._lanTeamNumberBadge = null;
+    player._lanTeamNumberKey = '';
+}
+
+function _lanEnsureTeamNumberLabel(player, state) {
+    const rawTeamNumber = state?.teamNumber;
+    const teamNumber = rawTeamNumber == null || !Number.isFinite(Number(rawTeamNumber))
+        ? -1
+        : Math.max(0, Math.floor(Number(rawTeamNumber)));
+    const teamSize = Math.max(0, Math.floor(Number(state?.teamSize) || 0));
+    if ((LAN.mode !== 'team' && LAN.mode !== 'ffa' && LAN.mode !== 'mutation')
+        || teamNumber < 0
+        || teamSize <= 1
+        || typeof scene === 'undefined'
+        || !scene) {
+        _lanDisposeTeamNumberLabel(player);
+        return null;
+    }
+
+    const team = LAN.mode === 'ffa'
+        ? 'ffa'
+        : (LAN.mode === 'mutation'
+            ? 'mutation'
+            : (state.team === 'red' ? 'red' : 'blue'));
+    const key = `${team}:${teamNumber}`;
+    if (player._lanTeamNumberBadge && player._lanTeamNumberKey === key) {
+        return player._lanTeamNumberBadge;
+    }
+    _lanDisposeTeamNumberLabel(player);
+
+    const texture = _lanTeamNumberTexture(team, teamNumber);
+    if (!texture) return null;
+    const geometry = new THREE.PlaneGeometry(0.24, 0.24);
+    const material = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        alphaTest: 0.04,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        toneMapped: false,
+    });
+    const badge = new THREE.Group();
+    badge.name = `lan-team-number-${team}-${teamNumber}`;
+    badge.position.set(0, 1.27, 0);
+    badge.userData.geometry = geometry;
+    badge.userData.material = material;
+    badge.userData.lanTeamNumber = teamNumber;
+    badge.userData.lanTeam = team;
+
+    const front = new THREE.Mesh(geometry, material);
+    front.position.z = -0.163;
+    front.rotation.y = Math.PI;
+    const back = new THREE.Mesh(geometry, material);
+    back.position.z = 0.163;
+    badge.add(front, back);
+    badge.traverse(object => {
+        if (!object.isMesh) return;
+        object.castShadow = false;
+        object.receiveShadow = false;
+    });
+
+    player.mesh.add(badge);
+    player._lanTeamNumberBadge = badge;
+    player._lanTeamNumberKey = key;
+    return badge;
 }
 
 function _lanPrepareHitMeshes(player) {
@@ -214,33 +451,72 @@ async function _lanUpdateRoomInvite(room, isOwner) {
 async function _lanCopyDomain(value, emptyMessage, successMessage) {
     if (!value) {
         lanNotify(emptyMessage);
-        return;
+        return false;
     }
-    try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
+    let copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
             await navigator.clipboard.writeText(value);
-        } else {
-            const helper = document.createElement('textarea');
+            copied = true;
+        } catch {}
+    }
+    if (!copied && window.electronAPI && typeof window.electronAPI.copyText === 'function') {
+        try {
+            const result = await window.electronAPI.copyText(value);
+            copied = !result || result.ok !== false;
+        } catch {}
+    }
+    if (!copied) {
+        let helper = null;
+        try {
+            helper = document.createElement('textarea');
             helper.value = value;
             helper.style.position = 'fixed';
+            helper.style.left = '-9999px';
             helper.style.opacity = '0';
+            helper.style.pointerEvents = 'none';
+            helper.setAttribute('readonly', '');
             document.body.appendChild(helper);
+            helper.focus({ preventScroll: true });
             helper.select();
-            document.execCommand('copy');
-            helper.remove();
+            helper.setSelectionRange(0, value.length);
+            copied = document.execCommand('copy');
+        } catch {} finally {
+            if (helper) helper.remove();
         }
+    }
+    if (!copied) {
+        lanNotify('复制失败，请手动选择联机码');
+        return false;
+    }
+    try {
         lanNotify(successMessage);
+        return true;
     } catch {
         lanNotify('复制失败，请手动选择联机码');
+        return false;
     }
 }
 
 async function _lanCopyInviteCode() {
-    await _lanCopyDomain(
+    const button = _lanEl('lanCopyInviteBtn');
+    const hadCode = !!LAN.inviteCode;
+    const copied = await _lanCopyDomain(
         LAN.inviteCode,
         '当前没有可复制的局域网联机码',
         '局域网联机码已复制'
     );
+    if (!button) return;
+    const defaultLabel = button.dataset.defaultLabel || button.textContent.trim();
+    button.dataset.defaultLabel = defaultLabel;
+    clearTimeout(button._copyFeedbackTimer);
+    button.classList.toggle('is-copied', copied);
+    button.classList.toggle('is-copy-error', !copied);
+    button.textContent = copied ? '已复制' : (hadCode ? '复制失败' : '暂无联机码');
+    button._copyFeedbackTimer = setTimeout(() => {
+        button.textContent = defaultLabel;
+        button.classList.remove('is-copied', 'is-copy-error');
+    }, 1600);
 }
 
 function _lanReturnToMainAfterHostExit(message) {
@@ -252,6 +528,10 @@ function _lanReturnToMainAfterHostExit(message) {
     LAN.connectionLostTimer = 0;
     LAN.reconnectPending = false;
     LAN.active = false;
+    window.LAN_HUB_reset?.('disconnect');
+    _lanResetSharingan('host-exit');
+    LAN.flashViewStates.clear();
+    window.LAN_OBSERVER_reset?.();
     if (LAN.mode === 'survival' && typeof LAN_SURVIVAL_stop === 'function') {
         LAN_SURVIVAL_stop();
     }
@@ -282,6 +562,9 @@ function _lanReturnToMainAfterHostExit(message) {
 function _lanHandleConnectionLost() {
     if (!LAN.room || LAN.hostExitHandled) return;
     LAN.active = false;
+    window.LAN_HUB_reset?.('disconnect');
+    _lanResetSharingan('connection-lost');
+    LAN.flashViewStates.clear();
     LAN.reconnectPending = true;
     lanNotify('与房主连接中断，正在尝试重连…', 4000);
     if (LAN.connectionLostTimer) return;
@@ -320,8 +603,9 @@ function _lanSyncRoomMap(room, isOwner) {
     if (!picker || !select) return;
 
     const survival = room.mode === 'survival';
-    const canEdit = isOwner && room.phase === 'lobby' && !survival;
-    const mapId = survival ? 'battlefield' : room.mapId;
+    const mutation = room.mode === 'mutation';
+    const canEdit = isOwner && room.phase === 'lobby' && !survival && !mutation;
+    const mapId = survival ? 'battlefield' : (mutation ? 'mutation_hub' : room.mapId);
     picker.classList.toggle('readonly', !canEdit);
     picker.setAttribute('aria-label', `当前地图：${LAN_MAP_NAMES[mapId] || mapId}`);
     select.value = mapId;
@@ -352,11 +636,18 @@ function _lanRenderLobby(room) {
     const me = room.players.find(p => p.id === LAN.selfId);
     const isOwner = room.ownerId === LAN.selfId;
     const survival = (room.mode || 'team') === 'survival';
+    const ffa = (room.mode || 'team') === 'ffa';
+    const mutation = (room.mode || 'team') === 'mutation';
+    const singleRoster = survival || ffa || mutation;
     const lobbyActive = room.phase === 'lobby';
     if (_lanEl('lanLobbySubtitle')) {
         _lanEl('lanLobbySubtitle').textContent = survival
             ? '单队合作 · 最多 10 人 · 波次生存'
-            : '蓝队 vs 红队 · 每队最多 5 人';
+            : (ffa
+                ? '个人乱斗 · 最多 10 人 · 30 击杀获胜'
+                : (mutation
+                    ? '异变轮战 · 初始 50 能量 · 失败扣除 10'
+                    : '蓝队 vs 红队 · 每队最多 5 人'));
     }
     const codeEl = _lanEl('lanRoomCode');
     if (codeEl) codeEl.textContent = room.code;
@@ -370,25 +661,27 @@ function _lanRenderLobby(room) {
     const redPanel = document.querySelector('.lan-team.red');
     const teamsPanel = document.querySelector('.lan-teams');
     const versus = _lanEl('lanVersus');
-    if (teamsPanel) teamsPanel.classList.toggle('survival', survival);
-    if (redPanel) redPanel.style.display = survival ? 'none' : '';
-    if (versus) versus.style.display = survival ? 'none' : '';
+    if (teamsPanel) teamsPanel.classList.toggle('survival', singleRoster);
+    if (redPanel) redPanel.style.display = singleRoster ? 'none' : '';
+    if (versus) versus.style.display = singleRoster ? 'none' : '';
     const blueTitle = document.querySelector('.lan-team.blue .lan-team-title span:first-child');
-    if (blueTitle) blueTitle.textContent = survival ? '生 存 小 队' : '蓝 队';
-    if (_lanEl('lanSwitchBlue')) _lanEl('lanSwitchBlue').style.display = survival ? 'none' : '';
-    if (_lanEl('lanSwitchRed')) _lanEl('lanSwitchRed').style.display = survival ? 'none' : '';
+    if (blueTitle) blueTitle.textContent = survival
+        ? '生 存 小 队'
+        : (ffa ? '乱 斗 玩 家' : (mutation ? '参 赛 玩 家' : '蓝 队'));
+    if (_lanEl('lanSwitchBlue')) _lanEl('lanSwitchBlue').style.display = singleRoster ? 'none' : '';
+    if (_lanEl('lanSwitchRed')) _lanEl('lanSwitchRed').style.display = singleRoster ? 'none' : '';
     if (_lanEl('lanSwitchBlue')) _lanEl('lanSwitchBlue').disabled = !lobbyActive;
     if (_lanEl('lanSwitchRed')) _lanEl('lanSwitchRed').disabled = !lobbyActive;
 
-    for (const team of (survival ? ['blue'] : ['blue', 'red'])) {
+    for (const team of (singleRoster ? ['blue'] : ['blue', 'red'])) {
         const list = _lanEl(team === 'blue' ? 'lanBlueList' : 'lanRedList');
         const count = _lanEl(team === 'blue' ? 'lanBlueCount' : 'lanRedCount');
-        const players = survival ? room.players : room.players.filter(p => p.team === team);
-        const maxSlots = survival ? 10 : 5;
+        const players = singleRoster ? room.players : room.players.filter(p => p.team === team);
+        const maxSlots = singleRoster ? 10 : 5;
         if (count) count.textContent = `${players.length} / ${maxSlots}`;
         if (!list) continue;
         list.innerHTML = '';
-        list.classList.toggle('survival', survival);
+        list.classList.toggle('survival', singleRoster);
         for (let i = 0; i < maxSlots; i++) {
             const player = players[i];
             if (!player) {
@@ -404,7 +697,7 @@ function _lanRenderLobby(room) {
                     empty.innerHTML = `
                         <span class="lan-seat-number">${i + 1}</span>
                         <span class="lan-empty-icon">+</span>
-                        <span>${survival ? '等待队友加入' : '等待玩家或电脑加入'}</span>
+                        <span>${singleRoster ? '等待玩家加入' : '等待玩家或电脑加入'}</span>
                     `;
                 }
                 list.appendChild(empty);
@@ -446,11 +739,12 @@ function _lanRenderLobby(room) {
         _lanEl('lanReadyBtn').disabled = !lobbyActive;
     }
     if (_lanEl('lanStartBtn')) {
-        const blueCount = survival ? room.players.length : room.players.filter(p => p.team === 'blue').length;
-        const redCount = survival ? 1 : room.players.filter(p => p.team === 'red').length;
+        const blueCount = singleRoster ? room.players.length : room.players.filter(p => p.team === 'blue').length;
+        const redCount = singleRoster ? 1 : room.players.filter(p => p.team === 'red').length;
         const allReady = room.players.length >= 2 && room.players.every(p => p.ready);
-        const enoughPlayers = survival ? room.players.length >= 1 : room.players.length >= 2;
-        const readyForMode = survival ? room.players.every(p => p.ready) : allReady;
+        const enoughPlayers = mutation ? room.players.length >= 2
+            : (singleRoster ? room.players.length >= 1 : room.players.length >= 2);
+        const readyForMode = singleRoster ? room.players.every(p => p.ready) : allReady;
         _lanEl('lanStartBtn').style.display = isOwner ? '' : 'none';
         _lanEl('lanStartBtn').disabled = !lobbyActive
             || !(blueCount > 0 && redCount > 0 && enoughPlayers && readyForMode);
@@ -461,10 +755,10 @@ function _lanRenderLobby(room) {
 
 function _lanPreloadKey(room) {
     if (!room) return '';
-    const mode = room.mode === 'survival' ? 'survival' : 'team';
+    const mode = room.mode || 'team';
     const mapId = mode === 'survival'
         ? 'battlefield'
-        : (room.mapId || 'battlefield');
+        : (mode === 'mutation' ? 'mutation_hub' : (room.mapId || 'battlefield'));
     return `${mode}:${mapId}:${_lanRemoteWeaponDetail()}`;
 }
 
@@ -481,7 +775,9 @@ async function _lanRunFullPreload(room, key) {
     }
 
     const survival = room.mode === 'survival';
-    const mapId = survival ? 'battlefield' : (room.mapId || 'battlefield');
+    const mapId = survival
+        ? 'battlefield'
+        : (room.mode === 'mutation' ? 'mutation_hub' : (room.mapId || 'battlefield'));
     const taskMode = _lanTaskMode(room.mode);
     const tasks = buildTasks(mapId, taskMode);
     if (!Array.isArray(tasks) || tasks.length === 0) {
@@ -833,11 +1129,13 @@ function _lanGetSpawn(team, slot) {
 
 function _lanGetStateSpawn(state) {
     const x = Number(state?.spawnX);
+    const y = Number(state?.spawnY);
     const z = Number(state?.spawnZ);
     const yaw = Number(state?.spawnYaw);
     if (Number.isFinite(x) && Number.isFinite(z)) {
         return {
             x,
+            y: Number.isFinite(y) ? y : null,
             z,
             yaw: Number.isFinite(yaw) ? yaw : 0,
         };
@@ -847,11 +1145,13 @@ function _lanGetStateSpawn(state) {
 
 function _lanDisposeRemote(player) {
     if (!player) return;
+    _lanDisposeTeamNumberLabel(player);
     if (window.PHYSICS && player) {
         try { window.PHYSICS.removePlayerBody(player); } catch {}
     }
-    if (player.mesh) {
-        player.mesh.traverse(object => {
+    for (const visualRoot of [player.mesh, player.mutationGhostVm]) {
+        if (!visualRoot) continue;
+        visualRoot.traverse(object => {
             if (!object.isMesh) return;
             if (object.geometry) object.geometry.dispose();
             const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -873,6 +1173,369 @@ function _lanClearRemotes() {
     for (const player of LAN.models.values()) _lanDisposeRemote(player);
     LAN.models.clear();
     LAN.playerStates.clear();
+    LAN.flashViewStates.clear();
+}
+
+function _lanMutationSpectatorCandidates() {
+    const result = [];
+    const seen = new Set();
+    const add = id => {
+        if (id == null || seen.has(id) || id === LAN.selfId) return;
+        seen.add(id);
+        const state = LAN.playerStates.get(id);
+        if (!state
+            || !state.alive
+            || state.downed
+            || state.observer
+            || state.connected === false
+            || state.mutationEliminated) {
+            return;
+        }
+        result.push(state);
+    };
+    for (const player of LAN.room?.players || []) add(player.id);
+    for (const state of LAN.playerStates.values()) add(state.id);
+    return result;
+}
+
+function _lanChooseMutationSpectateState(excludeId = null) {
+    const candidates = _lanMutationSpectatorCandidates();
+    if (candidates.length === 0) return null;
+    const excluded = excludeId ?? LAN.spectateNetId;
+    const index = candidates.findIndex(state => state.id === excluded);
+    if (index < 0) return candidates[0];
+    for (let offset = 1; offset <= candidates.length; offset++) {
+        const candidate = candidates[(index + offset) % candidates.length];
+        if (candidate.id !== excludeId) return candidate;
+    }
+    return candidates[0];
+}
+
+function _lanMutationSpectatorPrepareScene(mapId) {
+    if (!mapId) return false;
+    const safeMapId = mapId === 'mutation_hub' ? 'mutation_hub' : mapId;
+    const changed = typeof getCurrentMapId === 'function'
+        ? getCurrentMapId() !== safeMapId
+        : LAN.mapId !== safeMapId;
+    if (!changed) {
+        LAN.mapId = safeMapId;
+        return false;
+    }
+    _lanResetSharingan('mutation-spectate-scene');
+    window.SECURITY_SetSpectateController?.(null);
+    if (typeof loadMap === 'function') {
+        loadMap(safeMapId);
+    }
+    for (const player of LAN.models.values()) _lanDisposeRemote(player);
+    LAN.models.clear();
+    clearAllSmokes?.();
+    clearAllFlashes?.();
+    clearAllBulletHoles?.();
+    resetBarrels?.();
+    LAN.mapId = safeMapId;
+    LAN.phase = safeMapId === 'mutation_hub' ? 'mutation_hub' : 'mutation_duel';
+    p1.baseVisible = false;
+    p1.mesh.visible = false;
+    p1.vm.visible = false;
+    p1.deadUntil = Infinity;
+    LAN.spawnReady = false;
+    running = true;
+    gameState = 'combat';
+    return changed;
+}
+
+function _lanMutationSpectatorRefreshModels(targetState = null) {
+    const target = targetState || _lanEnsureMutationSpectateTarget(true);
+    if (!target) {
+        for (const player of LAN.models.values()) _lanDisposeRemote(player);
+        LAN.models.clear();
+        LAN.mutationSpectatePairingId = null;
+        return null;
+    }
+
+    const targetMapId = target.mapId || 'mutation_hub';
+    _lanMutationSpectatorPrepareScene(targetMapId);
+    LAN.mutationSpectatePairingId = target.pairingId || null;
+    const watchedIds = new Set();
+    for (const state of LAN.playerStates.values()) {
+        if (state.id === LAN.selfId || state.observer) continue;
+        if ((state.mapId || 'mutation_hub') !== targetMapId) continue;
+        const watched = state.id === target.id
+            || (!!target.pairingId && state.pairingId === target.pairingId);
+        if (!watched) continue;
+        _lanSyncRemote(state, !LAN.models.has(state.id));
+        const player = LAN.models.get(state.id);
+        const flashView = LAN.flashViewStates.get(String(state.id));
+        if (player && flashView) {
+            player.flashUntil = Number(flashView.flashUntil) || 0;
+            player.flashEffectSkin = flashView.effectSkin || 'default';
+        }
+        watchedIds.add(state.id);
+    }
+    for (const [id, player] of LAN.models) {
+        if (watchedIds.has(id)) continue;
+        _lanDisposeRemote(player);
+        LAN.models.delete(id);
+    }
+    return LAN.models.get(target.id) || null;
+}
+
+function _lanEnsureMutationSpectateTarget(notify = true) {
+    if (!LAN.mutationSpectating) return null;
+    const previousTargetId = LAN.spectateNetId;
+    let target = LAN.playerStates.get(LAN.spectateNetId) || null;
+    const valid = state => !!state
+        && state.id !== LAN.selfId
+        && state.alive
+        && !state.downed
+        && !state.observer
+        && state.connected !== false
+        && !state.mutationEliminated;
+    if (!valid(target)) {
+        target = _lanChooseMutationSpectateState();
+        if (previousTargetId !== (target?.id ?? null)) {
+            _lanFinishSharingan('spectate-target');
+        }
+        LAN.spectateNetId = target ? target.id : null;
+        LAN.mutationSpectatePairingId = target?.pairingId || null;
+        LAN.spectateWeaponKey = null;
+        LAN.spectateSkinId = null;
+        if (target && notify) {
+            lanNotify(`正在观战：${_lanMutationName(target.id)} · 左键切换`, 1800);
+        }
+    }
+    if (!target) {
+        p1.vm.visible = false;
+        window.SECURITY_SetSpectateController?.(null);
+        return null;
+    }
+    const targetMapId = target.mapId || 'mutation_hub';
+    if (LAN.mapId !== targetMapId
+        || (typeof getCurrentMapId === 'function' && getCurrentMapId() !== targetMapId)) {
+        _lanMutationSpectatorPrepareScene(targetMapId);
+    }
+    return target;
+}
+
+function _lanMutationSetScene(mapId, spawn, active = true, options = {}) {
+    if (!mapId || typeof loadMap !== 'function') return;
+    const preserveCombat = !!options.preserveCombat;
+    const combatSnapshot = preserveCombat ? {
+        hp: p1.hp,
+        armor: p1.armor,
+        maxHp: p1.maxHp,
+        weaponKey: p1.weaponKey,
+        ammo: p1.ammo,
+        reserve: p1.reserve,
+        weaponAmmo: p1.weaponAmmo
+            ? Object.fromEntries(Object.entries(p1.weaponAmmo).map(([key, value]) => [
+                key,
+                { ammo: value.ammo, reserve: value.reserve },
+            ]))
+            : null,
+        medkits: p1.medkits,
+        smokeCharges: p1.smokeCharges,
+        flashCharges: p1.flashCharges,
+    } : null;
+    window.LAN_HUB_reset?.('mutation-scene');
+    _lanResetSharingan('mutation-scene');
+    LAN.mutationSpectating = false;
+    LAN.mutationSpectatePairingId = null;
+    window.LAN_OBSERVER_reset?.();
+    if (typeof LAN_AI_reset === 'function') LAN_AI_reset();
+    window.SECURITY_SetSpectateController?.(null);
+    if (getCurrentMapId() !== mapId || spawn?.forceReload) loadMap(mapId);
+    for (const player of LAN.models.values()) _lanDisposeRemote(player);
+    LAN.models.clear();
+    LAN.playerStates.clear();
+    LAN.flashViewStates.clear();
+    LAN.mapId = mapId;
+    const safeSpawn = spawn || window.currentMapSpawns?.p1 || { x: 0, y: 0, z: 0, yaw: 0 };
+    p1.spawn.x = Number(safeSpawn.x) || 0;
+    p1.spawn.z = Number(safeSpawn.z) || 0;
+    p1.spawn.yaw = Number(safeSpawn.yaw) || 0;
+    resetPlayer(p1, performance.now());
+    if (combatSnapshot) {
+        const weaponKey = combatSnapshot.weaponKey || p1.primaryWeaponKey || 'rifle';
+        setWeapon(p1, weaponKey);
+        p1.weaponAmmo = combatSnapshot.weaponAmmo || p1.weaponAmmo;
+        p1.ammo = Math.max(0, Number(combatSnapshot.ammo) || 0);
+        p1.reserve = Math.max(0, Number(combatSnapshot.reserve) || 0);
+        p1.hp = Math.max(1, Number(combatSnapshot.hp) || HP_MAX);
+        p1.maxHp = Math.max(100, Number(combatSnapshot.maxHp) || HP_MAX);
+        p1.armor = Math.max(0, Number(combatSnapshot.armor) || 0);
+        p1.medkits = Math.max(0, Number(combatSnapshot.medkits) || 0);
+        p1.smokeCharges = Math.max(0, Number(combatSnapshot.smokeCharges) || 0);
+        p1.flashCharges = Math.max(0, Number(combatSnapshot.flashCharges) || 0);
+    }
+    const y = mapId === 'desert'
+        ? terrainGroundAt(p1.spawn.x, p1.spawn.z)
+        : (Number(safeSpawn.y) || 0);
+    p1.pos.set(p1.spawn.x, y, p1.spawn.z);
+    p1.prevY = y;
+    p1.vy = 0;
+    p1.onGround = true;
+    p1.mesh.position.copy(p1.pos);
+    p1.cam.position.set(p1.spawn.x, y + p1.eyeH, p1.spawn.z);
+    p1.cam.rotation.set(0, p1.spawn.yaw, 0);
+    p1.team = 'mutation';
+    p1.mat.color.setHex(0xd54a3a);
+    p1.baseVisible = active;
+    p1.mesh.visible = active;
+    p1.vm.visible = active;
+    p1.deadUntil = 0;
+    if (typeof window.DEATH_TRANSITION_reset === 'function') {
+        window.DEATH_TRANSITION_reset();
+    }
+    p1.invulnUntil = 0;
+    LAN.active = true;
+    LAN.mode = 'mutation';
+    LAN.spawnReady = active;
+    LAN.spectateNetId = null;
+    LAN.lastStateSentAt = 0;
+    running = true;
+    if (window.PHYSICS?.isReady?.()) {
+        try { window.PHYSICS.teleportPlayerBody(p1); } catch {}
+    }
+    clearAllSmokes?.();
+    clearAllFlashes?.();
+    clearAllBulletHoles?.();
+    resetBarrels?.();
+    window.LAN_MUTATION_SKILLS_onSceneChange?.(mapId, options);
+}
+
+function _lanMutationHubAssign(msg) {
+    if (!msg || LAN.mode !== 'mutation') return;
+    _lanHideRoundReport(true);
+    LAN.mutationSelf = {
+        ...msg,
+        mapId: 'mutation_hub',
+        hub: true,
+        waitingOnHub: false,
+    };
+    if (msg.active !== false) {
+        LAN.mutationSpectating = false;
+        LAN.mutationSpectatePairingId = null;
+    }
+    LAN.mutationDriverForAI = [];
+    const remainingSmoke = Math.max(0, Math.floor(Number(p1.smokeCharges) || 0));
+    const remainingFlash = Math.max(0, Math.floor(Number(p1.flashCharges) || 0));
+    const preservePosition = !!msg.preservePosition
+        && typeof getCurrentMapId === 'function'
+        && getCurrentMapId() === 'mutation_hub';
+    if (!preservePosition) {
+        _lanMutationSetScene('mutation_hub', msg.spawn, msg.active !== false);
+    } else {
+        LAN.mapId = 'mutation_hub';
+        LAN.active = true;
+        LAN.spectateNetId = null;
+        if (msg.active !== false) {
+            p1.baseVisible = true;
+            p1.mesh.visible = true;
+            p1.vm.visible = true;
+            p1.deadUntil = 0;
+            LAN.spawnReady = true;
+        }
+    }
+    p1.smokeCharges = remainingSmoke;
+    p1.flashCharges = remainingFlash;
+    LAN.phase = 'mutation_hub';
+    gameState = msg.active === false ? 'roundEnd' : 'combat';
+    if (msg.active === false) {
+        LAN.mutationSpectating = true;
+        LAN.mutationSpectatePairingId = null;
+        p1.baseVisible = false;
+        p1.mesh.visible = false;
+        p1.vm.visible = false;
+        p1.deadUntil = Infinity;
+        LAN.spawnReady = false;
+        _clearInputs?.();
+    } else {
+        if (msg.bye) lanNotify('本轮轮空 · 可在集结平台活动', 1800);
+    }
+}
+
+function _lanMutationDuelAssign(msg) {
+    if (!msg || LAN.mode !== 'mutation') return;
+    LAN.mutationSpectating = false;
+    LAN.mutationSpectatePairingId = null;
+    LAN.mutationSelf = {
+        ...msg,
+        hub: false,
+        waitingOnHub: false,
+        active: true,
+        bye: false,
+    };
+    LAN.mutationDriverForAI = msg.aiDriverId === LAN.selfId && msg.opponentIsAI
+        ? [msg.opponentId]
+        : [];
+    _lanMutationSetScene(msg.mapId, msg.spawn, true);
+    LAN.phase = 'mutation_loading';
+    gameState = 'prep';
+    document.body.classList.add('in-game');
+    lanNotify(`第 ${msg.round} 轮 · 对手：${msg.opponentName}`, 1800);
+    LANNET.send({ type: 'mutationMapReady', pairingId: msg.pairingId });
+}
+
+function _lanMutationPairingReturn(msg) {
+    if (!msg || LAN.mode !== 'mutation') return;
+    _lanHideRoundReport(true);
+    window.LAN_MUTATION_SKILLS_onPairingReturn?.();
+    const active = msg.active !== false;
+    LAN.mutationSelf = {
+        ...msg,
+        mapId: 'mutation_hub',
+        hub: true,
+        waitingOnHub: true,
+        bye: false,
+    };
+    LAN.mutationDriverForAI = [];
+    const remainingSmoke = Math.max(0, Math.floor(Number(p1.smokeCharges) || 0));
+    const remainingFlash = Math.max(0, Math.floor(Number(p1.flashCharges) || 0));
+    _lanMutationSetScene('mutation_hub', msg.spawn, active);
+    p1.smokeCharges = remainingSmoke;
+    p1.flashCharges = remainingFlash;
+    LAN.phase = 'mutation_hub';
+    gameState = active ? 'combat' : 'roundEnd';
+    stateEndTime = 0;
+    if (!active) {
+        LAN.mutationSpectating = true;
+        LAN.mutationSpectatePairingId = null;
+        p1.baseVisible = false;
+        p1.mesh.visible = false;
+        p1.vm.visible = false;
+        p1.deadUntil = Infinity;
+        LAN.spawnReady = false;
+        _clearInputs?.();
+        _lanEnsureMutationSpectateTarget();
+        return;
+    }
+    if (msg.reason === 'timeout') {
+        lanNotify('超时 · 双方各扣除 10 点能量', 2200);
+    } else if (msg.winnerId === LAN.selfId) {
+        lanNotify('本轮胜利 · 已返回集结平台', 1800);
+    } else if (Array.isArray(msg.loserIds) && msg.loserIds.includes(LAN.selfId)) {
+        lanNotify('本轮落败 · 已返回集结平台', 1800);
+    }
+}
+
+function _lanMutationPrepStart(msg) {
+    if (!msg || LAN.mode !== 'mutation') return;
+    if (LAN.mutationSelf?.hub || LAN.mutationSelf?.bye) return;
+    LAN.phase = 'mutation_prep';
+    gameState = 'prep';
+    stateEndTime = performance.now() + Math.max(0, Number(msg.phaseRemain) || 0);
+}
+
+function _clearInputs() {
+    if (typeof keys !== 'undefined' && keys) {
+        for (const code in keys) keys[code] = false;
+    }
+    if (typeof mouse !== 'undefined' && mouse) {
+        mouse.leftDown = false;
+        mouse.rightDown = false;
+        mouse.aim = false;
+    }
 }
 
 function _lanDisposeWeaponModel(root, player) {
@@ -938,16 +1601,107 @@ function _lanInstallSimpleWeapon(player, weaponKey = 'rifle') {
 }
 window.LAN_installSimpleWeapon = _lanInstallSimpleWeapon;
 
+function _lanMutationSkillVisualMode(state) {
+    if (LAN.mode !== 'mutation') return 'normal';
+    if (state?.mutationSkillState === 'cloveWait'
+        || state?.mutationSkillState === 'omenShift') return 'hidden';
+    if (state?.mutationSkillState === 'cloveRevive') return 'ghost';
+    return 'normal';
+}
+
+function _lanSyncMutationPhoenixStatus(player, state, now = performance.now()) {
+    if (!player) return;
+    const active = state?.mutationSkillState === 'phoenixMark'
+        && Number(state.mutationSkillRemain) > 0;
+    if (!active) {
+        player.phoenixUltUntil = 0;
+        player._mutationPhoenixActive = false;
+        return;
+    }
+    const remain = Math.max(1, Number(state.mutationSkillRemain) || 0);
+    if (!player._mutationPhoenixActive) {
+        player.phoenixUltDuration = remain;
+    }
+    player._mutationPhoenixActive = true;
+    player.phoenixUltUntil = now + remain;
+}
+
+function _lanApplyMutationSkillVisual(player, state, isSelf = false) {
+    if (!player) return 'normal';
+    if (LAN.mode !== 'mutation') {
+        player.mutationTargetable = true;
+        return 'normal';
+    }
+    const mode = _lanMutationSkillVisualMode(state);
+    const previous = player.mutationSkillVisualMode || 'normal';
+    player.mutationSkillVisualMode = mode;
+    player.mutationTargetable = mode === 'normal';
+    window.PLAYER_SetMutationVisualMode?.(player, mode);
+
+    if (!isSelf) return mode;
+
+    if (mode === 'hidden') {
+        const cloveHidden = state?.mutationSkillState === 'cloveWait';
+        player.baseVisible = false;
+        if (cloveHidden) player.hp = 0;
+        player.aiming = false;
+        player.aimStage = 0;
+        if (player.input) {
+            player.input.forward = 0;
+            player.input.right = 0;
+            player.input.jump = false;
+            player.input.crouch = false;
+            player.input.fire = false;
+            player.input.aim = false;
+            player.input.triggerPressed = false;
+        }
+        if (typeof mouse !== 'undefined') {
+            mouse.leftDown = false;
+            mouse.aim = false;
+        }
+        if (cloveHidden
+            && previous !== 'hidden'
+            && typeof window.DEATH_TRANSITION_start === 'function') {
+            window.DEATH_TRANSITION_start();
+        }
+    } else if (mode === 'ghost') {
+        player.baseVisible = true;
+        player.deadUntil = 0;
+        player.hp = 0;
+        player.aiming = false;
+        player.aimStage = 0;
+        if (player.input) {
+            player.input.fire = false;
+            player.input.aim = false;
+            player.input.triggerPressed = false;
+        }
+        if (previous !== 'ghost') {
+            window.DEATH_TRANSITION_reset?.();
+        }
+    } else if ((previous === 'ghost' || previous === 'hidden') && state?.alive) {
+        player.deadUntil = 0;
+        player.baseVisible = true;
+        if (previous === 'ghost') window.DEATH_TRANSITION_reset?.();
+    }
+    return mode;
+}
+
 function LAN_RefreshRemoteWeaponDetail() {
     const detail = _lanRemoteWeaponDetail();
     for (const player of LAN.models.values()) {
+        if (typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+            && window.LAN_SHARINGAN_isRemoteFrozen(player.netId)) {
+            continue;
+        }
         const state = LAN.playerStates.get(player.netId);
         const weaponKey = state?.weapon || player.weaponKey || 'rifle';
         _lanInstallSimpleWeapon(player, weaponKey);
         if (player.gunHolder) {
             player.gunHolder.visible = player.baseVisible
                 && state?.alive !== false
-                && !player.rescuingTargetId;
+                && !player.rescuingTargetId
+                && player.mutationSkillVisualMode !== 'ghost'
+                && player.mutationSkillVisualMode !== 'hidden';
         }
     }
     LAN.preloadReadyKey = '';
@@ -969,6 +1723,10 @@ function _lanEnsureRemote(state) {
     player.netId = state.id;
     player.team = state.team;
     player.name = state.name;
+    player.teamNumber = state.teamNumber ?? null;
+    if (LAN.mode === 'ffa' || LAN.mode === 'mutation' || LAN.mode === 'survival') {
+        player.mat.color.setHex(_lanStatePlayerColor(state));
+    }
     player.skinIds = state.skins && typeof state.skins === 'object' ? state.skins : {};
     player._lanRemote = true;
     player._shadowDisabled = true;
@@ -980,6 +1738,7 @@ function _lanEnsureRemote(state) {
     player._netTargetHeight = HEIGHT_STAND;
     _lanPrepareHitMeshes(player);
     LAN.models.set(state.id, player);
+    _lanEnsureTeamNumberLabel(player, state);
     return player;
 }
 
@@ -988,6 +1747,8 @@ function _lanApplyRoundSpawn(players) {
     if (LAN.lastRoundKey === roundKey) return;
     LAN.lastRoundKey = roundKey;
     if (LAN.phase !== 'prep') return;
+    _lanResetSharingan('round-prep');
+    LAN.flashViewStates.clear();
     window.SECURITY_SetSpectateController?.(null);
 
     clearAllSmokes();
@@ -1009,16 +1770,38 @@ function _lanApplyRoundSpawn(players) {
                 window.DEATH_TRANSITION_reset();
             }
             resetPlayer(p1, now);
+            if (LAN.mode === 'ffa' && spawn.y !== null) {
+                const groundY = LAN.mapId === 'desert'
+                    ? terrainGroundAt(spawn.x, spawn.z)
+                    : spawn.y;
+                p1.pos.set(spawn.x, groundY, spawn.z);
+                p1.prevY = groundY;
+                p1.vy = 0;
+                p1.onGround = true;
+                p1.mesh.position.copy(p1.pos);
+                p1.cam.position.set(spawn.x, groundY + p1.eyeH, spawn.z);
+                if (window.PHYSICS?.isReady?.()) {
+                    try { window.PHYSICS.teleportPlayerBody(p1); } catch {}
+                }
+            }
             p1.netId = LAN.selfId;
+            p1.mutationSkillVisualMode = 'normal';
+            window.PLAYER_SetMutationVisualMode?.(p1, 'normal');
             p1.team = state.team;
-            p1.mat.color.setHex(_lanTeamColor(state.team));
+            p1.mat.color.setHex(_lanStatePlayerColor(state));
             _lanPrepareHitMeshes(p1);
             LAN.spectateNetId = null;
             _lanClearSpectatorViewModel();
             setWeapon(p1, p1.primaryWeaponKey || 'rifle');
         } else {
             const remote = _lanEnsureRemote(state);
-            remote.pos.set(spawn.x, terrainGroundAt(spawn.x, spawn.z), spawn.z);
+            remote.pos.set(
+                spawn.x,
+                LAN.mode === 'ffa' && spawn.y !== null && LAN.mapId !== 'desert'
+                    ? spawn.y
+                    : terrainGroundAt(spawn.x, spawn.z),
+                spawn.z
+            );
             remote.yaw = spawn.yaw;
             remote.pitch = 0;
             remote._netTargetPos.copy(remote.pos);
@@ -1026,6 +1809,8 @@ function _lanApplyRoundSpawn(players) {
             remote._netTargetPitch = 0;
             remote.deadUntil = 0;
             remote.baseVisible = true;
+            remote.mutationSkillVisualMode = 'normal';
+            window.PLAYER_SetMutationVisualMode?.(remote, 'normal');
             remote.mesh.position.copy(remote.pos);
             remote.mesh.rotation.y = remote.yaw;
         }
@@ -1038,6 +1823,11 @@ function _lanApplyRoundSpawn(players) {
 
 function _lanSyncSelf(state, players) {
     LAN.playerStates.set(state.id, state);
+    if ((state.downed || state.alive === false) && LAN.spectateNetId == null) {
+        _lanResetSharingan('local-dead');
+    }
+    window.LAN_OBSERVER_syncState?.(state);
+    const wasDead = p1.deadUntil === Infinity;
     p1.netId = LAN.selfId;
     p1.team = state.team;
     p1.maxHp = LAN.mode === 'survival' && Number(state.maxHp)
@@ -1045,6 +1835,27 @@ function _lanSyncSelf(state, players) {
         : HP_MAX;
     p1.hp = state.hp;
     p1.armor = state.armor;
+    if (LAN.mode === 'ffa') {
+        p1.invulnUntil = performance.now() + Math.max(0, Number(state.invulnRemain) || 0);
+    }
+    if (LAN.mode === 'ffa' && state.alive && wasDead) {
+        const y = LAN.mapId === 'desert'
+            ? terrainGroundAt(state.x, state.z)
+            : (Number(state.y) || 0);
+        if (typeof window.DEATH_TRANSITION_reset === 'function') {
+            window.DEATH_TRANSITION_reset();
+        }
+        p1.pos.set(state.x, y, state.z);
+        p1.prevY = y;
+        p1.vy = 0;
+        p1.onGround = true;
+        p1.deadUntil = 0;
+        p1.baseVisible = true;
+        p1.mesh.position.copy(p1.pos);
+        p1.cam.position.set(state.x, y + p1.eyeH, state.z);
+        p1.cam.rotation.set(0, Number(state.yaw) || 0, 0);
+        LAN.spectateNetId = null;
+    }
     if (state.vulnerableRemain > 0) {
         p1.vulnerableUntil = performance.now() + state.vulnerableRemain;
     }
@@ -1052,8 +1863,10 @@ function _lanSyncSelf(state, players) {
         p1.stunUntil = performance.now() + state.stunRemain;
     }
     p1.downed = !!state.downed;
-    p1.mat.color.setHex(_lanTeamColor(state.team));
+    _lanSyncMutationPhoenixStatus(p1, state);
+    p1.mat.color.setHex(_lanStatePlayerColor(state));
     _lanPrepareHitMeshes(p1);
+    _lanEnsureTeamNumberLabel(p1, state);
 
     if (state.downed) {
         p1.hp = 0;
@@ -1061,6 +1874,15 @@ function _lanSyncSelf(state, players) {
         p1.baseVisible = false;
         p1.aiming = false;
         p1.aimStage = 0;
+        p1.reloadEnd = 0;
+        p1.boltEnd = 0;
+        p1.equipEnd = 0;
+        if (p1.weapon && p1.weapon.mag > 0) {
+            p1.ammo = p1.weapon.mag;
+            p1.reserve = p1.weapon.startReserve;
+        }
+        p1.smokeCharges = SMOKE.maxPerRound;
+        p1.flashCharges = FLASH.maxPerRound;
         if (p1.input) {
             p1.input.fire = false;
             p1.input.aim = false;
@@ -1100,18 +1922,24 @@ function _lanSyncSelf(state, players) {
             mouse.aim = false;
         }
     }
+    _lanApplyMutationSkillVisual(p1, state, true);
 }
 
-function _lanSyncRemote(state) {
+function _lanSyncRemote(state, immediate = false) {
     LAN.playerStates.set(state.id, state);
     const player = _lanEnsureRemote(state);
     player.team = state.team;
     player.name = state.name;
+    player.mat.color.setHex(_lanStatePlayerColor(state));
     player.hp = state.hp;
     player.armor = state.armor;
+    if (LAN.mode === 'ffa') {
+        player.invulnUntil = performance.now() + Math.max(0, Number(state.invulnRemain) || 0);
+    }
     player.vulnerableUntil = state.vulnerableRemain > 0
         ? performance.now() + state.vulnerableRemain
         : 0;
+    _lanSyncMutationPhoenixStatus(player, state);
     player.stunUntil = state.stunRemain > 0
         ? performance.now() + state.stunRemain
         : 0;
@@ -1143,9 +1971,14 @@ function _lanSyncRemote(state) {
     player.aiming = !player.rescuingTargetId && state.weapon !== 'knife';
     const connected = state.connected !== false;
     player.downed = !!state.downed;
-    player.baseVisible = (!!state.alive || !!state.downed) && connected;
+    const mutationVisualMode = _lanMutationSkillVisualMode(state);
+    player.baseVisible = (!!state.alive || !!state.downed)
+        && connected
+        && mutationVisualMode !== 'hidden';
     player.deadUntil = state.alive ? 0 : Infinity;
     player.mesh.visible = player.baseVisible;
+    player.teamNumber = state.teamNumber ?? null;
+    _lanEnsureTeamNumberLabel(player, state);
 
     const weaponKey = state.weapon || player.weaponKey || 'rifle';
     const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
@@ -1165,22 +1998,167 @@ function _lanSyncRemote(state) {
     if (player.gunHolder) {
         player.gunHolder.visible = player.baseVisible
             && !!state.alive
-            && !player.rescuingTargetId;
+            && !player.rescuingTargetId
+            && mutationVisualMode === 'normal';
+    }
+    _lanApplyMutationSkillVisual(player, state, false);
+
+    if (immediate && state.positionReady !== false) {
+        const height = Math.max(0.5, Number(state.height) || HEIGHT_STAND);
+        const yaw = Number(state.yaw) || 0;
+        const pitch = Number(state.pitch) || 0;
+        player.pos.set(Number(state.x) || 0, Number(state.y) || 0, Number(state.z) || 0);
+        player.prevY = player.pos.y;
+        player.vy = 0;
+        player.yaw = yaw;
+        player.pitch = pitch;
+        player.height = height;
+        player.eyeH = stanceEye(height);
+        player._netLastPacketAt = 0;
+        if (player._netVelocity) player._netVelocity.set(0, 0, 0);
+        player._netTargetPos.copy(player.pos);
+        player._netTargetYaw = yaw;
+        player._netTargetPitch = pitch;
+        player._netTargetHeight = height;
+        player.mesh.position.copy(player.pos);
+        player.mesh.rotation.set(0, yaw, 0);
+        player.mesh.scale.y = height / HEIGHT_STAND;
+        player.mesh.updateMatrixWorld(true);
     }
 }
 
-function _lanUpdateHUD(msg) {
-    LAN.phase = msg.phase;
+function _lanMutationName(id) {
+    const roomPlayer = LAN.room?.players?.find(player => player.id === id);
+    if (roomPlayer?.name) return roomPlayer.name;
+    const state = LAN.playerStates.get(id);
+    if (state?.name) return state.name;
+    return id === LAN.selfId ? (LAN.selfName || '玩家') : '玩家';
+}
+
+function _lanMutationCurrentPairing(mutation) {
+    const pairings = Array.isArray(mutation?.pairings) ? mutation.pairings : [];
+    const pairingId = mutation?.selfPairingId || LAN.mutationSelf?.pairingId;
+    if (pairingId) {
+        const matched = pairings.find(pairing => pairing.id === pairingId);
+        if (matched) return matched;
+    }
+    return pairings.find(pairing => pairing.playerIds?.includes(LAN.selfId)) || null;
+}
+
+function _lanUpdateMutationHUD(msg) {
+    const opponentEl = _lanEl('lanMutationOpponent');
+    if (!opponentEl) return;
+    const mutation = msg?.mutation
+        || (msg?.type === 'mutationState' ? msg : LAN.mutation)
+        || LAN.mutation;
+    if (LAN.mode !== 'mutation' || !mutation) {
+        opponentEl.style.display = 'none';
+        opponentEl.textContent = '';
+        return;
+    }
+    opponentEl.style.display = 'block';
+    const energy = mutation.energy || {};
+    const eliminated = Array.isArray(mutation.eliminated)
+        && mutation.eliminated.includes(LAN.selfId);
+    const pairing = _lanMutationCurrentPairing(mutation);
+    const selfBye = !!(mutation.selfBye || mutation.byeId === LAN.selfId
+        || LAN.mutationSelf?.bye);
+    if (eliminated) {
+        opponentEl.textContent = '能量耗尽 · 已淘汰';
+    } else if (selfBye) {
+        opponentEl.textContent = '本轮轮空';
+    } else if (pairing) {
+        const opponentId = pairing.playerIds.find(id => id !== LAN.selfId);
+        const opponentEnergy = Math.max(0, Number(energy[opponentId]) || 0);
+        let result = '';
+        if (pairing.resolved) {
+            result = pairing.reason === 'timeout'
+                ? ' · 本轮超时'
+                : (pairing.winnerId === LAN.selfId ? ' · 本轮胜利' : ' · 本轮落败');
+        }
+        opponentEl.textContent = `对手：${_lanMutationName(opponentId)} · 能量 ${opponentEnergy}${result}`;
+    } else {
+        opponentEl.textContent = '等待本轮配对';
+    }
+}
+
+function _lanResetMatchHud(mode = 'team') {
+    const hud = _lanEl('lanMatchHud');
+    const ffa = mode === 'ffa';
+    const mutation = mode === 'mutation';
+    if (hud) {
+        hud.classList.toggle('ffa', ffa);
+        hud.classList.toggle('mutation', mutation);
+        hud.classList.remove('respawn-wait');
+    }
+    for (const side of document.querySelectorAll('#lanMatchHud .lan-score-side')) {
+        side.style.display = ffa || mutation ? 'none' : '';
+    }
+    const opponentEl = _lanEl('lanMutationOpponent');
+    if (opponentEl) {
+        opponentEl.style.display = 'none';
+        opponentEl.textContent = '';
+    }
+    if (_lanEl('lanRoundTimer')) {
+        _lanEl('lanRoundTimer').textContent = '准备 00:00';
+    }
+    if (_lanEl('lanRoundNumber')) {
+        _lanEl('lanRoundNumber').textContent = ffa
+            ? '乱斗模式 · 准备'
+            : (mutation ? '异变轮战 · 准备' : '第 1 回合');
+    }
+}
+
+function _lanUpdateHUD(msg, phaseOverride = null) {
+    const displayPhase = phaseOverride || msg.phase;
+    LAN.phase = displayPhase;
     LAN.round = msg.round;
     LAN.blueScore = msg.blueScore;
     LAN.redScore = msg.redScore;
-    LAN.mapId = msg.mapId || LAN.mapId;
+    if (!LAN.mutationSpectating) {
+        LAN.mapId = msg.mapId || LAN.mapId;
+    }
+    const mode = msg.mode || LAN.mode;
+    LAN.mode = mode;
+    const ffa = mode === 'ffa';
+    const mutation = mode === 'mutation';
+    const players = msg.players || [];
+    const self = players.find(player => player.id === LAN.selfId);
+    const selfRespawning = ffa
+        && !self?.alive
+        && Math.max(0, Number(self?.respawnRemain) || 0) > 0;
+
+    _lanEl('lanMatchHud')?.classList.toggle('ffa', ffa);
+    _lanEl('lanMatchHud')?.classList.toggle('mutation', mutation);
+    _lanEl('lanMatchHud')?.classList.toggle('respawn-wait', selfRespawning);
+    for (const side of document.querySelectorAll('#lanMatchHud .lan-score-side')) {
+        side.style.display = ffa || mutation ? 'none' : '';
+    }
 
     if (_lanEl('lanBlueScore')) _lanEl('lanBlueScore').textContent = msg.blueScore;
     if (_lanEl('lanRedScore')) _lanEl('lanRedScore').textContent = msg.redScore;
-    if (_lanEl('lanRoundNumber')) _lanEl('lanRoundNumber').textContent = `第 ${msg.round} 回合`;
-
-    const players = msg.players || [];
+    if (_lanEl('lanRoundNumber')) {
+        if (ffa) {
+            const kills = Math.max(0, Number(self?.kills) || 0);
+            const deaths = Math.max(0, Number(self?.deaths) || 0);
+            const respawnSec = Math.ceil((Number(self?.respawnRemain) || 0) / 1000);
+            const invulnSec = Math.max(0, Number(self?.invulnRemain) || 0) / 1000;
+            _lanEl('lanRoundNumber').textContent = !self?.alive && respawnSec > 0
+                ? `${respawnSec} 秒后随机复活`
+                : (invulnSec > 0
+                    ? `无敌 ${invulnSec.toFixed(1)}s`
+                    : `击杀 ${kills} / ${msg.killTarget || 30} · 死亡 ${deaths}`);
+        } else if (mutation) {
+            const mutationData = msg.mutation || LAN.mutation || {};
+            const eliminatedCount = Array.isArray(mutationData.eliminated)
+                ? mutationData.eliminated.length
+                : 0;
+            const alive = Math.max(0, Object.keys(mutationData.energy || {}).length - eliminatedCount);
+            _lanEl('lanRoundNumber').textContent = `异变轮战 · 第 ${msg.round} 轮 · 存活 ${alive}`;
+        } else {
+            _lanEl('lanRoundNumber').textContent = `第 ${msg.round} 回合`;
+        }
+    }
     const blueAlive = players.filter(p => p.team === 'blue' && p.alive).length;
     const redAlive = players.filter(p => p.team === 'red' && p.alive).length;
     if (_lanEl('lanBlueAlive')) _lanEl('lanBlueAlive').textContent = `存活 ${blueAlive}`;
@@ -1192,60 +2170,246 @@ function _lanUpdateHUD(msg) {
         const minutes = Math.floor(totalSeconds / 60);
         const seconds = totalSeconds % 60;
         const countdown = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-        timer.textContent = msg.phase === 'prep' ? `准备 ${countdown}`
-            : msg.phase === 'round' ? `战斗 ${countdown}`
-            : msg.phase === 'roundEnd' ? '回合结束'
+        timer.textContent = displayPhase === 'prep' ? `准备 ${countdown}`
+            : displayPhase === 'ffa' ? `乱斗 ${countdown}`
+            : displayPhase === 'mutation_hub'
+                ? (LAN.mutationSelf?.waitingOnHub ? '等待其他分组' : `集结 ${countdown}`)
+            : displayPhase === 'mutation_loading' ? '地图载入'
+            : displayPhase === 'mutation_prep' ? `准备 ${countdown}`
+            : displayPhase === 'mutation_duel' ? `对决 ${countdown}`
+            : displayPhase === 'mutation_result' ? '本轮结算'
+            : displayPhase === 'round' ? `战斗 ${countdown}`
+            : displayPhase === 'roundEnd' ? '回合结束'
             : '比赛结束';
+    }
+    _lanUpdateMutationHUD(mutation ? msg : null);
+}
+
+function _lanApplyFfaRespawn(msg) {
+    if (!msg || LAN.mode !== 'ffa') return;
+    const x = Number(msg.x);
+    const serverY = Number(msg.y);
+    const z = Number(msg.z);
+    if (![x, z].every(Number.isFinite)) return;
+    const y = LAN.mapId === 'desert' ? terrainGroundAt(x, z) : (Number(serverY) || 0);
+    const invulnUntil = performance.now() + Math.max(0, Number(msg.invulnMs) || 0);
+    if (msg.playerId === LAN.selfId) {
+        _lanHideRoundReport(true);
+        const weaponKeys = ['rifle', 'revolver', 'sniper', 'shotgun', 'odin'];
+        p1.weaponAmmo = p1.weaponAmmo || {};
+        for (const key of weaponKeys) {
+            const config = window.getWeaponConfig?.(key);
+            if (!config) continue;
+            const reserve = Number.isFinite(Number(config.reserveMax))
+                ? Number(config.reserveMax)
+                : Number(config.startReserve) || 0;
+            p1.weaponAmmo[key] = { ammo: config.mag, reserve };
+        }
+        const heldAmmo = p1.weaponAmmo[p1.weaponKey];
+        if (heldAmmo) {
+            p1.ammo = heldAmmo.ammo;
+            p1.reserve = heldAmmo.reserve;
+        }
+        if (typeof window.closeWeaponPanel === 'function') {
+            window.closeWeaponPanel(false);
+        }
+        if (typeof window.DEATH_TRANSITION_reset === 'function') {
+            window.DEATH_TRANSITION_reset();
+        }
+        p1.pos.set(x, y, z);
+        p1.prevY = y;
+        p1.vy = 0;
+        p1.onGround = true;
+        p1.yaw = Number(msg.yaw) || 0;
+        p1.pitch = 0;
+        p1.maxHp = HP_MAX;
+        p1.hp = HP_MAX;
+        p1.armor = ARMOR_MAX;
+        p1.deadUntil = 0;
+        p1.invulnUntil = invulnUntil;
+        p1.baseVisible = true;
+        p1.downed = false;
+        p1.aiming = false;
+        p1.aimStage = 0;
+        p1.reloadEnd = 0;
+        p1.boltEnd = 0;
+        p1.equipEnd = 0;
+        p1.smokeCharges = SMOKE.maxPerRound;
+        p1.flashCharges = FLASH.maxPerRound;
+        p1.mesh.position.copy(p1.pos);
+        p1.mesh.rotation.y = p1.yaw;
+        p1.cam.position.set(x, y + p1.eyeH, z);
+        p1.cam.rotation.set(0, p1.yaw, 0);
+        if (window.PHYSICS?.isReady?.()) {
+            try { window.PHYSICS.teleportPlayerBody(p1); } catch {}
+        }
+        if (p1.input) {
+            p1.input.forward = 0;
+            p1.input.right = 0;
+            p1.input.jump = false;
+            p1.input.crouch = false;
+            p1.input.fire = false;
+            p1.input.aim = false;
+        }
+        if (typeof mouse !== 'undefined') {
+            mouse.leftDown = false;
+            mouse.aim = false;
+        }
+        LAN.spectateNetId = null;
+        LAN.active = true;
+        gameState = LAN.phase === 'prep' ? 'prep' : 'combat';
+        lanNotify(`已随机复活 · 无敌 ${Math.max(0, Number(msg.invulnMs) || 0) / 1000}s`, 1600);
+    } else {
+        const remote = LAN.models.get(msg.playerId);
+        const frozenByIllusion = typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+            && window.LAN_SHARINGAN_isRemoteFrozen(msg.playerId);
+        if (remote && !frozenByIllusion) {
+            remote.pos.set(x, y, z);
+            remote.yaw = Number(msg.yaw) || 0;
+            remote.pitch = 0;
+            remote.hp = Number(msg.hp) || HP_MAX;
+            remote.armor = Number(msg.armor) || ARMOR_MAX;
+            remote.deadUntil = 0;
+            remote.invulnUntil = invulnUntil;
+            remote.baseVisible = true;
+            remote.downed = false;
+            remote._netTargetPos.copy(remote.pos);
+            remote._netTargetYaw = remote.yaw;
+            remote._netTargetPitch = 0;
+            remote.mesh.position.copy(remote.pos);
+            remote.mesh.rotation.y = remote.yaw;
+        }
+        if (typeof window.LAN_AI_onFfaRespawn === 'function') {
+            window.LAN_AI_onFfaRespawn(msg.playerId, { x, y, z, yaw: Number(msg.yaw) || 0 });
+        }
     }
 }
 
 function _lanHandleSnapshot(msg) {
     if (!LAN.active) return;
 
+    if (msg.mode) LAN.mode = msg.mode;
     const previousPhase = LAN.phase;
     const players = Array.isArray(msg.players) ? msg.players : [];
+    const selfState = players.find(player => player.id === LAN.selfId) || null;
+    const selfEliminated = msg.mode === 'mutation' && (
+        selfState?.mutationEliminated === true
+        || (Array.isArray(msg.mutation?.eliminated)
+            && msg.mutation.eliminated.includes(LAN.selfId))
+    );
+    const mutationSpectating = selfEliminated && msg.phase !== 'matchEnd';
+    if (msg.mode === 'mutation') {
+        LAN.mutationSpectating = mutationSpectating;
+        if (!mutationSpectating) LAN.mutationSpectatePairingId = null;
+    }
+    const mutationHubScene = msg.mode === 'mutation' && selfState?.mapId === 'mutation_hub';
+    const mutationWaitingOnHub = msg.mode === 'mutation'
+        && selfState?.mapId === 'mutation_hub'
+        && ['mutation_loading', 'mutation_prep', 'mutation_duel'].includes(msg.phase);
+    if (mutationWaitingOnHub) {
+        LAN.mutationSelf = {
+            ...(LAN.mutationSelf || {}),
+            round: msg.round || LAN.round,
+            mapId: 'mutation_hub',
+            hub: true,
+            waitingOnHub: true,
+        };
+    }
+    const effectivePhase = mutationWaitingOnHub ? 'mutation_hub' : msg.phase;
+    const visibleInMutation = state => {
+        if (msg.mode !== 'mutation') return true;
+        if (!selfState) return false;
+        if (mutationHubScene) return state.mapId === 'mutation_hub';
+        return state.mapId === selfState.mapId
+            && !!state.pairingId
+            && state.pairingId === selfState.pairingId;
+    };
     if (msg.phase === 'prep'
         && (LAN.round !== msg.round || LAN.phase !== 'prep')) {
         LAN.spawnReady = false;
     }
-    for (const state of players) {
-        if (state.id === LAN.selfId) _lanSyncSelf(state, players);
-        else _lanSyncRemote(state);
-    }
+    for (const state of players) LAN.playerStates.set(state.id, state);
+    if (selfState) _lanSyncSelf(selfState, players);
 
-    const liveIds = new Set(players.map(p => p.id));
-    for (const [id, player] of LAN.models) {
-        if (!liveIds.has(id)) {
-            _lanDisposeRemote(player);
-            LAN.models.delete(id);
-            LAN.playerStates.delete(id);
+    if (mutationSpectating) {
+        _lanMutationSpectatorRefreshModels();
+    } else {
+        for (const state of players) {
+            if (state.id === LAN.selfId) continue;
+            if (!state.observer
+                && visibleInMutation(state)
+                && !(typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+                    && window.LAN_SHARINGAN_isRemoteFrozen(state.id))) {
+                _lanSyncRemote(state);
+            }
+        }
+
+        const liveIds = new Set(players
+            .filter(player => player.id === LAN.selfId
+                || (!player.observer && visibleInMutation(player)))
+            .map(player => player.id));
+        for (const [id, player] of LAN.models) {
+            const frozenByIllusion = typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+                && window.LAN_SHARINGAN_isRemoteFrozen(id);
+            if (!liveIds.has(id) && !frozenByIllusion) {
+                _lanDisposeRemote(player);
+                LAN.models.delete(id);
+                LAN.playerStates.delete(id);
+                LAN.flashViewStates.delete(String(id));
+            }
+        }
+        if (p1.deadUntil === Infinity
+            && !(typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
+                && window.DEATH_TRANSITION_isCameraLocked())) {
+            _lanEnsureSpectateTarget();
         }
     }
-    if (p1.deadUntil === Infinity
-        && !(typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
-            && window.DEATH_TRANSITION_isCameraLocked())) {
-        _lanEnsureSpectateTarget();
-    }
 
-    LAN.phase = msg.phase;
+    LAN.phase = mutationSpectating
+        ? (LAN.mapId === 'mutation_hub' ? 'mutation_hub' : 'mutation_duel')
+        : effectivePhase;
     LAN.round = msg.round;
+    if (msg.mode === 'mutation') LAN.mutation = msg.mutation || LAN.mutation;
     if (msg.vision) LAN.teamVision = msg.vision;
     LAN.lastSnapshotAt = performance.now();
     if (previousPhase === 'prep'
-        && msg.phase !== 'prep'
+        && effectivePhase !== 'prep'
         && typeof window.closeWeaponPanel === 'function') {
         window.closeWeaponPanel(true);
     }
-    gameState = msg.phase === 'round' ? 'combat'
-        : (msg.phase === 'prep' ? 'prep'
-        : (msg.phase === 'roundEnd' ? 'roundEnd' : gameState));
-    stateEndTime = performance.now() + Math.max(0, msg.phaseRemain || 0);
+    gameState = (effectivePhase === 'round'
+            || effectivePhase === 'ffa'
+            || effectivePhase === 'mutation_duel'
+            || effectivePhase === 'mutation_hub')
+        ? 'combat'
+        : ((effectivePhase === 'prep'
+                || effectivePhase === 'mutation_prep'
+                || effectivePhase === 'mutation_loading')
+            ? 'prep'
+            : ((effectivePhase === 'roundEnd' || effectivePhase === 'mutation_result')
+                ? 'roundEnd'
+                : gameState));
+    stateEndTime = mutationSpectating
+        ? performance.now() + Math.max(0, msg.mutation?.duelRemain || 0)
+        : (mutationWaitingOnHub
+            ? 0
+            : performance.now() + Math.max(0, msg.phaseRemain || 0));
     roundNumber = msg.round || roundNumber;
     _lanApplyRoundSpawn(players);
-    _lanUpdateHUD(msg);
+    _lanUpdateHUD(
+        msg,
+        mutationSpectating
+            ? (LAN.mapId === 'mutation_hub' ? 'mutation_hub' : 'mutation_duel')
+            : effectivePhase
+    );
 }
 
 function lanStartMatch(mapId, mode = 'team') {
+    window.LAN_HUB_reset?.('match-start');
+    _lanResetSharingan('match-start');
+    LAN.mutationSpectating = false;
+    LAN.mutationSpectatePairingId = null;
+    window.LAN_OBSERVER_reset?.();
     window.SECURITY_SetSpectateController?.(null);
     window.MINIMAP_ClearTeamPings?.();
     clearTimeout(LAN.matchEndSummaryTimer);
@@ -1261,6 +2425,7 @@ function lanStartMatch(mapId, mode = 'team') {
     LAN.active = true;
     LAN.spawnReady = false;
     LAN.mode = mode;
+    _lanResetMatchHud(mode);
     LAN.mapId = mapId || LAN.mapId;
     _lanClearRemotes();
     LAN.lastRoundKey = null;
@@ -1268,6 +2433,9 @@ function lanStartMatch(mapId, mode = 'team') {
     LAN.nextRemoteNumericId = 100;
     LAN.spectateNetId = null;
     LAN.lastSavedMatchId = null;
+    LAN.mutation = null;
+    LAN.mutationSelf = null;
+    LAN.mutationDriverForAI = [];
     LAN.reconnectPending = false;
     LAN.hostExitHandled = false;
     LAN.returnedToRoom = false;
@@ -1312,7 +2480,9 @@ function lanStartMatch(mapId, mode = 'team') {
     document.body.classList.add('in-game');
     if (typeof setOver === 'function') setOver(false);
     if (typeof enterFullscreenAndLock === 'function') enterFullscreenAndLock();
-    lanNotify(mode === 'survival' ? '生存小队集结 · 准备迎战' : '比赛开始 · 双方准备', 1600);
+    lanNotify(mode === 'survival'
+        ? '生存小队集结 · 准备迎战'
+        : (mode === 'mutation' ? '异变轮战开始' : '比赛开始 · 双方准备'), 1600);
     if (mode === 'survival' && typeof LAN_SURVIVAL_begin === 'function') {
         LAN_SURVIVAL_begin(mapId);
     }
@@ -1328,12 +2498,73 @@ function _lanSaveMatchResult(msg) {
     if (!self) return;
 
     const summaryPlayers = _lanMatchSummaryPlayers(msg);
-    const result = !msg.winnerTeam ? 'draw'
-        : (msg.winnerTeam === self.team ? 'win' : 'loss');
-    const record = {
+    const ffa = msg.mode === 'ffa';
+    const mutation = msg.mode === 'mutation';
+    const result = ffa
+        ? (msg.winnerId === LAN.selfId ? 'win' : 'loss')
+        : mutation
+            ? (msg.winnerId === LAN.selfId
+                ? 'win'
+                : (msg.winnerId ? 'loss' : 'draw'))
+        : (!msg.winnerTeam ? 'draw'
+            : (msg.winnerTeam === self.team ? 'win' : 'loss'));
+    const durationSeconds = Math.max(0, Math.round((msg.durationMs || 0) / 1000));
+    const record = ffa ? {
         matchId: msg.matchId,
+        mode: 'ffa',
         playedAt: msg.playedAt,
         playerId: typeof window.PROFILE_GetId === 'function' ? window.PROFILE_GetId() : LAN.selfName,
+        selfId: LAN.selfId,
+        mapId: msg.mapId || LAN.mapId,
+        team: null,
+        result,
+        finishReason: msg.finishReason || 'timeout',
+        winnerId: msg.winnerId || null,
+        blueScore: null,
+        redScore: null,
+        winnerTeam: null,
+        players: summaryPlayers,
+        ranking: summaryPlayers,
+        rounds: 0,
+        kills: self.kills || 0,
+        deaths: self.deaths || 0,
+        assists: 0,
+        damage: self.damage || 0,
+        durationSeconds,
+    } : mutation ? {
+        matchId: msg.matchId,
+        mode: 'mutation',
+        playedAt: msg.playedAt,
+        playerId: typeof window.PROFILE_GetId === 'function' ? window.PROFILE_GetId() : LAN.selfName,
+        selfId: LAN.selfId,
+        mapId: 'mixed',
+        team: null,
+        result,
+        finishReason: msg.finishReason || 'lastAlive',
+        winnerId: msg.winnerId || null,
+        blueScore: null,
+        redScore: null,
+        winnerTeam: null,
+        players: summaryPlayers,
+        ranking: summaryPlayers,
+        rounds: Math.max(0, Number(msg.rounds) || summaryPlayers.length * 5),
+        kills: self.kills || 0,
+        deaths: self.deaths || 0,
+        assists: 0,
+        damage: 0,
+        energy: Math.max(0, Number(self.energy) || 0),
+        wins: Math.max(0, Number(self.wins) || 0),
+        losses: Math.max(0, Number(self.losses) || 0),
+        byes: Math.max(0, Number(self.byes) || 0),
+        eliminatedRound: self.eliminatedRound || null,
+        eliminated: !!self.eliminated,
+        durationSeconds,
+    } : {
+        matchId: msg.matchId,
+        mode: msg.mode || 'team',
+        playedAt: msg.playedAt,
+        playerId: typeof window.PROFILE_GetId === 'function' ? window.PROFILE_GetId() : LAN.selfName,
+        selfId: LAN.selfId,
         mapId: msg.mapId || LAN.mapId,
         team: self.team,
         result,
@@ -1347,7 +2578,7 @@ function _lanSaveMatchResult(msg) {
         deaths: self.deaths || 0,
         assists: self.assists || 0,
         damage: self.damage || 0,
-        durationSeconds: Math.max(0, Math.round((msg.durationMs || 0) / 1000)),
+        durationSeconds,
     };
 
     if (typeof window.PROFILE_AddMatch === 'function') {
@@ -1362,24 +2593,66 @@ function _lanMatchSummaryPlayers(msg) {
     const source = fromMessage.length
         ? fromMessage
         : Array.from(LAN.playerStates.values());
+    const mutation = msg.mode === 'mutation';
     return source
         .map(player => ({
             id: player.id,
             name: player.name || _lanPlayerName(player.id),
-            team: player.team === 'red' ? 'red' : 'blue',
+            team: msg.mode === 'ffa' || mutation
+                ? null
+                : (player.team === 'red' ? 'red' : 'blue'),
             kills: Math.max(0, Number(player.kills) || 0),
             deaths: Math.max(0, Number(player.deaths) || 0),
-            assists: Math.max(0, Number(player.assists) || 0),
+            assists: msg.mode === 'ffa' || mutation
+                ? 0
+                : Math.max(0, Number(player.assists) || 0),
+            energy: mutation ? Math.max(0, Number(player.energy) || 0) : undefined,
+            wins: mutation ? Math.max(0, Number(player.wins) || 0) : undefined,
+            losses: mutation ? Math.max(0, Number(player.losses) || 0) : undefined,
+            byes: mutation ? Math.max(0, Number(player.byes) || 0) : undefined,
+            eliminated: mutation ? !!player.eliminated : undefined,
+            eliminatedRound: mutation ? (player.eliminatedRound || null) : undefined,
+            rank: mutation ? Math.max(1, Number(player.rank) || 0) : undefined,
         }))
-        .sort((a, b) => (b.kills - a.kills)
+        .sort((a, b) => mutation
+            ? ((a.rank || 999) - (b.rank || 999))
+            || (b.energy - a.energy)
+            || (b.wins - a.wins)
+            || (a.losses - b.losses)
+            : (b.kills - a.kills)
             || (a.deaths - b.deaths)
-            || (b.assists - a.assists));
+            || (msg.mode === 'ffa' ? 0 : (b.assists - a.assists)));
 }
 
 function _lanRenderMatchSummary(msg, viewerId = LAN.selfId) {
     const list = _lanEl('lanSummaryList');
     if (!list) return;
     const players = _lanMatchSummaryPlayers(msg);
+    if (msg.mode === 'ffa') {
+        list.innerHTML = players.map((player, index) => `
+            <div class="lan-summary-row ffa${player.id === viewerId ? ' self' : ''}"
+                 data-player-id="${_lanNameHtml(player.id)}">
+                <span class="lan-summary-rank">#${index + 1}</span>
+                <span class="lan-summary-name">${_lanNameHtml(player.name)}</span>
+                <span class="lan-summary-stat"><b>${player.kills}</b><small>击杀</small></span>
+                <span class="lan-summary-stat"><b>${player.deaths}</b><small>死亡</small></span>
+            </div>
+        `).join('');
+        return;
+    }
+    if (msg.mode === 'mutation') {
+        list.innerHTML = players.map((player, index) => `
+            <div class="lan-summary-row mutation${player.id === viewerId ? ' self' : ''}"
+                 data-player-id="${_lanNameHtml(player.id)}">
+                <span class="lan-summary-rank">#${player.rank || index + 1}</span>
+                <span class="lan-summary-name">${_lanNameHtml(player.name)}</span>
+                <span class="lan-summary-stat"><b>${player.energy}</b><small>能量</small></span>
+                <span class="lan-summary-stat"><b>${player.wins} / ${player.losses}</b><small>胜 / 负</small></span>
+                <span class="lan-summary-stat"><b>${player.byes}</b><small>${player.eliminated ? `轮空 · 第${player.eliminatedRound || '?'}轮淘汰` : '轮空'}</small></span>
+            </div>
+        `).join('');
+        return;
+    }
     list.innerHTML = players.map((player, index) => {
         const teamLabel = player.team === 'red' ? '红队' : '蓝队';
         const selfClass = player.id === viewerId ? ' self' : '';
@@ -1417,6 +2690,111 @@ function LAN_ShowHistorySummary(match) {
             deaths: match.deaths,
             assists: match.assists,
         }];
+    if (match.mode === 'ffa') {
+        const ranking = (Array.isArray(match.ranking) && match.ranking.length
+            ? match.ranking
+            : players)
+            .map(player => ({
+                id: player.id,
+                name: player.name || '玩家',
+                kills: Math.max(0, Number(player.kills) || 0),
+                deaths: Math.max(0, Number(player.deaths) || 0),
+                assists: 0,
+            }))
+            .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
+        const winner = ranking.find(player => player.id === match.winnerId);
+        _lanRenderMatchSummary(
+            { mode: 'ffa', players: ranking },
+            match.selfId || match.playerId
+        );
+        title.textContent = match.finishReason === 'timeout'
+            ? '时间到 · 全员失败'
+            : `${winner?.name || '玩家'}获得胜利`;
+        score.textContent = match.finishReason === 'timeout'
+            ? '10:00 · 无人达到 30 击杀'
+            : `${winner?.kills || 0} 击杀`;
+        overlay.classList.remove('winner-blue', 'winner-red', 'draw');
+        overlay.classList.add(match.winnerId ? 'winner-blue' : 'draw');
+        const kicker = overlay.querySelector('.lan-summary-kicker');
+        if (kicker) {
+            const mapNames = {
+                battlefield: '战场',
+                desert: '沙漠',
+                indoor_complex: '设备间',
+                medieval_manor: '庄园',
+                abandoned_factory: '废弃工厂',
+            };
+            const date = new Date(match.playedAt);
+            const dateText = Number.isNaN(date.getTime())
+                ? ''
+                : date.toLocaleString('zh-CN', {
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                });
+            kicker.textContent = `${mapNames[match.mapId] || match.mapId || '对局'}${dateText ? ` · ${dateText}` : ''} · 乱斗战绩`;
+        }
+        button.textContent = '返回战绩';
+        button.dataset.historyView = '1';
+        button.disabled = false;
+        overlay.style.zIndex = '72';
+        overlay.style.display = 'flex';
+        _historySummaryOpen = true;
+        return true;
+    }
+    if (match.mode === 'mutation') {
+        const ranking = (Array.isArray(match.ranking) && match.ranking.length
+            ? match.ranking
+            : players)
+            .map((player, index) => ({
+                id: player.id,
+                name: player.name || '玩家',
+                energy: Math.max(0, Number(player.energy) || 0),
+                wins: Math.max(0, Number(player.wins) || 0),
+                losses: Math.max(0, Number(player.losses) || 0),
+                byes: Math.max(0, Number(player.byes) || 0),
+                eliminated: !!player.eliminated,
+                eliminatedRound: player.eliminatedRound || null,
+                rank: Math.max(1, Number(player.rank) || index + 1),
+            }))
+            .sort((a, b) => a.rank - b.rank);
+        const winner = ranking.find(player => player.id === match.winnerId);
+        _lanRenderMatchSummary(
+            { mode: 'mutation', players: ranking },
+            match.selfId || match.playerId
+        );
+        title.textContent = winner
+            ? `${winner.name}获得胜利`
+            : '全员淘汰 · 无胜者';
+        score.textContent = winner
+            ? `剩余能量 ${winner.energy} · ${match.rounds || 0} 轮`
+            : `${match.rounds || 0} 轮 · 无人存活`;
+        overlay.classList.remove('winner-blue', 'winner-red', 'draw');
+        overlay.classList.add(match.winnerId ? 'winner-blue' : 'draw');
+        const kicker = overlay.querySelector('.lan-summary-kicker');
+        if (kicker) {
+            const date = new Date(match.playedAt);
+            const dateText = Number.isNaN(date.getTime())
+                ? ''
+                : date.toLocaleString('zh-CN', {
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                });
+            kicker.textContent = `异变轮战 · 五地图随机对决${dateText ? ` · ${dateText}` : ''}`;
+        }
+        button.textContent = '返回战绩';
+        button.dataset.historyView = '1';
+        button.disabled = false;
+        overlay.style.zIndex = '72';
+        overlay.style.display = 'flex';
+        _historySummaryOpen = true;
+        return true;
+    }
     const winnerTeam = match.winnerTeam === 'red' || match.winnerTeam === 'blue'
         ? match.winnerTeam
         : (Number(match.blueScore) > Number(match.redScore) ? 'blue'
@@ -1440,6 +2818,7 @@ function LAN_ShowHistorySummary(match) {
             desert: '沙漠',
             indoor_complex: '设备间',
             medieval_manor: '庄园',
+            abandoned_factory: '废弃工厂',
         };
         const date = new Date(match.playedAt);
         const dateText = Number.isNaN(date.getTime())
@@ -1469,16 +2848,25 @@ function _lanShowMatchOutcome(msg) {
     const returnButton = _lanEl('lanReturnRoomBtn');
     if (!overlay || !summary) return;
 
+    const ffa = msg.mode === 'ffa';
+    const mutation = msg.mode === 'mutation';
     const players = _lanMatchSummaryPlayers(msg);
     const self = players.find(player => player.id === LAN.selfId) || null;
-    const draw = !msg.winnerTeam;
-    const won = !draw && self?.team === msg.winnerTeam;
+    const personalMode = ffa || mutation;
+    const draw = mutation ? !msg.winnerId : (!ffa && !msg.winnerTeam);
+    const won = personalMode
+        ? !!msg.winnerId && msg.winnerId === LAN.selfId
+        : (!draw && self?.team === msg.winnerTeam);
     const outcome = draw ? 'draw' : won ? 'victory' : 'defeat';
-    const teamName = msg.winnerTeam === 'red' ? '红队' : '蓝队';
+    const teamName = personalMode
+        ? (players.find(player => player.id === msg.winnerId)?.name || '玩家')
+        : (msg.winnerTeam === 'red' ? '红队' : '蓝队');
 
     overlay.classList.remove('victory', 'defeat', 'draw', 'winner-blue', 'winner-red');
     overlay.classList.add(outcome);
-    if (msg.winnerTeam === 'blue' || msg.winnerTeam === 'red') {
+    if (won) {
+        overlay.classList.add('winner-blue');
+    } else if (!personalMode && (msg.winnerTeam === 'blue' || msg.winnerTeam === 'red')) {
         overlay.classList.add(`winner-${msg.winnerTeam}`);
     }
     const title = overlay.querySelector('.lan-outcome-title');
@@ -1487,9 +2875,17 @@ function _lanShowMatchOutcome(msg) {
     if (emblem) emblem.textContent = draw ? '◆' : won ? 'V' : '×';
     if (title) title.textContent = draw ? '平 局' : won ? '胜 利' : '失 败';
     if (subtitle) {
-        subtitle.textContent = draw
+        subtitle.textContent = mutation
+            ? (draw
+                ? '全员能量耗尽 · 没有胜者'
+                : `${teamName}存活到最后 · ${msg.rounds || 0} 轮异变轮战`)
+            : (ffa
+            ? (msg.finishReason === 'timeout'
+                ? '10 分钟结束 · 全员失败'
+                : `${teamName}达到 ${msg.killTarget || 30} 击杀`)
+            : (draw
             ? `双方战平 · ${msg.blueScore} : ${msg.redScore}`
-            : `${teamName}获胜 · ${msg.blueScore} : ${msg.redScore}`;
+            : `${teamName}获胜 · ${msg.blueScore} : ${msg.redScore}`));
     }
 
     summary.style.display = 'none';
@@ -1518,7 +2914,12 @@ function _lanShowMatchOutcome(msg) {
 
 function _lanMatchEnd(msg) {
     if (msg.matchId && LAN.lastMatchEndId === msg.matchId) return;
+    window.LAN_MUTATION_SKILLS_reset?.();
     LAN.lastMatchEndId = msg.matchId || null;
+    _lanResetSharingan('match-end');
+    LAN.flashViewStates.clear();
+    LAN.mutationSpectating = false;
+    LAN.mutationSpectatePairingId = null;
     _lanSaveMatchResult(msg);
     _lanHideRoundReport(true);
     window.SECURITY_SetSpectateController?.(null);
@@ -1526,6 +2927,7 @@ function _lanMatchEnd(msg) {
         window.SECURITY_Exit('比赛已结束');
     }
     LAN.returnedToRoom = false;
+    window.LAN_OBSERVER_reset?.();
     LAN.teamVision = { blue: [], red: [] };
     window.MINIMAP_ClearTeamPings?.();
     running = false;
@@ -1536,19 +2938,45 @@ function _lanMatchEnd(msg) {
     if (_lanEl('lanMatchHud')) _lanEl('lanMatchHud').style.display = 'none';
     if (_lanEl('timer')) _lanEl('timer').style.display = '';
 
+    const ffa = msg.mode === 'ffa';
+    const mutation = msg.mode === 'mutation';
+    const personalPlayers = ffa || mutation ? _lanMatchSummaryPlayers(msg) : [];
+    const personalWinner = personalPlayers.find(player => player.id === msg.winnerId);
     const title = _lanEl('lanEndTitle');
     if (title) {
-        title.textContent = msg.winnerTeam === 'blue' ? '蓝队获胜'
-            : msg.winnerTeam === 'red' ? '红队获胜' : '平局';
-        title.style.color = msg.winnerTeam === 'blue' ? '#6db3ff'
-            : msg.winnerTeam === 'red' ? '#ff7568' : '#ffd24a';
+        title.textContent = mutation
+            ? (personalWinner
+                ? `${personalWinner.name}获得胜利`
+                : '全员淘汰 · 无胜者')
+            : ffa
+            ? (msg.finishReason === 'timeout'
+                ? '时间到 · 全员失败'
+                : `${personalWinner?.name || '玩家'}获得胜利`)
+            : (msg.winnerTeam === 'blue' ? '蓝队获胜'
+                : msg.winnerTeam === 'red' ? '红队获胜' : '平局');
+        title.style.color = ffa || mutation
+            ? (msg.winnerId ? '#ffd24a' : '#ff7568')
+            : (msg.winnerTeam === 'blue' ? '#6db3ff'
+                : msg.winnerTeam === 'red' ? '#ff7568' : '#ffd24a');
     }
-    if (_lanEl('lanEndScore')) _lanEl('lanEndScore').textContent = `${msg.blueScore} : ${msg.redScore}`;
+    if (_lanEl('lanEndScore')) {
+        _lanEl('lanEndScore').textContent = mutation
+            ? (personalWinner
+                ? `剩余能量 ${personalWinner.energy} · ${msg.rounds || 0} 轮`
+                : `${msg.rounds || 0} 轮 · 无人存活`)
+            : ffa
+            ? (msg.finishReason === 'timeout'
+                ? '10:00 · 无人达到 30 击杀'
+                : `${personalWinner?.kills || 0} 击杀`)
+            : `${msg.blueScore} : ${msg.redScore}`;
+    }
     if (_lanEl('lanEndOverlay')) {
         _lanEl('lanEndOverlay').classList.remove('winner-blue', 'winner-red', 'draw');
         _lanEl('lanEndOverlay').classList.add(
-            msg.winnerTeam === 'blue' ? 'winner-blue'
-                : msg.winnerTeam === 'red' ? 'winner-red' : 'draw'
+            ffa || mutation
+                ? (msg.winnerId ? 'winner-blue' : 'draw')
+                : (msg.winnerTeam === 'blue' ? 'winner-blue'
+                    : msg.winnerTeam === 'red' ? 'winner-red' : 'draw')
         );
     }
     _lanRenderMatchSummary(msg);
@@ -1562,6 +2990,12 @@ function _lanMatchEnd(msg) {
 }
 
 function _lanHandleReturnedToLobby(msg) {
+    window.LAN_MUTATION_SKILLS_reset?.();
+    _lanResetSharingan('returned-to-lobby');
+    LAN.flashViewStates.clear();
+    LAN.mutationSpectating = false;
+    LAN.mutationSpectatePairingId = null;
+    window.LAN_OBSERVER_reset?.();
     window.SECURITY_SetSpectateController?.(null);
     clearTimeout(LAN.matchEndSummaryTimer);
     LAN.matchEndSummaryTimer = 0;
@@ -1570,6 +3004,9 @@ function _lanHandleReturnedToLobby(msg) {
     LAN.active = false;
     if (typeof LAN_AI_reset === 'function') LAN_AI_reset();
     LAN.returnedToRoom = true;
+    LAN.mutation = null;
+    LAN.mutationSelf = null;
+    LAN.mutationDriverForAI = [];
     LAN.teamVision = { blue: [], red: [] };
     if (msg.room) LAN.room = msg.room;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -1591,6 +3028,11 @@ function _lanHandleReturnedToLobby(msg) {
 }
 
 function _lanHandleEvent(msg) {
+    if (typeof window.LAN_SHARINGAN_ShouldSuppressEvent === 'function'
+        && window.LAN_SHARINGAN_ShouldSuppressEvent(msg)) {
+        return;
+    }
+
     if (msg.type === 'damage') {
         if (msg.targetId === LAN.selfId) {
             p1.hp = msg.hp;
@@ -1618,6 +3060,7 @@ function _lanHandleEvent(msg) {
                 targetTeam: msg.targetTeam,
                 weapon: msg.weapon,
                 headshot: !!msg.headshot,
+                ffa: !!msg.ffa,
             });
         } else if (typeof feed === 'function') {
             feed(p1, `<b>${_lanNameHtml(attacker)}</b> 击杀了 <b>${_lanNameHtml(target)}</b>`);
@@ -1655,20 +3098,29 @@ function _lanHandleEvent(msg) {
             spawnSmokeProjectile(
                 new THREE.Vector3(p.px, p.py, p.pz),
                 new THREE.Vector3(p.vx, p.vy, p.vz),
-                p.fuseMs, performance.now(), p.id, p.team, true
+                p.fuseMs, performance.now(), p.id, p.team, true, msg.fromId
             );
         } else if (msg.kind === 'flash' && typeof spawnFlashProjectile === 'function') {
             spawnFlashProjectile(
                 new THREE.Vector3(p.px, p.py, p.pz),
                 new THREE.Vector3(p.vx, p.vy, p.vz),
-                p.fuseMs, performance.now(), p.id, true
+                p.fuseMs, performance.now(), p.id, true, msg.fromId, p.skinId
             );
         } else if (msg.kind === 'smokePop'
             && typeof handleRemoteSmokePop === 'function') {
             handleRemoteSmokePop(p);
         } else if (msg.kind === 'flashDetonate'
             && typeof handleLANFlashDetonate === 'function') {
-            handleLANFlashDetonate(p);
+            const spectatorContextMatches = !LAN.mutationSpectating
+                || (LAN.mapId === 'mutation_hub'
+                    ? !msg.pairingId
+                    : msg.pairingId === LAN.mutationSpectatePairingId);
+            const suppressDetonationVisual = !spectatorContextMatches
+                || (typeof window.LAN_SHARINGAN_ShouldSuppressActor === 'function'
+                    && window.LAN_SHARINGAN_ShouldSuppressActor(msg.fromId));
+            handleLANFlashDetonate(p, {
+                playEffects: !suppressDetonationVisual,
+            });
         }
         return;
     }
@@ -1725,6 +3177,20 @@ function _lanHandleEvent(msg) {
     }
 }
 
+function _lanMutationSpectatorIgnoreEvent(msg) {
+    if (!LAN.mutationSpectating || !msg) return false;
+    if (msg.type === 'fx' && msg.kind === 'flashDetonate') return false;
+    if (!['barrel', 'vulnerability', 'fx', 'shotVisual', 'shotImpacts', 'slashMark']
+        .includes(msg.type)) {
+        return false;
+    }
+    const pairingId = msg.pairingId || null;
+    if (LAN.mapId === 'mutation_hub') {
+        return !!pairingId;
+    }
+    return !pairingId || pairingId !== LAN.mutationSpectatePairingId;
+}
+
 window.LAN_handleMessage = function (msg) {
     if (typeof window.SECURITY_HandleLANMessage === 'function'
         && window.SECURITY_HandleLANMessage(msg)) {
@@ -1734,6 +3200,9 @@ window.LAN_handleMessage = function (msg) {
         && window.LAN_VOICE_handleMessage(msg)) {
         return;
     }
+    if (window.LAN_HUB_handleMessage?.(msg)) return;
+    if (window.LAN_MUTATION_SKILLS_handleMessage?.(msg)) return;
+    if (_lanMutationSpectatorIgnoreEvent(msg)) return;
     if (msg.type === 'welcome') {
         LAN.selfId = msg.id;
         return;
@@ -1744,6 +3213,18 @@ window.LAN_handleMessage = function (msg) {
         if (LAN.reconnectPending && LAN.room?.code) {
             LANNET.send({ type: 'joinRoom', code: LAN.room.code });
         }
+        return;
+    }
+    if (msg.type === 'freeObserverState') {
+        window.LAN_OBSERVER_applyServerState?.(msg);
+        return;
+    }
+    if (msg.type === 'ffaState') {
+        if (msg.phase) LAN.phase = msg.phase;
+        return;
+    }
+    if (msg.type === 'ffaRespawn') {
+        _lanApplyFfaRespawn(msg);
         return;
     }
     if (msg.type === 'hostLeft') {
@@ -1818,6 +3299,83 @@ window.LAN_handleMessage = function (msg) {
         lanStartMatch(msg.mapId, LAN.mode);
         return;
     }
+    if (msg.type === 'mutationRoundPrepared') {
+        LAN.round = msg.round || LAN.round;
+        LAN.phase = 'mutation_hub';
+        LAN.mutationSelf = {
+            round: LAN.round,
+            hub: true,
+            active: true,
+            bye: false,
+            waitingOnHub: false,
+        };
+        stateEndTime = performance.now() + Math.max(0, Number(msg.phaseRemain) || 0);
+        return;
+    }
+    if (msg.type === 'mutationHubAssign') {
+        _lanMutationHubAssign(msg);
+        stateEndTime = performance.now() + Math.max(0, Number(msg.phaseRemain) || 0);
+        return;
+    }
+    if (msg.type === 'mutationDuelAssign') {
+        _lanMutationDuelAssign(msg);
+        return;
+    }
+    if (msg.type === 'mutationPrepStart') {
+        _lanMutationPrepStart(msg);
+        return;
+    }
+    if (msg.type === 'mutationPairingReturn') {
+        _lanMutationPairingReturn(msg);
+        return;
+    }
+    if (msg.type === 'mutationByeWait') {
+        LAN.mutationSelf = {
+            ...(LAN.mutationSelf || {}),
+            hub: true,
+            waitingOnHub: true,
+            active: true,
+            bye: true,
+            round: msg.round,
+        };
+        LAN.phase = 'mutation_hub';
+        gameState = 'combat';
+        stateEndTime = 0;
+        lanNotify('本轮轮空 · 可在集结平台活动', 2200);
+        return;
+    }
+    if (msg.type === 'mutationDuelStart') {
+        const bye = !!LAN.mutationSelf?.bye;
+        if (bye) {
+            LAN.phase = 'mutation_hub';
+            gameState = 'combat';
+            stateEndTime = 0;
+            return;
+        }
+        LAN.phase = 'mutation_duel';
+        gameState = 'combat';
+        stateEndTime = performance.now() + Math.max(0, Number(msg.phaseRemain) || 0);
+        lanNotify('对决开始 · 限时 3 分钟', 1800);
+        return;
+    }
+    if (msg.type === 'mutationState') {
+        LAN.mutation = msg;
+        _lanUpdateMutationHUD(msg);
+        return;
+    }
+    if (msg.type === 'mutationRoundResolved') {
+        const selfResult = (msg.results || []).find(result => (
+            result.loserIds?.includes(LAN.selfId) || result.winnerId === LAN.selfId
+        ));
+        if (selfResult?.reason === 'timeout') {
+            lanNotify('时间到 · 双方各扣除 10 点能量', 2600);
+        } else if (selfResult?.loserIds?.includes(LAN.selfId)) {
+            lanNotify('本轮失败 · 扣除 10 点能量', 2200);
+        } else if (selfResult?.winnerId === LAN.selfId) {
+            lanNotify('本轮胜利', 1800);
+        }
+        return;
+    }
     if (msg.type === 'snapshot') {
         if (msg.security && typeof window.SECURITY_ApplyState === 'function') {
             window.SECURITY_ApplyState(msg.security);
@@ -1852,6 +3410,9 @@ window.LAN_handleMessage = function (msg) {
         return;
     }
     if (msg.type === 'round') {
+        if (msg.phase === 'prep' || msg.phase === 'roundEnd') {
+            _lanResetSharingan(`round-${msg.phase}`);
+        }
         LAN.phase = msg.phase;
         LAN.round = msg.round;
         LAN.blueScore = msg.blueScore ?? LAN.blueScore;
@@ -1880,6 +3441,7 @@ window.LAN_handleMessage = function (msg) {
         return;
     }
     if (msg.type === 'roundEnd') {
+        _lanResetSharingan('round-end');
         LAN.phase = 'roundEnd';
         LAN.blueScore = msg.blueScore;
         LAN.redScore = msg.redScore;
@@ -1894,6 +3456,10 @@ window.LAN_handleMessage = function (msg) {
 
 function LAN_mainTick(dt, now) {
     if (!LAN.active || !running) return;
+    window.LAN_MUTATION_SKILLS_tick?.(now);
+    window.LAN_HUB_tick?.(dt, now);
+    const freeObserver = typeof window.LAN_OBSERVER_isActive === 'function'
+        && window.LAN_OBSERVER_isActive();
     if (LAN.spawnReady && now - LAN.lastStateSentAt >= 33) {
         LAN.lastStateSentAt = now;
         LANNET.send({
@@ -1924,13 +3490,17 @@ function LAN_mainTick(dt, now) {
             spawnReady: LAN.spawnReady,
         });
     }
-    if (!p1.downed
+    if (!freeObserver
+        && !p1.downed
         && !(typeof window.DEATH_TRANSITION_isCameraLocked === 'function'
             && window.DEATH_TRANSITION_isCameraLocked())) {
         LAN_updateSpectatorCamera(dt, now);
     }
 
-    if (p1.deadUntil !== Infinity && !p1.downed && typeof LAN_foreachRemote === 'function') {
+    if (!freeObserver
+        && p1.deadUntil !== Infinity
+        && !p1.downed
+        && typeof LAN_foreachRemote === 'function') {
         LAN_foreachRemote(remote => {
             if (!remote.baseVisible) return;
             const dx = p1.pos.x - remote.pos.x;
@@ -1955,17 +3525,41 @@ function LAN_foreachRemote(callback) {
     }
 }
 
+function LAN_isFreeForAllMode() {
+    return LAN.mode === 'ffa' || LAN.mode === 'mutation';
+}
+window.LAN_isFreeForAllMode = LAN_isFreeForAllMode;
+
+function LAN_isMutationPlatformMode() {
+    return !!(LAN.active && LAN.mode === 'mutation' && LAN.phase === 'mutation_hub');
+}
+window.LAN_isMutationPlatformMode = LAN_isMutationPlatformMode;
+
 function LAN_getEnemies(player) {
     if (LAN.mode === 'survival') return [];
+    if (LAN_isMutationPlatformMode()) return [];
+    const freeForAll = LAN.mode === 'ffa' || LAN.mode === 'mutation';
     const result = [];
     const myTeam = player === p1 ? p1.team : player.team;
     LAN_foreachRemote(remote => {
-        if (remote.team !== myTeam && remote.baseVisible) result.push(remote);
+        const state = LAN.playerStates.get(remote.netId);
+        if (state?.mutationSkillState === 'cloveRevive') return;
+        if (LAN.mode === 'ffa' && (Number(state?.invulnRemain) || 0) > 0) return;
+        if (LAN.mode === 'mutation' && state?.mutationSkillState === 'omenShift') {
+            remote._lanMutationShadowTarget = true;
+            result.push(remote);
+            return;
+        }
+        remote._lanMutationShadowTarget = false;
+        if ((freeForAll || remote.team !== myTeam) && remote.baseVisible) {
+            result.push(remote);
+        }
     });
     return result;
 }
 
 function LAN_getAliveTeammates() {
+    if (LAN.mode === 'ffa' || LAN.mode === 'mutation') return [];
     const myTeam = p1.team;
     const result = [];
     LAN_foreachRemote(remote => {
@@ -2029,8 +3623,15 @@ function _lanChooseRandomSpectateTarget(excludeId = null) {
 
 function _lanEnsureSpectateTarget(notify = true) {
     if (!LAN.active || p1.deadUntil !== Infinity) return null;
+    if (LAN.mutationSpectating) {
+        const state = _lanEnsureMutationSpectateTarget(notify);
+        return state ? (LAN.models.get(state.id) || null) : null;
+    }
     const teammates = LAN_getAliveTeammates();
     if (teammates.length === 0) {
+        if (LAN.spectateNetId != null) {
+            _lanFinishSharingan('spectate-target-lost');
+        }
         LAN.spectateNetId = null;
         p1.vm.visible = false;
         window.SECURITY_SetSpectateController?.(null);
@@ -2038,7 +3639,11 @@ function _lanEnsureSpectateTarget(notify = true) {
     }
     let target = teammates.find(player => player.netId === LAN.spectateNetId);
     if (!target) {
+        const previousTargetId = LAN.spectateNetId;
         target = _lanChooseRandomSpectateTarget();
+        if (previousTargetId !== (target?.netId ?? null)) {
+            _lanFinishSharingan('spectate-target');
+        }
         LAN.spectateNetId = target ? target.netId : null;
         LAN.spectateWeaponKey = null;
         LAN.spectateSkinId = null;
@@ -2051,10 +3656,33 @@ function _lanEnsureSpectateTarget(notify = true) {
 
 function LAN_cycleSpectateTarget() {
     if (!LAN.active || p1.deadUntil !== Infinity) return;
+    if (LAN.mutationSpectating) {
+        const next = _lanChooseMutationSpectateState(LAN.spectateNetId);
+        if (!next) {
+            LAN.spectateNetId = null;
+            LAN.mutationSpectatePairingId = null;
+            lanNotify('没有仍存活的玩家');
+            return;
+        }
+        if (next.id !== LAN.spectateNetId) {
+            _lanFinishSharingan('spectate-target');
+        }
+        LAN.spectateNetId = next.id;
+        LAN.mutationSpectatePairingId = next.pairingId || null;
+        LAN.spectateWeaponKey = null;
+        LAN.spectateSkinId = null;
+        _lanMutationSpectatorRefreshModels(next);
+        window.SECURITY_SetSpectateController?.(next.id);
+        lanNotify(`观战目标：${_lanMutationName(next.id)} · 左键切换`, 1300);
+        return;
+    }
     const next = _lanChooseRandomSpectateTarget(LAN.spectateNetId);
     if (!next) {
         lanNotify('没有仍存活的队友');
         return;
+    }
+    if (next.netId !== LAN.spectateNetId) {
+        _lanFinishSharingan('spectate-target');
     }
     LAN.spectateNetId = next.netId;
     window.SECURITY_SetSpectateController?.(next.netId);
@@ -2170,6 +3798,34 @@ function LAN_broadcastBarrel(x, y, z) {
 }
 
 function LAN_renderScoreboard() {
+    const board = _lanEl('lanScoreboard');
+    const ffaList = _lanEl('lanFfaBoardList');
+    const ffa = LAN.mode === 'ffa' || LAN.room?.mode === 'ffa';
+    board?.classList.toggle('ffa', ffa);
+    if (ffa && ffaList) {
+        const players = [...LAN.playerStates.values()]
+            .sort((a, b) => (Number(b.kills) || 0) - (Number(a.kills) || 0)
+                || (Number(a.deaths) || 0) - (Number(b.deaths) || 0));
+        ffaList.innerHTML = `
+            <div class="lan-ffa-board-head">乱 斗 排 行</div>
+            ${players.map((state, index) => {
+                const respawnSec = Math.max(0, Math.ceil((state.respawnRemain || 0) / 1000));
+                const status = state.alive && state.connected !== false
+                    ? '存活'
+                    : (respawnSec > 0 ? `${respawnSec}s后复活` : '离线');
+                return `
+                    <div class="lan-board-row${state.id === LAN.selfId ? ' self' : ''}${state.alive ? '' : ' dead'}">
+                        <span>#${index + 1}</span>
+                        <span>${_lanNameHtml(state.name || '玩家')}</span>
+                        <span>击杀 ${Number(state.kills) || 0}</span>
+                        <span>死亡 ${Number(state.deaths) || 0}</span>
+                        <span>${status}</span>
+                    </div>
+                `;
+            }).join('')}
+        `;
+        return;
+    }
     if (_lanEl('lanBoardBlueScore')) _lanEl('lanBoardBlueScore').textContent = LAN.blueScore;
     if (_lanEl('lanBoardRedScore')) _lanEl('lanBoardRedScore').textContent = LAN.redScore;
 

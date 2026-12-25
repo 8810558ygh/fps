@@ -261,6 +261,113 @@ function getPlayerHitMeshes(p) {
 window.getPlayerHitMeshes = getPlayerHitMeshes;
 
 // ============================================================
+// 异变轮战化蝶：粉色方块幽灵与正常模型切换
+// ============================================================
+function _makeMutationGhostMaterials() {
+    return [
+        new THREE.MeshBasicMaterial({
+            color: 0xff70bd, transparent: true, opacity: 0.72,
+            depthWrite: false,
+        }),
+        new THREE.MeshBasicMaterial({
+            color: 0xffacd5, transparent: true, opacity: 0.62,
+            depthWrite: false,
+        }),
+        new THREE.MeshBasicMaterial({
+            color: 0xd93691, transparent: true, opacity: 0.68,
+            depthWrite: false,
+        }),
+    ];
+}
+
+function _makeMutationGhostWorldModel() {
+    const group = new THREE.Group();
+    group.name = 'mutationCloveGhost';
+    group.visible = false;
+    const materials = _makeMutationGhostMaterials();
+    const cubes = [
+        [0.00, 1.70, -0.01, 0.28, 0.28, 0.28, 0],
+        [0.00, 1.49,  0.00, 0.18, 0.12, 0.18, 1],
+        [0.00, 1.27,  0.00, 0.34, 0.36, 0.24, 0],
+        [-0.23, 1.31, 0.00, 0.12, 0.18, 0.18, 2],
+        [ 0.23, 1.31, 0.00, 0.12, 0.18, 0.18, 1],
+        [0.00, 0.98,  0.00, 0.30, 0.14, 0.20, 2],
+        [-0.13, 0.67, 0.00, 0.12, 0.38, 0.16, 0],
+        [ 0.13, 0.67, 0.00, 0.12, 0.38, 0.16, 1],
+        [-0.13, 0.14, -0.03, 0.18, 0.10, 0.24, 2],
+        [ 0.13, 0.14, -0.03, 0.18, 0.10, 0.24, 0],
+        [-0.36, 1.34, 0.00, 0.10, 0.24, 0.12, 1],
+        [ 0.36, 1.34, 0.00, 0.10, 0.24, 0.12, 2],
+        [-0.38, 1.08, -0.02, 0.10, 0.24, 0.12, 0],
+        [ 0.38, 1.08, -0.02, 0.10, 0.24, 0.12, 1],
+        [-0.38, 0.88, -0.02, 0.12, 0.14, 0.14, 2],
+        [ 0.38, 0.88, -0.02, 0.12, 0.14, 0.14, 0],
+    ];
+    for (const [x, y, z, w, h, d, materialIndex] of cubes) {
+        const cube = new THREE.Mesh(
+            new THREE.BoxGeometry(w, h, d),
+            materials[materialIndex]
+        );
+        cube.position.set(x, y, z);
+        cube.castShadow = false;
+        cube.receiveShadow = false;
+        cube.renderOrder = 92;
+        group.add(cube);
+    }
+    return group;
+}
+
+function _makeMutationGhostViewmodel() {
+    const group = new THREE.Group();
+    group.name = 'mutationCloveGhostView';
+    group.visible = false;
+    const materials = _makeMutationGhostMaterials();
+    const cubes = [
+        [-0.31, -0.29, -0.56, 0.13, 0.13, 0.30, 0, -0.28, 0.20],
+        [-0.34, -0.39, -0.64, 0.14, 0.14, 0.16, 1, -0.28, 0.20],
+        [-0.39, -0.39, -0.73, 0.10, 0.10, 0.10, 2, -0.28, 0.20],
+        [ 0.31, -0.30, -0.56, 0.13, 0.13, 0.30, 2,  0.28, -0.20],
+        [ 0.34, -0.40, -0.64, 0.14, 0.14, 0.16, 0,  0.28, -0.20],
+        [ 0.39, -0.40, -0.73, 0.10, 0.10, 0.10, 1,  0.28, -0.20],
+    ];
+    for (const [x, y, z, w, h, d, materialIndex, rz, ry] of cubes) {
+        const cube = new THREE.Mesh(
+            new THREE.BoxGeometry(w, h, d),
+            materials[materialIndex]
+        );
+        cube.position.set(x, y, z);
+        cube.rotation.set(0.10, ry, rz);
+        cube.castShadow = false;
+        cube.receiveShadow = false;
+        cube.frustumCulled = false;
+        cube.renderOrder = 120;
+        group.add(cube);
+    }
+    return group;
+}
+
+function setPlayerMutationVisualMode(player, mode = 'normal') {
+    if (!player) return;
+    const normalized = mode === 'ghost'
+        ? 'ghost'
+        : (mode === 'hidden' ? 'hidden' : 'normal');
+    player.mutationVisualMode = normalized;
+    player.mutationSkillVisualMode = normalized;
+    const showNormal = normalized === 'normal';
+    const normalParts = player._mutationNormalParts || [];
+    for (const part of normalParts) {
+        if (part) part.visible = showNormal;
+    }
+    if (player.mutationGhost) player.mutationGhost.visible = normalized === 'ghost';
+    if (normalized !== 'normal' && player.input) {
+        player.input.fire = false;
+        player.input.aim = false;
+        player.input.triggerPressed = false;
+    }
+}
+window.PLAYER_SetMutationVisualMode = setPlayerMutationVisualMode;
+
+// ============================================================
 // makePlayer
 // ============================================================
 function makePlayer(id, color, spawn, weaponKey, lightweight) {
@@ -383,11 +490,47 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
 
     g.add(vulnIndicator);
 
+    // 再火一回独立红色人体光晕；不复用易伤状态或伤害倍率。
+    const phoenixIndicator = new THREE.Group();
+    phoenixIndicator.position.set(0, 1.0, 0);
+    phoenixIndicator.visible = false;
+
+    const phoenixSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(1.05, 20, 14),
+        new THREE.MeshBasicMaterial({
+            color: 0xff3b30, transparent: true, opacity: 0,
+            depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
+        })
+    );
+    phoenixSphere.renderOrder = 97;
+    phoenixSphere.castShadow = false;
+    phoenixIndicator.add(phoenixSphere);
+
+    const phoenixCore = new THREE.Mesh(
+        new THREE.SphereGeometry(0.72, 16, 12),
+        new THREE.MeshBasicMaterial({
+            color: 0xff8275, transparent: true, opacity: 0,
+            depthWrite: false, blending: THREE.AdditiveBlending,
+        })
+    );
+    phoenixCore.renderOrder = 98;
+    phoenixCore.castShadow = false;
+    phoenixIndicator.add(phoenixCore);
+
+    phoenixIndicator.userData.sphere = phoenixSphere;
+    phoenixIndicator.userData.core = phoenixCore;
+    g.add(phoenixIndicator);
+
+    const mutationGhost = _makeMutationGhostWorldModel();
+    g.add(mutationGhost);
+
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     fiSphere.castShadow = false;
     fiHalo.castShadow = false;
     vulnSphere.castShadow = false;
     vulnCore.castShadow = false;
+    phoenixIndicator.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    mutationGhost.traverse(o => { if (o.isMesh) o.castShadow = false; });
     scene.add(g);
 
     const cam = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 250);
@@ -395,11 +538,17 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
     scene.add(cam);
     const vm = new THREE.Group();
     cam.add(vm);
+    const mutationGhostVm = _makeMutationGhostViewmodel();
+    cam.add(mutationGhostVm);
 
     const p = {
         id, mesh: g, mat, muzzle: light, gunHolder, cam, vm,
         flashIndicator,
         vulnIndicator,
+        phoenixIndicator,
+        mutationGhost,
+        mutationGhostVm,
+        mutationVisualMode: 'normal',
 
         head, body, visor,
         legL, legR, footL, footR,
@@ -469,6 +618,8 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
         _zipStunPending: false,
         stunUntil: 0,
         vulnerableUntil: 0,
+        phoenixUltUntil: 0,
+        phoenixUltDuration: 8000,
 
         input: {
             forward: 0, right: 0, jump: false,
@@ -476,6 +627,12 @@ function makePlayer(id, color, spawn, weaponKey, lightweight) {
             triggerPressed: false
         }
     };
+    p._mutationNormalParts = [
+        p.head, p.body, p.visor,
+        p.legL, p.legR, p.footL, p.footR,
+        p.armLUp, p.armLLow, p.armRUp, p.armRLow,
+        p.handL, p.handR,
+    ].filter(Boolean);
 
     if (window.PHYSICS && window.PHYSICS.isReady()) {
         window.PHYSICS.createPlayerBody(p);

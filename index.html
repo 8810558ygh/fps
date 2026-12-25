@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>双雄对决</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=controls-parkour-1">
     <link rel="stylesheet" href="style_online.css">
     <link rel="stylesheet" href="style_chat.css">
     <link rel="stylesheet" href="style_settings.css">
@@ -13,8 +13,9 @@
     <link rel="stylesheet" href="style_survival.css">
     <link rel="stylesheet" href="style_survival_stats.css">
     <link rel="stylesheet" href="style_shop.css">
-    <link rel="stylesheet" href="style_lan.css">
+    <link rel="stylesheet" href="style_lan.css?v=omen-surfaces-1">
     <link rel="stylesheet" href="style_security.css">
+    <link rel="stylesheet" href="style_sharingan.css">
     <base target="_blank">
     <style>
         html, body {
@@ -67,9 +68,10 @@
     <!-- ============================================================
          ★ 界面片段 —— 按"页面/层"拆成独立文件，同步注入到 body
          ============================================================ -->
+    <script src="js/core/version.generated.js"></script>
     <script src="pages/lobby.js"></script>
     <script src="pages/online_room.js"></script>
-    <script src="pages/settings.js"></script>
+    <script src="pages/settings.js?v=controls-parkour-1"></script>
     <script src="pages/pause_menu.js"></script>
     <script src="pages/armory.js"></script>
     <script src="pages/hud.js"></script>
@@ -79,7 +81,7 @@
     <script src="pages/survival_hud.js"></script>
     <script src="pages/survival_shop.js"></script>
     <script src="pages/survival_stats.js"></script>
-    <script src="pages/lan_lobby.js"></script>
+    <script src="pages/lan_lobby.js?v=hub-activities-1"></script>
     <script src="pages/lan_domain.js"></script>
 
     <!-- ============================================================
@@ -186,6 +188,7 @@
 
     <!-- core -->
     <script src="js/core/config.js"></script>
+    <script src="js/core/keybinds.js?v=mutation-skills-3"></script>
     <script src="js/core/audio.js"></script>
     <script src="js/core/sound.js"></script>
     <script src="js/core/textures.js"></script>
@@ -195,14 +198,17 @@
     <script src="js/core/static_batcher.js"></script>
 
     <!-- world -->
-    <script src="js/world/zipline.js"></script>
+    <script src="js/world/zipline.js?v=controls-parkour-1"></script>
     <script src="js/world/barrels.js"></script>
     <script src="js/world/shell_casings.js"></script>
     <script src="js/world/map_battlefield.js"></script>
     <script src="js/world/map_desert.js"></script>
     <script src="js/world/map_indoor_complex.js"></script>
     <script src="js/world/map_manor.js"></script>
-    <script src="js/world/security_system.js"></script>
+    <script src="js/world/map_factory.js"></script>
+    <script src="js/world/map_mutation_hub.js?v=parkour-layers-1"></script>
+    <script src="js/world/map_mutation_skill_arena.js?v=mutation-skills-2"></script>
+    <script src="js/world/security_system.js?v=controls-parkour-1"></script>
 
     <!-- weapons -->
     <script src="js/weapons/weapon_hd_common.js"></script>
@@ -220,10 +226,10 @@
 
     <!-- player -->
     <script src="js/player/player_model.js"></script>
-    <script src="js/player/player.js"></script>
+    <script src="js/player/player.js?v=mutation-skills-2"></script>
 
     <!-- core：游戏状态 -->
-    <script src="js/core/game_state.js"></script>
+    <script src="js/core/game_state.js?v=mutation-skills-1"></script>
 
     <!-- effects -->
     <script src="js/effects/effects_pool.js"></script>
@@ -235,58 +241,64 @@
     <script src="js/projectiles/projectiles_shared.js"></script>
     <script src="js/projectiles/projectiles_smoke.js"></script>
     <script src="js/projectiles/projectiles_flash.js"></script>
-    <script src="js/projectiles/projectiles_fuse.js"></script>
+    <script src="js/projectiles/projectiles_fuse.js?v=controls-parkour-1"></script>
     <script src="js/projectiles/game_projectiles.js"></script>
 
     <!-- combat -->
     <script src="js/combat/combat_shared.js"></script>
     <script src="js/combat/combat_aim_lock.js"></script>
     <script src="js/combat/combat_recoil.js"></script>
-    <script src="js/combat/combat_fire.js"></script>
-    <script src="js/combat/combat_melee.js"></script>
+    <script src="js/combat/combat_fire.js?v=controls-parkour-1"></script>
+    <script src="js/combat/combat_melee.js?v=controls-parkour-1"></script>
     <script src="js/combat/combat_damage.js"></script>
     <script src="js/combat/combat_animation.js"></script>
-    <script src="js/combat/combat_update.js"></script>
+    <script src="js/combat/combat_update.js?v=controls-parkour-1"></script>
 
     <!-- LAN multiplayer -->
     <script src="js/profile/profile_store.js"></script>
     <script src="js/lan/lan_net.js"></script>
     <script src="js/lan/lan_domain.js"></script>
-    <script src="js/lan/lan_game.js"></script>
+    <script src="js/lan/lan_sharingan.js"></script>
+    <script src="js/lan/lan_game.js?v=mutation-skills-4"></script>
+    <script src="js/world/map_landing_surfaces.js?v=landing-surfaces-2"></script>
+    <script src="js/lan/lan_mutation_skills.js?v=all-plan-complete-1"></script>
+    <script src="js/lan/lan_observer.js?v=controls-parkour-1"></script>
     <script src="js/lan/lan_voice.js"></script>
     <script src="js/lan/lan_kill_weapon_icons.generated.js"></script>
     <script src="js/lan/lan_kill_feedback.js"></script>
     <script src="js/lan/lan_vision.js"></script>
-    <script src="js/lan/lan_combat.js"></script>
+    <script src="js/lan/lan_combat.js?v=mutation-skills-3"></script>
+    <script src="js/lan/lan_hub_activities.js?v=parkour-layers-1"></script>
 
     <!-- game -->
     <script src="js/game/game.js"></script>
     <script src="js/game/ai.js"></script>
-    <script src="js/lan/lan_ai_navigation.js"></script>
-    <script src="js/lan/lan_ai.js"></script>
+    <script src="js/lan/lan_ai_navigation.js?v=ai-corner-fix-1"></script>
+    <script src="js/lan/lan_ai.js?v=ai-sight-150"></script>
 
     <!-- 僵尸模型 -->
-    <script src="js/survival/zombies/zombie_normal_model.js"></script>
+    <script src="js/survival/zombies/zombie_normal_model.js?v=survival-models-2"></script>
+    <script src="js/survival/zombies/zombie_special_models.js?v=survival-models-2"></script>
     <script src="js/survival/zombies/player_zombie.js"></script>
 
 
     <!-- ★ survival（放在 game 之后，UI 之前） -->
     <script src="js/survival/zombie_sounds.js"></script>
-    <script src="js/survival/zombie.js"></script>
+    <script src="js/survival/zombie.js?v=survival-models-2"></script>
     <script src="js/survival/survival_portal.js"></script>
-    <script src="js/survival/survival_ammo_drop.js"></script>
-    <script src="js/survival/survival_state.js"></script>
+    <script src="js/survival/survival_ammo_drop.js?v=odin-ammo-1"></script>
+    <script src="js/survival/survival_state.js?v=controls-parkour-1"></script>
     <script src="js/survival/survival_shop.js"></script>
     <script src="js/survival/survival_stats.js"></script>
-    <script src="js/lan/lan_survival.js"></script>
+    <script src="js/lan/lan_survival.js?v=survival-specials-1"></script>
 
     <!-- ui -->
     <script src="js/ui/hud.js"></script>
     <script src="js/ui/death_transition.js"></script>
     <script src="js/ui/damage_numbers.js"></script>
     <script src="js/ui/hud_report.js"></script>
-    <script src="js/ui/hud_score.js"></script>
-    <script src="js/ui/hud_effects.js"></script>
+    <script src="js/ui/hud_score.js?v=controls-parkour-1"></script>
+    <script src="js/ui/hud_effects.js?v=mutation-skills-2"></script>
     <script src="js/ui/chat.js"></script>
 
     <!-- online -->
@@ -304,28 +316,28 @@
     <script src="js/online/online_ui.js"></script>
 
     <!-- input -->
-    <script src="js/input/input.js"></script>
-    <script src="js/input/input_touch.js"></script>
+    <script src="js/input/input.js?v=clove-fire-lock-1"></script>
+    <script src="js/input/input_touch.js?v=clove-fire-lock-1"></script>
 
     <!-- ui：小地图 -->
-    <script src="js/ui/minimap.js"></script>
+    <script src="js/ui/minimap.js?v=mutation-skills-3"></script>
 
     <!-- loading -->
     <script src="js/loading/loading.js"></script>
-    <script src="js/loading/loading_warmup.js"></script>
-    <script src="js/loading/loading_tasks.js"></script>
+    <script src="js/loading/loading_warmup.js?v=survival-models-2"></script>
+    <script src="js/loading/loading_tasks.js?v=scope-preload-1"></script>
     <script src="js/loading/loading_online.js"></script>
 
     <!-- ui：设置 + 军械库 -->
-    <script src="js/ui/settings.js"></script>
+    <script src="js/ui/settings.js?v=scope-preload-1"></script>
     <script src="js/ui/armory.js"></script>
 
     <!-- main -->
     <script src="js/main/main.js"></script>
     <script src="js/main/main_input.js"></script>
     <script src="js/ui/pause_menu.js"></script>
-    <script src="js/main/main_pip.js"></script>
-    <script src="js/main/main_loop.js"></script>
+    <script src="js/main/main_pip.js?v=scope-preload-1"></script>
+    <script src="js/main/main_loop.js?v=all-plan-complete-1"></script>
     <script src="js/main/main_entry.js"></script>
 
 </body>

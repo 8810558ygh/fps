@@ -422,9 +422,11 @@ function getCurrentMapId() { return currentMapId; }
 window.getCurrentMapId = getCurrentMapId;
 
 function getAvailableMaps() {
-    return Object.keys(MAP_BUILDERS).map(id => ({
-        id,
-        name: MAP_BUILDERS[id].name || id
-    }));
+    return Object.keys(MAP_BUILDERS)
+        .filter(id => !MAP_BUILDERS[id].hidden)
+        .map(id => ({
+            id,
+            name: MAP_BUILDERS[id].name || id
+        }));
 }
 window.getAvailableMaps = getAvailableMaps;

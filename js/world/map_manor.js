@@ -406,6 +406,7 @@
         addBox(cx, baseY + rise - 0.02, cz, 0.28, 0.28, depth + 1.4, timberMat, {
             collider: false,
         });
+        addGableRoofCollidersZ(cx, cz, width, depth, baseY, rise);
     }
 
     function addGableRoofX(cx, cz, width, depth, baseY, rise, material = roofMat) {
@@ -423,6 +424,71 @@
         addBox(cx, baseY + rise - 0.02, cz, width + 1.4, 0.28, 0.28, timberMat, {
             collider: false,
         });
+        addGableRoofCollidersX(cx, cz, width, depth, baseY, rise);
+    }
+
+    function addGableRoofCollidersZ(cx, cz, width, depth, baseY, rise) {
+        const half = width / 2 + 0.7;
+        const steps = 12;
+        const strip = half / steps;
+        const thickness = 0.3;
+        const z0 = cz - depth / 2 - 0.65;
+        const z1 = cz + depth / 2 + 0.65;
+        for (let side = -1; side <= 1; side += 2) {
+            for (let i = 0; i < steps; i++) {
+                const t0 = i / steps;
+                const t1 = (i + 1) / steps;
+                const top = baseY + rise * ((t0 + t1) / 2);
+                let x0;
+                let x1;
+                if (side < 0) {
+                    x0 = cx - half + i * strip;
+                    x1 = x0 + strip + 0.02;
+                } else {
+                    x1 = cx + half - i * strip;
+                    x0 = x1 - strip - 0.02;
+                }
+                colliders.push({
+                    x0, x1, z0, z1,
+                    bottom: top - thickness,
+                    top,
+                    roofCollider: true,
+                    minimapHidden: true,
+                });
+            }
+        }
+    }
+
+    function addGableRoofCollidersX(cx, cz, width, depth, baseY, rise) {
+        const half = depth / 2 + 0.7;
+        const steps = 12;
+        const strip = half / steps;
+        const thickness = 0.3;
+        const x0 = cx - width / 2 - 0.65;
+        const x1 = cx + width / 2 + 0.65;
+        for (let side = -1; side <= 1; side += 2) {
+            for (let i = 0; i < steps; i++) {
+                const t0 = i / steps;
+                const t1 = (i + 1) / steps;
+                const top = baseY + rise * ((t0 + t1) / 2);
+                let z0;
+                let z1;
+                if (side < 0) {
+                    z0 = cz - half + i * strip;
+                    z1 = z0 + strip + 0.02;
+                } else {
+                    z1 = cz + half - i * strip;
+                    z0 = z1 - strip - 0.02;
+                }
+                colliders.push({
+                    x0, x1, z0, z1,
+                    bottom: top - thickness,
+                    top,
+                    roofCollider: true,
+                    minimapHidden: true,
+                });
+            }
+        }
     }
 
     function addWindowZ(x, y, z, width = 1.8, height = 2.2, facing = 1) {

@@ -68,10 +68,16 @@ function updatePlayer(p, dt, now) {
 
     if (p.id === 1) {
         let msg = '';
-        const survivalMode = (gameMode === 'survival')
-            || (typeof window.IS_SURVIVAL_CONTEXT === 'function' && window.IS_SURVIVAL_CONTEXT());
+        const survivalMode = typeof window.IS_SURVIVAL_CONTEXT === 'function'
+            && window.IS_SURVIVAL_CONTEXT();
+        const mutationMode = typeof gameMode !== 'undefined'
+            && gameMode === 'lan'
+            && typeof window.LAN !== 'undefined'
+            && window.LAN.mode === 'mutation';
         if (!survivalMode) {
-            if (gameState === 'prep') msg = `第 ${roundNumber} 回合 · 准备阶段`;
+            if (gameState === 'prep') {
+                msg = mutationMode ? '' : `第 ${roundNumber} 回合 · 准备阶段`;
+            }
             else if (gameState === 'roundEnd') msg = '回合结束';
         }
         if (!_stunned && !p.isMedkit) centerMsg(p, msg);
@@ -105,7 +111,7 @@ function updatePlayer(p, dt, now) {
 
     const weaponCanAim = !p.weapon || p.weapon.canAim !== false;
     const wantAim = !!p.input.aim && !_stunned && !_healing && weaponCanAim;
-    const canAim = !p.isMelee && !p.isSmoke && !p.isFlash && !p.isMedkit && (gameState === 'combat')
+    const canAim = !p.isMelee && !p.isSmoke && !p.isFlash && !p.isMedkit && canPerformCombatAction()
                    && weaponCanAim && (now >= p.boltEnd) && (p.reloadEnd <= now);
     p.aiming = wantAim && canAim;
 
@@ -138,8 +144,8 @@ function updatePlayer(p, dt, now) {
     if (p.aiming && !p.isMelee && !p.isSmoke && !p.isFlash && !p.isMedkit) spd *= p.weapon.adsSpeedMul;
 
     // ★ 演奏僵尸减速（仅生存模式 + 本地玩家）
-    if ((gameMode === 'survival'
-        || (typeof window.IS_SURVIVAL_CONTEXT === 'function' && window.IS_SURVIVAL_CONTEXT()))
+    if (typeof window.IS_SURVIVAL_CONTEXT === 'function'
+        && window.IS_SURVIVAL_CONTEXT()
         && p.id === 1
         && typeof PlayerZombie !== 'undefined'
         && PlayerZombie.slowAmount > 0) {

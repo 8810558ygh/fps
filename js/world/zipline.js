@@ -274,9 +274,10 @@ function getNearestZiplinePrompt(p) {
     for (let i = 0; i < ZIPLINES.length; i++) {
         const line = ZIPLINES[i];
         const da = Math.hypot(p.pos.x - line.ax, p.pos.z - line.az);
-        if (da < ZIPLINE_MOUNT_RADIUS) return '按 F 挂载滑索';
+        const key = window.KEYBINDS_Label?.('specialAction') || 'F';
+        if (da < ZIPLINE_MOUNT_RADIUS) return `按 ${key} 挂载滑索`;
         const db = Math.hypot(p.pos.x - line.bx, p.pos.z - line.bz);
-        if (db < ZIPLINE_MOUNT_RADIUS) return '按 F 挂载滑索';
+        if (db < ZIPLINE_MOUNT_RADIUS) return `按 ${key} 挂载滑索`;
     }
     return null;
 }

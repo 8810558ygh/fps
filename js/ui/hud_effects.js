@@ -157,7 +157,10 @@ function updateVulnUI(p, now) {
 function updateVulnIndicator(p, now) {
     if (!p || !p.vulnIndicator) return;
 
-    const active = p.vulnerableUntil > now
+    const invulnerable = p.invulnUntil > now;
+    const vulnerable = p.vulnerableUntil > now;
+    const activeUntil = invulnerable ? p.invulnUntil : p.vulnerableUntil;
+    const active = (invulnerable || vulnerable)
         && p.baseVisible
         && p.hp > 0
         && p.deadUntil <= now;
@@ -165,25 +168,55 @@ function updateVulnIndicator(p, now) {
     if (active) {
         if (!p.vulnIndicator.visible) p.vulnIndicator.visible = true;
 
-        const remain = p.vulnerableUntil - now;
-        const t = Math.min(1, remain / 3000);
+        const remain = activeUntil - now;
+        const t = Math.min(1, remain / (invulnerable ? 1000 : 3000));
         const pulse = 0.7 + 0.3 * Math.sin(now * 0.008);
 
         const sphere = p.vulnIndicator.userData.sphere;
         const core   = p.vulnIndicator.userData.core;
 
         if (sphere) {
+            sphere.material.color.setHex(invulnerable ? 0xffbd36 : 0xaa44ff);
             sphere.material.opacity = 0.32 * t * pulse;
             const s = 1 + 0.06 * Math.sin(now * 0.01);
             sphere.scale.setScalar(s);
         }
         if (core) {
+            core.material.color.setHex(invulnerable ? 0xffe08a : 0xcc66ff);
             core.material.opacity = 0.14 * t * pulse;
             const s = 1 + 0.10 * Math.sin(now * 0.014 + 1.3);
             core.scale.setScalar(s);
         }
     } else if (p.vulnIndicator.visible) {
         p.vulnIndicator.visible = false;
+    }
+}
+
+function updatePhoenixIndicator(p, now) {
+    if (!p || !p.phoenixIndicator) return;
+    const active = p.phoenixUltUntil > now
+        && p.baseVisible
+        && p.deadUntil <= now;
+    if (active) {
+        p.phoenixIndicator.visible = true;
+        const remain = p.phoenixUltUntil - now;
+        const duration = Math.max(1, Number(p.phoenixUltDuration) || 8000);
+        const t = Math.min(1, remain / duration);
+        const pulse = 0.7 + 0.3 * Math.sin(now * 0.008);
+        const sphere = p.phoenixIndicator.userData.sphere;
+        const core = p.phoenixIndicator.userData.core;
+        if (sphere) {
+            sphere.material.color.setHex(0xff342c);
+            sphere.material.opacity = 0.34 * t * pulse;
+            sphere.scale.setScalar(1 + 0.06 * Math.sin(now * 0.01));
+        }
+        if (core) {
+            core.material.color.setHex(0xff7b70);
+            core.material.opacity = 0.16 * t * pulse;
+            core.scale.setScalar(1 + 0.10 * Math.sin(now * 0.014 + 1.3));
+        }
+    } else if (p.phoenixIndicator.visible) {
+        p.phoenixIndicator.visible = false;
     }
 }
 
@@ -196,6 +229,16 @@ function updateVulnIndicators(now) {
         && LAN.models) {
         for (const player of LAN.models.values()) {
             updateVulnIndicator(player, now);
+        }
+    }
+    if (typeof p1 !== 'undefined' && p1) updatePhoenixIndicator(p1, now);
+    if (typeof p2 !== 'undefined' && p2) updatePhoenixIndicator(p2, now);
+    if (typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof LAN !== 'undefined'
+        && LAN.models) {
+        for (const player of LAN.models.values()) {
+            updatePhoenixIndicator(player, now);
         }
     }
 }

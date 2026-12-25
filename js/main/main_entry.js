@@ -15,11 +15,6 @@ function exitToLobby() {
     }
     if (typeof setOver === 'function') setOver(true);
 
-    if (typeof gameMode !== 'undefined' && gameMode === 'survival'
-        && typeof stopSurvivalMode === 'function') {
-        stopSurvivalMode();
-    }
-
     // ★ 强制停音乐（演奏僵尸可能还活着）
     if (typeof PlayerZombie !== 'undefined'
         && typeof PlayerZombie.forceStopMusic === 'function') {
@@ -108,6 +103,7 @@ document.getElementById('exitBtn').addEventListener('click', (e) => {
 // 开始游戏
 // ============================================================
 function enterGame(mode) {
+    if (mode === 'survival') return;
     audio();
 
     if (typeof window.PAUSE_MENU_Hide === 'function') window.PAUSE_MENU_Hide();
@@ -138,27 +134,6 @@ window.enterGame = enterGame;
 // ============================================================
 // ★ 生存模式入口
 // ============================================================
-function enterSurvival() {
-    audio();
-    if (typeof window.PAUSE_MENU_Hide === 'function') window.PAUSE_MENU_Hide();
-    if (typeof window.AIM_LOCK_Reset === 'function') window.AIM_LOCK_Reset();
-    if (typeof window.SETTINGS_Close === 'function') window.SETTINGS_Close();
-
-    window.GAME_setMode('survival');
-    if (typeof SETTINGS_PreparePerformanceMode === 'function') {
-        SETTINGS_PreparePerformanceMode();
-    }
-
-    document.getElementById('lobbyOverlay').style.display = 'none';
-
-    const exitBtn = document.getElementById('exitBtn');
-    if (exitBtn) exitBtn.style.display = 'block';
-
-    resetMatch();
-    enterFullscreenAndLock();
-}
-window.enterSurvival = enterSurvival;
-
 // ============================================================
 // Lobby 按钮
 // ============================================================
@@ -212,6 +187,7 @@ document.getElementById('againBtn').addEventListener('click', () => {
 // 游戏模式切换
 // ============================================================
 window.GAME_setMode = function (mode) {
+    if (mode === 'survival') return;
     const wasNetworked = (gameMode === 'online' || gameMode === 'lan');
     gameMode = mode;
     const isNetworked = (mode === 'online' || mode === 'lan');

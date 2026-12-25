@@ -109,10 +109,30 @@ function _findFlashById(id) {
     return null;
 }
 
+function _normalizeFlashEffectSkinId(value) {
+    return value === 'sharingan' ? 'sharingan' : 'default';
+}
+
+function _flashEffectSkinForPlayer(player) {
+    const skinId = typeof window.WEAPON_SKIN_GetPlayerSkinId === 'function'
+        ? window.WEAPON_SKIN_GetPlayerSkinId(player, 'flash')
+        : 'default';
+    return _normalizeFlashEffectSkinId(skinId);
+}
+
 // ============================================================
 // 闪光投掷物生成
 // ============================================================
-function spawnFlashProjectile(pos, vel, fuseMs, now, serverId, waitForLanResult = false) {
+function spawnFlashProjectile(
+    pos,
+    vel,
+    fuseMs,
+    now,
+    serverId,
+    waitForLanResult = false,
+    ownerId = null,
+    effectSkinId = 'default'
+) {
     const nextLocalId = ++_flashIdCounter;
     const id = (serverId != null)
         ? serverId
@@ -145,6 +165,8 @@ function spawnFlashProjectile(pos, vel, fuseMs, now, serverId, waitForLanResult 
         _waitUntil: 0,
         _clientSide: isClientSide,
         _waitForLanResult: waitForResult,
+        _ownerId: ownerId,
+        _effectSkinId: _normalizeFlashEffectSkinId(effectSkinId),
         _targetX: 0, _targetY: 0, _targetZ: 0,
         _hasTarget: false,
     };
@@ -245,9 +267,11 @@ function detonateFlash(pos, now) {
 
     if (checkFlashHit(p1, pos, now)) {
         p1.flashUntil = now + FLASH.flashDurationMs;
+        p1.flashEffectSkin = 'default';
     }
     if (checkFlashHit(p2, pos, now)) {
         p2.flashUntil = now + FLASH.flashDurationMs;
+        p2.flashEffectSkin = 'default';
         if (gameMode === 'online' && typeof NET !== 'undefined' && NET.isHost) {
             if (typeof NET_broadcast === 'function') {
                 NET_broadcast({ type: 'flashEvent', durationMs: FLASH.flashDurationMs });
@@ -280,17 +304,46 @@ function buildLANFlashResult(pos, now) {
     };
 }
 
-function applyLANFlashResult(pos, now, targetIds, durationMs) {
-    _playFlashDetonationEffects(pos);
+function applyLANFlashResult(pos, now, targetIds, durationMs, options = {}) {
+    if (options.playEffects !== false) {
+        _playFlashDetonationEffects(pos);
+    }
     const until = now + Math.max(100, Number(durationMs) || FLASH.flashDurationMs);
     const ids = new Set(Array.isArray(targetIds) ? targetIds : []);
+    const effectSkinId = _normalizeFlashEffectSkinId(options.effectSkinId);
+    const useIllusion = effectSkinId === 'sharingan';
     if (ids.has(LAN.selfId) && typeof p1 !== 'undefined' && p1) {
         p1.flashUntil = until;
+        p1.flashEffectSkin = effectSkinId;
     }
-    if (typeof LAN !== 'undefined' && LAN.models) {
-        for (const id of ids) {
-            const player = LAN.models.get(id);
-            if (player) player.flashUntil = until;
+    for (const id of ids) {
+        if (typeof window.LAN_recordFlashViewState === 'function') {
+            window.LAN_recordFlashViewState(id, {
+                flashUntil: until,
+                effectSkin: effectSkinId,
+            });
+        }
+        const player = LAN.models?.get(id);
+        if (player) {
+            player.flashUntil = until;
+            player.flashEffectSkin = effectSkinId;
+        }
+    }
+    const subject = typeof window.LAN_getFlashViewSubject === 'function'
+        ? window.LAN_getFlashViewSubject(now)
+        : { id: LAN.selfId };
+    const viewingTarget = subject?.id != null
+        && [...ids].some(id => String(id) === String(subject.id));
+    if (viewingTarget && useIllusion && typeof window.LAN_SHARINGAN_start === 'function') {
+        const illusionStarted = window.LAN_SHARINGAN_start(now, until - now);
+        if (illusionStarted && flashOverlayEl) {
+            flashOverlayEl.style.opacity = '0';
+        }
+    } else if (viewingTarget) {
+        if (typeof window.LAN_SHARINGAN_finish === 'function') {
+            window.LAN_SHARINGAN_finish('default-flash-skin');
+        } else if (typeof window.LAN_SHARINGAN_reset === 'function') {
+            window.LAN_SHARINGAN_reset('default-flash-skin');
         }
     }
 }
@@ -301,6 +354,10 @@ function applyLANFlashResult(pos, now, targetIds, durationMs) {
 function updateFlashes(dt, now) {
     for (let i = activeFlashes.length - 1; i >= 0; i--) {
         const s = activeFlashes[i];
+        const hiddenByIllusion = s._ownerId != null
+            && typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+            && window.LAN_SHARINGAN_isRemoteFrozen(s._ownerId);
+        if (s.mesh) s.mesh.visible = !hiddenByIllusion;
 
         if (s.state === 'flying') {
             if (s._clientSide) {
@@ -354,10 +411,12 @@ function updateFlashes(dt, now) {
 
                 const flashPos = s.pos.clone();
                 if (gameMode === 'lan') {
+                    const effectSkinId = _normalizeFlashEffectSkinId(s._effectSkinId);
                     const result = buildLANFlashResult(flashPos, now);
                     applyLANFlashResult(
                         flashPos, now,
-                        result.targets, result.durationMs
+                        result.targets, result.durationMs,
+                        { effectSkinId }
                     );
                     if (typeof LAN_broadcastFx === 'function') {
                         LAN_broadcastFx('flashDetonate', {
@@ -365,6 +424,7 @@ function updateFlashes(dt, now) {
                             px: flashPos.x, py: flashPos.y, pz: flashPos.z,
                             targets: result.targets,
                             durationMs: result.durationMs,
+                            skinId: effectSkinId,
                         });
                     }
                 } else {
@@ -462,7 +522,7 @@ function handleRemoteFlashDetonate(data) {
 }
 window.handleRemoteFlashDetonate = handleRemoteFlashDetonate;
 
-function handleLANFlashDetonate(data) {
+function handleLANFlashDetonate(data, options = {}) {
     if (typeof scene === 'undefined' || !scene) return;
     const pos = new THREE.Vector3(data.px, data.py, data.pz);
     _removeFlashForFinalResult(data);
@@ -474,7 +534,11 @@ function handleLANFlashDetonate(data) {
         pos,
         now,
         Array.isArray(data.targets) ? data.targets : fallback.targets,
-        data.durationMs || fallback?.durationMs || FLASH.flashDurationMs
+        data.durationMs || fallback?.durationMs || FLASH.flashDurationMs,
+        {
+            ...options,
+            effectSkinId: _normalizeFlashEffectSkinId(data.skinId),
+        }
     );
 }
 window.handleLANFlashDetonate = handleLANFlashDetonate;
@@ -503,7 +567,37 @@ function ensureFlashOverlay() {
 function updateFlashOverlay(now) {
     const el = ensureFlashOverlay();
     if (typeof p1 === 'undefined' || !p1) { el.style.opacity = '0'; return; }
-    const remain = p1.flashUntil - now;
+    const subject = typeof window.LAN_getFlashViewSubject === 'function'
+        ? window.LAN_getFlashViewSubject(now)
+        : {
+            flashUntil: Math.max(0, Number(p1.flashUntil) || 0),
+            effectSkin: p1.flashEffectSkin === 'sharingan' ? 'sharingan' : 'default',
+            valid: p1.deadUntil !== Infinity && !p1.downed,
+        };
+    const remain = subject?.valid
+        ? Math.max(0, Number(subject.flashUntil) - now)
+        : 0;
+    const sharinganEffect = subject?.effectSkin === 'sharingan'
+        && remain > 0
+        && typeof window.LAN_SHARINGAN_supportsMode === 'function'
+        && window.LAN_SHARINGAN_supportsMode();
+    if (sharinganEffect) {
+        if (typeof window.LAN_SHARINGAN_isActive === 'function'
+            && !window.LAN_SHARINGAN_isActive()
+            && typeof window.LAN_SHARINGAN_start === 'function') {
+            window.LAN_SHARINGAN_start(now, remain);
+        }
+        if (typeof window.LAN_SHARINGAN_tick === 'function') {
+            window.LAN_SHARINGAN_tick(now);
+        }
+        if (el.style.opacity !== '0') el.style.opacity = '0';
+        return;
+    }
+    if (typeof window.LAN_SHARINGAN_isActive === 'function'
+        && window.LAN_SHARINGAN_isActive()
+        && typeof window.LAN_SHARINGAN_finish === 'function') {
+        window.LAN_SHARINGAN_finish('flash-effect-ended');
+    }
     if (remain <= 0) {
         if (el.style.opacity !== '0') el.style.opacity = '0';
         return;
@@ -529,8 +623,12 @@ function throwFlash(p, now, fuseMs) {
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(p.cam.quaternion);
     const vel = dir.clone().multiplyScalar(FLASH.throwSpeed);
     vel.y += FLASH.throwUpBias * FLASH.throwSpeed;
+    const effectSkinId = _flashEffectSkinForPlayer(p);
 
-    const proj = spawnFlashProjectile(origin, vel, effectiveFuseMs, now);
+    const proj = spawnFlashProjectile(
+        origin, vel, effectiveFuseMs, now,
+        undefined, false, null, effectSkinId
+    );
 
     if (gameMode === 'lan' && typeof LAN_broadcastFx === 'function') {
         LAN_broadcastFx('flash', {
@@ -538,6 +636,7 @@ function throwFlash(p, now, fuseMs) {
             px: origin.x, py: origin.y, pz: origin.z,
             vx: vel.x, vy: vel.y, vz: vel.z,
             fuseMs: effectiveFuseMs,
+            skinId: effectSkinId,
         });
     }
 

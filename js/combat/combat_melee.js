@@ -76,7 +76,7 @@ function cancelPendingMelee(p) {
 window.cancelPendingMelee = cancelPendingMelee;
 
 function _resolveMeleeHit(p, now, isHeavy) {
-    if (gameState !== 'combat') return;
+    if (!canPerformCombatAction()) return;
     if (!p.isMelee) return;
     if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
     if (now < p.equipEnd || now < p.deadUntil) return;
@@ -307,7 +307,7 @@ function _resolveMeleeHit(p, now, isHeavy) {
 
 function resolvePendingMeleeHit(p, now) {
     if (!p || !p.meleeHitPending) return;
-    if (gameState !== 'combat'
+    if (!canPerformCombatAction()
         || !p.isMelee
         || now < p.deadUntil
         || (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p))) {
@@ -323,7 +323,7 @@ function resolvePendingMeleeHit(p, now) {
 window.resolvePendingMeleeHit = resolvePendingMeleeHit;
 
 function tryMelee(p, now, isHeavy) {
-    if (gameState !== 'combat') return;
+    if (!canPerformCombatAction()) return;
     if (!p.isMelee) return;
     if (typeof _isPlayerStunned === 'function' && _isPlayerStunned(p)) return;
     if (now < p.equipEnd || now < p.meleeRecovery || now < p.deadUntil) return;

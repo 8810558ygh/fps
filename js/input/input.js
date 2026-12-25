@@ -2,6 +2,15 @@
 const keys = {};
 const mouse = { aim: false, leftDown: false, rightDown: false };
 
+function _isBoundAction(action, event) {
+    return typeof window.KEYBINDS?.matches === 'function'
+        && window.KEYBINDS.matches(action, event);
+}
+
+function _isAnyBoundAction(actions, event) {
+    return actions.some(action => _isBoundAction(action, event));
+}
+
 function _isSpectatorSafe() {
     return typeof NET !== 'undefined'
         && typeof NET.isSpectator === 'function'
@@ -14,8 +23,7 @@ function _isOnlineClient() {
 }
 
 function _isSurvivalMode() {
-    return (typeof gameMode !== 'undefined' && gameMode === 'survival')
-        || (typeof window.IS_SURVIVAL_CONTEXT === 'function' && window.IS_SURVIVAL_CONTEXT())
+    return (typeof window.IS_SURVIVAL_CONTEXT === 'function' && window.IS_SURVIVAL_CONTEXT())
         || (typeof gameMode !== 'undefined' && gameMode === 'lan'
             && typeof window.LAN !== 'undefined' && window.LAN.mode === 'survival');
 }
@@ -23,6 +31,46 @@ function _isSurvivalMode() {
 // ============================================================
 // 引信（客户端 mousedown 进入，mouseup 上报）
 // ============================================================
+function _isFfaRespawnWaiting() {
+    return typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof window.LAN !== 'undefined'
+        && window.LAN.mode === 'ffa'
+        && window.LAN.phase === 'ffa'
+        && typeof p1 !== 'undefined'
+        && !!p1
+        && p1.deadUntil === Infinity;
+}
+window.isFfaRespawnWaiting = _isFfaRespawnWaiting;
+
+function _isMutationPlatformMode() {
+    return typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof window.LAN_isMutationPlatformMode === 'function'
+        && window.LAN_isMutationPlatformMode();
+}
+
+function _canSwitchWeaponsDuringFfa() {
+    return typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof window.LAN !== 'undefined'
+        && window.LAN.active
+        && window.LAN.mode === 'ffa'
+        && window.LAN.phase === 'ffa'
+        && typeof p1 !== 'undefined'
+        && !!p1
+        && !p1.downed
+        && !(typeof window.LAN_OBSERVER_isActive === 'function'
+            && window.LAN_OBSERVER_isActive());
+}
+
+function _canSelectWeaponFromPanel() {
+    if (!running || (typeof isOver === 'function' && isOver())) return false;
+    if (gameState === 'prep') return true;
+    return _isFfaRespawnWaiting() || _canSwitchWeaponsDuringFfa();
+}
+window.canSelectWeaponFromPanel = _canSelectWeaponFromPanel;
+
 function _requestFuseStart(type) {
     if (_isOnlineClient()) {
         if (typeof NET !== 'undefined') NET.pendingFuseStart = type;
@@ -103,10 +151,32 @@ function _requestFuseRelease() {
     }
 }
 
+function _cyclePlayerWeapon() {
+    if (!running || isOver() || typeof p1 === 'undefined' || !p1) return;
+    if (!canPerformCombatAction()) return;
+    const survival = _isSurvivalMode();
+    const slots = survival
+        ? [
+            p1.primaryWeaponKey || 'rifle',
+            p1.secondaryWeaponKey || 'revolver',
+            'knife',
+            'medkit',
+        ]
+        : [
+            p1.primaryWeaponKey || 'rifle',
+            p1.secondaryWeaponKey || 'revolver',
+            'knife',
+            'smoke',
+            'flash',
+        ];
+    const index = Math.max(0, slots.indexOf(p1.weaponKey));
+    const newKey = slots[(index + 1) % slots.length];
+    setWeapon(p1, newKey);
+    if (_isOnlineClient()) NET.pendingWeaponSwitch = newKey;
+}
+
 function _canOpenWeaponPanel() {
-    if (!running || isOver()) return false;
-    if (gameState === 'prep') return true;
-    return false;
+    return _canSelectWeaponFromPanel();
 }
 
 function closeWeaponPanel(restorePointerLock = true) {
@@ -157,7 +227,7 @@ window.addEventListener('keydown', e => {
     if (typeof window.Shop !== 'undefined'
         && typeof window.Shop.isOpen === 'function'
         && window.Shop.isOpen()) {
-        if (e.code === 'KeyB') {
+        if (_isBoundAction('weaponPanel', e)) {
             e.preventDefault();
             window.Shop.close();
         }
@@ -167,7 +237,7 @@ window.addEventListener('keydown', e => {
     if (typeof window.StatsPanel !== 'undefined'
         && typeof window.StatsPanel.isOpen === 'function'
         && window.StatsPanel.isOpen()) {
-        if (e.code === 'KeyB') {
+        if (_isBoundAction('weaponPanel', e)) {
             e.preventDefault();
             window.StatsPanel.close();
         }
@@ -175,9 +245,43 @@ window.addEventListener('keydown', e => {
     }
 
     if (_isAnyPanelOpen()) return;
+    if (window.LAN_HUB_HandleKeyDown?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+    }
+
+    if (typeof gameMode !== 'undefined'
+        && gameMode === 'lan'
+        && typeof running !== 'undefined'
+        && running
+        && !(typeof isOver === 'function' && isOver())) {
+        if (_isBoundAction('freeObserver', e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) return;
+            if (typeof window.LAN_OBSERVER_toggle === 'function') {
+                window.LAN_OBSERVER_toggle();
+            }
+            return;
+        }
+        const freeObserver = typeof window.LAN_OBSERVER_isActive === 'function'
+            && window.LAN_OBSERVER_isActive();
+        if (freeObserver) {
+            const allowed = _isAnyBoundAction([
+                'moveForward', 'moveBack', 'moveLeft', 'moveRight',
+                'observerUp', 'observerDown', 'chat', 'freeObserver',
+            ], e) || e.code === 'Escape';
+            if (!allowed) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+        }
+    }
 
     if (_isSpectatorSafe()) {
-        if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+        if (_isBoundAction('chat', e)) {
             if (running && !isOver() && typeof openChat === 'function') {
                 e.preventDefault(); openChat(); return;
             }
@@ -186,7 +290,7 @@ window.addEventListener('keydown', e => {
         return;
     }
 
-    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    if (_isBoundAction('chat', e)) {
         if (running && !isOver() && typeof openChat === 'function') {
             e.preventDefault(); openChat(); return;
         }
@@ -203,8 +307,65 @@ window.addEventListener('keydown', e => {
     if (!e.repeat) {
         const isOC = _isOnlineClient();
         const isSV = _isSurvivalMode();
+        const mutationCombatBlocked = window.LAN_MUTATION_SKILLS_blocksCombat?.() === true;
 
-        if (e.code === 'Digit1' || e.code === 'Numpad1') {
+        for (let choice = 0; choice < 3; choice++) {
+            if (_isBoundAction(`skillChoice${choice + 1}`, e)
+                && window.LAN_MUTATION_SKILLS_chooseIndex?.(choice)) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+        }
+
+        if (_isBoundAction('skill', e)
+            && window.LAN_MUTATION_SKILLS_use?.()) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
+
+        if (_isBoundAction('fire', e)) {
+            if (window.LAN_HUB_HandleMouseDown?.(e)) {
+                e.preventDefault();
+                return;
+            }
+            if (typeof gameMode !== 'undefined' && gameMode === 'lan'
+                && typeof p1 !== 'undefined' && p1 && p1.deadUntil === Infinity
+                && typeof window.LAN !== 'undefined' && window.LAN.active) {
+                if (typeof LAN_cycleSpectateTarget === 'function') {
+                    LAN_cycleSpectateTarget();
+                }
+            } else if (running && !isOver() && canPerformCombatAction()
+                && typeof p1 !== 'undefined' && p1) {
+                p1.input.triggerPressed = true;
+                if (p1.isSmoke) _requestFuseStart('smoke');
+                else if (p1.isFlash) _requestFuseStart('flash');
+                else if (p1.weapon?.semiAuto && typeof tryFire === 'function') {
+                    tryFire(p1, performance.now());
+                    p1.input.triggerPressed = false;
+                }
+            }
+        }
+        if (_isBoundAction('aim', e)) {
+            if (running && !isOver() && canPerformCombatAction()) {
+                toggleAim();
+            }
+            e.preventDefault();
+            return;
+        }
+        if (_isBoundAction('nextWeapon', e)) {
+            if (mutationCombatBlocked) {
+                e.preventDefault();
+                return;
+            }
+            _cyclePlayerWeapon();
+            e.preventDefault();
+            return;
+        }
+
+        if (_isBoundAction('primaryWeapon', e)) {
+            if (mutationCombatBlocked) return;
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
                 const key = p1.primaryWeaponKey || 'rifle';
                 setWeapon(p1, key);
@@ -212,7 +373,8 @@ window.addEventListener('keydown', e => {
             }
             return;
         }
-        if (e.code === 'Digit2' || e.code === 'Numpad2') {
+        if (_isBoundAction('secondaryWeapon', e)) {
+            if (mutationCombatBlocked) return;
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
                 const key = p1.secondaryWeaponKey || 'revolver';
                 setWeapon(p1, key);
@@ -221,14 +383,16 @@ window.addEventListener('keydown', e => {
             return;
         }
 
-        if (e.code === 'Digit3' || e.code === 'Numpad3') {
+        if (_isBoundAction('meleeWeapon', e)) {
+            if (mutationCombatBlocked) return;
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
                 setWeapon(p1, 'knife');
                 if (isOC) NET.pendingWeaponSwitch = 'knife';
             }
             return;
         }
-        if (e.code === 'Digit4' || e.code === 'Numpad4') {
+        if (_isBoundAction('utility', e)) {
+            if (mutationCombatBlocked) return;
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
                 const key = isSV ? 'medkit' : 'smoke';
                 setWeapon(p1, key);
@@ -236,7 +400,8 @@ window.addEventListener('keydown', e => {
             }
             return;
         }
-        if (e.code === 'Digit5' || e.code === 'Numpad5') {
+        if (_isBoundAction('flash', e)) {
+            if (mutationCombatBlocked) return;
             if (isSV) return;
             if (running && !isOver() && typeof p1 !== 'undefined' && p1) {
                 setWeapon(p1, 'flash');
@@ -245,13 +410,18 @@ window.addEventListener('keydown', e => {
             return;
         }
 
-        if (e.code === 'KeyR') {
+        if (_isBoundAction('reload', e)) {
+            if (mutationCombatBlocked) return;
             if (typeof p1 !== 'undefined' && p1 && p1.isMedkit) return;
             startReload(p1, performance.now());
             if (_isOnlineClient()) NET.pendingReload = true;
         }
 
-        if (e.code === 'KeyB') {
+        if (_isBoundAction('weaponPanel', e)) {
+            if (mutationCombatBlocked) {
+                e.preventDefault();
+                return;
+            }
             const panel = document.getElementById('weaponPanel');
             if (panel && panel.style.display === 'flex') {
                 e.preventDefault();
@@ -279,7 +449,7 @@ window.addEventListener('keydown', e => {
             }
         }
 
-        if (e.code === 'KeyT') {
+        if (_isBoundAction('toggleAI', e)) {
             if (typeof gameMode !== 'undefined' && gameMode === 'ai'
                 && running && !isOver()) {
                 if (typeof window.toggleAiEnabled === 'function') {
@@ -289,7 +459,7 @@ window.addEventListener('keydown', e => {
             return;
         }
 
-        if (e.code === 'KeyF') {
+        if (_isBoundAction('specialAction', e)) {
             if (typeof window.LAN_SURVIVAL_tryPortalConfirm === 'function'
                 && window.LAN_SURVIVAL_tryPortalConfirm()) {
                 return;
@@ -317,7 +487,7 @@ window.addEventListener('keydown', e => {
             // 注意：这里不要 return，让底部的 keys[e.code] = true 生效
         }
 
-        if (e.code === 'Space') {
+        if (_isBoundAction('jump', e)) {
             if (typeof p1 !== 'undefined' && p1
                 && p1.zipline && p1.zipline.active) {
                 if (typeof window.dismountZipline === 'function') {
@@ -339,6 +509,16 @@ window.addEventListener('keyup', e => {
         e.stopPropagation();
         return;
     }
+    if (_isBoundAction('fire', e)) {
+        if (window.LAN_HUB_HandleMouseUp?.(e)) {
+            keys[e.code] = false;
+            return;
+        }
+        if (typeof p1 !== 'undefined' && p1?.input) {
+            p1.input.triggerPressed = false;
+        }
+        _requestFuseRelease();
+    }
     keys[e.code] = false;
 });
 window.addEventListener('blur', () => {
@@ -354,6 +534,17 @@ document.addEventListener('mousedown', e => {
     }
     if (typeof isChatOpen === 'function' && isChatOpen()) return;
     if (_isAnyPanelOpen()) return;
+    if (window.LAN_HUB_HandleMouseDown?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+    }
+    if (typeof window.LAN_OBSERVER_isActive === 'function'
+        && window.LAN_OBSERVER_isActive()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
     if (typeof window.SECURITY_HandleMouseDown === 'function'
         && window.SECURITY_HandleMouseDown(e)) {
         e.preventDefault();
@@ -366,26 +557,42 @@ document.addEventListener('mousedown', e => {
         && typeof window.LAN !== 'undefined' && window.LAN.active) {
         e.preventDefault();
         e.stopPropagation();
-        if (e.button === 0 && typeof LAN_cycleSpectateTarget === 'function') {
+        if (_isBoundAction('fire', e) && typeof LAN_cycleSpectateTarget === 'function') {
             LAN_cycleSpectateTarget();
         }
         return;
     }
 
     if (_isSpectatorSafe()) {
-        if (e.button === 0) {
+        if (_isBoundAction('fire', e)) {
             e.preventDefault(); e.stopPropagation();
             if (typeof NET_spectatorToggle === 'function') NET_spectatorToggle();
         } else { e.preventDefault(); e.stopPropagation(); }
         return;
     }
 
-    if (e.button === 0) {
+    if (_isBoundAction('fire', e)) {
+        if (window.LAN_MUTATION_SKILLS_blocksCombat?.() === true) {
+            if (typeof p1 !== 'undefined' && p1?.input) {
+                p1.input.fire = false;
+                p1.input.aim = false;
+                p1.input.triggerPressed = false;
+            }
+            mouse.leftDown = false;
+            mouse.rightDown = false;
+            mouse.aim = false;
+            e.preventDefault();
+            return;
+        }
         if (typeof p1 !== 'undefined' && p1 && p1.input) {
             p1.input.triggerPressed = true;
         }
+        if (_isMutationPlatformMode() && p1 && p1.isMedkit) {
+            e.preventDefault();
+            return;
+        }
         if (typeof p1 !== 'undefined' && p1 && p1.isMedkit) {
-            if (running && !isOver() && gameState === 'combat') {
+            if (running && !isOver() && canPerformCombatAction()) {
                 p1.input.fire = true;
                 mouse.leftDown = true;
             }
@@ -394,15 +601,15 @@ document.addEventListener('mousedown', e => {
         }
 
         if (typeof p1 !== 'undefined' && p1 && p1.isSmoke) {
-            if (running && !isOver() && gameState === 'combat') _requestFuseStart('smoke');
+            if (running && !isOver() && canPerformCombatAction()) _requestFuseStart('smoke');
             e.preventDefault(); return;
         }
         if (typeof p1 !== 'undefined' && p1 && p1.isFlash) {
-            if (running && !isOver() && gameState === 'combat') _requestFuseStart('flash');
+            if (running && !isOver() && canPerformCombatAction()) _requestFuseStart('flash');
             e.preventDefault(); return;
         }
         if (typeof p1 !== 'undefined' && p1 && p1.weapon?.semiAuto) {
-            if (running && !isOver() && gameState === 'combat'
+            if (running && !isOver() && canPerformCombatAction()
                 && typeof tryFire === 'function') {
                 p1.input.triggerPressed = true;
                 tryFire(p1, performance.now());
@@ -410,7 +617,7 @@ document.addEventListener('mousedown', e => {
             }
         }
         mouse.leftDown = true;
-    } else if (e.button === 2) {
+    } else if (_isBoundAction('aim', e)) {
         e.preventDefault(); e.stopPropagation();
         if (typeof window.IS_SURVIVAL_CONTEXT === 'function'
             && window.IS_SURVIVAL_CONTEXT()
@@ -418,7 +625,7 @@ document.addEventListener('mousedown', e => {
             mouse.rightDown = true;
             return;
         }
-        if (running && !isOver() && gameState === 'combat') {
+        if (running && !isOver() && canPerformCombatAction()) {
             if (typeof p1 !== 'undefined' && p1 && p1.isMelee) {
                 tryMelee(p1, performance.now(), true);
                 if (_isOnlineClient()) {
@@ -447,8 +654,15 @@ document.addEventListener('mouseup', e => {
     if (_isSpectatorSafe()) { e.preventDefault(); e.stopPropagation(); return; }
     if (_isAnyPanelOpen()) return;
 
-    if (e.button === 0) {
-        mouse.leftDown = false;
+    if (window.LAN_HUB_HandleMouseUp?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+    }
+    if (e.button === 0) mouse.leftDown = false;
+    if (e.button === 2) mouse.rightDown = false;
+
+    if (_isBoundAction('fire', e)) {
         if (typeof p1 !== 'undefined' && p1 && p1.input) {
             p1.input.triggerPressed = false;
         }
@@ -458,7 +672,6 @@ document.addEventListener('mouseup', e => {
         }
         _requestFuseRelease();
     } else if (e.button === 2) {
-        mouse.rightDown = false;
         e.preventDefault();
         e.stopPropagation();
     }
@@ -476,32 +689,6 @@ document.addEventListener('wheel', e => {
     if (_isAnyPanelOpen()) return;
 
     e.preventDefault(); e.stopPropagation();
-    if (!running || isOver()) return;
-    if (typeof p1 === 'undefined' || !p1) return;
-    if (gameState === 'prep') return;
-
-    if (_isSurvivalMode()) {
-        const slots = [
-            p1.primaryWeaponKey || 'rifle',
-            p1.secondaryWeaponKey || 'revolver',
-            'knife',
-            'medkit',
-        ];
-        const index = Math.max(0, slots.indexOf(p1.weaponKey));
-        const newKey = slots[(index + 1) % slots.length];
-        setWeapon(p1, newKey);
-        return;
-    }
-
-    const slots = [
-        p1.primaryWeaponKey || 'rifle',
-        p1.secondaryWeaponKey || 'revolver',
-        'knife',
-        'smoke',
-        'flash',
-    ];
-    const index = Math.max(0, slots.indexOf(p1.weaponKey));
-    const newKey = slots[(index + 1) % slots.length];
-    setWeapon(p1, newKey);
-    if (_isOnlineClient()) NET.pendingWeaponSwitch = newKey;
+    if (!_isBoundAction('nextWeapon', e)) return;
+    _cyclePlayerWeapon();
 }, { passive: false });

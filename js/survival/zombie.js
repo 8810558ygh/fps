@@ -47,9 +47,62 @@ const ZOMBIE_TYPES = {
         sizeMul: 2.0,
         ai: null,
     },
+
+    leaper: {
+        name: '飞扑者',
+        hp: 140,
+        speedMul: 0.95,
+        attackDamage: 24,
+        attackRange: 1.65,
+        attackHeight: 2.2,
+        attackCooldown: 1000,
+        jumpV: 11,
+        sizeMul: 0.92,
+        ai: null,
+    },
+
+    armored: {
+        name: '盾甲者',
+        hp: 280,
+        speedMul: 0.58,
+        attackDamage: 22,
+        attackRange: 1.8,
+        attackHeight: 2.1,
+        attackCooldown: 1300,
+        jumpV: 8,
+        sizeMul: 1.18,
+        ai: null,
+    },
+
+    splitter: {
+        name: '分裂者',
+        hp: 190,
+        speedMul: 0.78,
+        attackDamage: 18,
+        attackRange: 1.7,
+        attackHeight: 2.0,
+        attackCooldown: 1050,
+        jumpV: 10,
+        sizeMul: 1.08,
+        ai: null,
+    },
+
+    summoner: {
+        name: '召集者',
+        hp: 160,
+        speedMul: 0.68,
+        attackDamage: 8,
+        attackRange: 1.4,
+        attackHeight: 1.8,
+        attackCooldown: 1200,
+        jumpV: 9,
+        sizeMul: 0.96,
+        ai: null,
+    },
 };
 
 const ZOMBIE_ELITE_TYPES = ['small', 'big'];
+const ZOMBIE_SPECIAL_TYPES = ['leaper', 'armored', 'splitter', 'summoner'];
 
 const ZOMBIE_JUMP_COOLDOWN    = 900;
 const ZOMBIE_STUCK_THRESHOLD  = 0.3;
@@ -92,6 +145,7 @@ function _getEndlessCoinMul() {
 // 波次生成
 // ============================================================
 function buildWaveComposition(wave, extraNormals) {
+    wave = Math.max(1, Number(wave) || 1);
     const total  = 3 + wave * 2;
     const elites = Math.max(0, wave - 2);
     const normals = Math.max(0, total - elites) + (extraNormals || 0);
@@ -102,6 +156,23 @@ function buildWaveComposition(wave, extraNormals) {
     const elitePool = (typeof ZOMBIE_ELITE_TYPES !== 'undefined' && ZOMBIE_ELITE_TYPES.length > 0)
         ? ZOMBIE_ELITE_TYPES
         : ['small'];
+    const counts = {
+        leaper: 0,
+        splitter: 0,
+        armored: 0,
+        summoner: 0,
+    };
+    const limits = {
+        leaper: 3,
+        splitter: 2,
+        armored: 2,
+        summoner: 1,
+    };
+    const forced = wave === 3
+        ? 'leaper'
+        : (wave === 5
+            ? 'splitter'
+            : (wave === 8 ? 'armored' : (wave === 11 ? 'summoner' : null)));
 
     // 演奏僵尸：只占第一个精英位，每波最多 1 只
     let musicianSpawned = false;
@@ -113,6 +184,23 @@ function buildWaveComposition(wave, extraNormals) {
             && Math.random() < 0.25) {
             list.push('musician');
             musicianSpawned = true;
+            continue;
+        }
+        if (forced && counts[forced] === 0) {
+            list.push(forced);
+            counts[forced]++;
+            continue;
+        }
+
+        const candidates = [];
+        if (wave >= 3 && counts.leaper < limits.leaper) candidates.push('leaper');
+        if (wave >= 5 && counts.splitter < limits.splitter) candidates.push('splitter');
+        if (wave >= 8 && counts.armored < limits.armored) candidates.push('armored');
+        if (wave >= 11 && counts.summoner < limits.summoner) candidates.push('summoner');
+        if (candidates.length > 0 && Math.random() < 0.62) {
+            const special = candidates[Math.floor(Math.random() * candidates.length)];
+            list.push(special);
+            counts[special]++;
             continue;
         }
 
@@ -128,6 +216,45 @@ function buildWaveComposition(wave, extraNormals) {
 // ============================================================
 const _zombiePool = [];
 
+function _zombieHitMeshes(model) {
+    return [
+        model.head, model.body,
+        model.armL, model.armR,
+        model.legL, model.legR,
+    ];
+}
+
+function _applyZombieAppearance(zombie, type) {
+    const modelKey = ZOMBIE_SPECIAL_TYPES.includes(type) ? type : 'normal';
+    let model = zombie._models.get(modelKey);
+    if (!model && modelKey !== 'normal') {
+        model = window.ZOMBIE_MODEL_SPECIAL?.build(type) || null;
+        if (model?.group) {
+            scene.add(model.group);
+            model.group.visible = false;
+            for (const hitMesh of _zombieHitMeshes(model)) {
+                hitMesh.userData.zombieRef = zombie;
+            }
+        }
+    }
+    if (!model) model = zombie._models.get('normal');
+    if (!model) return;
+    zombie._models.set(modelKey, model);
+    for (const item of zombie._models.values()) {
+        item.group.visible = item === model;
+    }
+    zombie._activeModelKey = modelKey;
+    zombie.mesh = model.group;
+    zombie.body = model.body;
+    zombie.head = model.head;
+    zombie.armL = model.armL;
+    zombie.armR = model.armR;
+    zombie.legL = model.legL;
+    zombie.legR = model.legR;
+    zombie.hitMeshes = _zombieHitMeshes(model);
+    zombie._pivots = model.pivots;
+}
+
 // ============================================================
 // 创建一个僵尸实例（只使用新模型）
 // ============================================================
@@ -137,11 +264,7 @@ function _createOneZombie(index) {
     partsNormal.group.visible = false;
     scene.add(partsNormal.group);
 
-    const hitNormal = [
-        partsNormal.head, partsNormal.body,
-        partsNormal.armL, partsNormal.armR,
-        partsNormal.legL, partsNormal.legR,
-    ];
+    const hitNormal = _zombieHitMeshes(partsNormal);
 
     const zombie = {
         _isZombie: true,
@@ -170,6 +293,8 @@ function _createOneZombie(index) {
         hitMeshes:  hitNormal,
 
         _partsNormal: partsNormal,
+        _models: new Map([['normal', partsNormal]]),
+        _activeModelKey: 'normal',
         _pivots:      partsNormal.pivots,
         _animPhase:   0,
         _headPhase:   0,
@@ -183,6 +308,16 @@ function _createOneZombie(index) {
         _nextJumpAt: 0,
 
         _nextGrowlAt: 0,
+        _specialState: '',
+        _specialUntil: 0,
+        _leapVX: 0,
+        _leapVZ: 0,
+        _leapStartAt: 0,
+        _leapCooldownUntil: 0,
+        _leapHit: false,
+        _speedBuffUntil: 0,
+        _nextHowlAt: 0,
+        _fromSplit: false,
 
         _aiState: {},
     };
@@ -261,6 +396,7 @@ function spawnZombie(x, z, wave, type) {
 
     const groundY = (typeof terrainGroundAt === 'function')
         ? terrainGroundAt(x, z) : 0;
+    const now = performance.now();
 
     // 无限模式血量加成
     const hpMul = _getEndlessHpMul();
@@ -283,10 +419,20 @@ function spawnZombie(x, z, wave, type) {
 
     zombie._stuckTime = 0;
     zombie._nextJumpAt = 0;
+    zombie._specialState = '';
+    zombie._specialUntil = 0;
+    zombie._leapVX = 0;
+    zombie._leapVZ = 0;
+    zombie._leapStartAt = 0;
+    zombie._leapCooldownUntil = now + 900 + Math.random() * 900;
+    zombie._leapHit = false;
+    zombie._speedBuffUntil = 0;
+    zombie._nextHowlAt = 0;
+    zombie._fromSplit = false;
 
     // 叫声调度初始化（随机错开 0~2 秒）
     if (window.ZombieSounds && typeof window.ZombieSounds.initSchedule === 'function') {
-        window.ZombieSounds.initSchedule(zombie, performance.now());
+        window.ZombieSounds.initSchedule(zombie, now);
     } else {
         zombie._nextGrowlAt = 0;
     }
@@ -295,6 +441,7 @@ function spawnZombie(x, z, wave, type) {
     zombie._animPhase = Math.random() * Math.PI * 2;
     zombie._headPhase = Math.random() * Math.PI * 2;
 
+    _applyZombieAppearance(zombie, type);
     _applyZombieSize(zombie, cfg);
 
     // ★ 关键：显示（原来由 _switchZombieModel 负责，现在这里补上）
@@ -359,7 +506,9 @@ function _updateZombieAnimation(zombie, dt, now, cfg) {
     const pivots = zombie._pivots;
     if (!pivots) return;
 
-    const speed = SPEED * cfg.speedMul;
+    const buffed = (zombie._speedBuffUntil || 0) > now || !!zombie._netBuffed;
+    const special = zombie._specialState || zombie._netSpecialState || '';
+    const speed = SPEED * cfg.speedMul * (buffed ? 1.35 : 1);
     zombie._animPhase += dt * speed * 2.4;
     const phase = zombie._animPhase;
 
@@ -376,6 +525,25 @@ function _updateZombieAnimation(zombie, dt, now, cfg) {
     pivots.head.rotation.x = Math.sin(t * 1.05 + zombie._headPhase) * 0.07;
     pivots.head.rotation.z = Math.sin(t * 0.43 + zombie._headPhase) * 0.035;
 
+    const baseScale = cfg.sizeMul || 1;
+    const scale = special === 'charge'
+        ? baseScale * 0.82
+        : (special === 'howl' ? baseScale * 1.08 : baseScale);
+    zombie.mesh.scale.setScalar(scale);
+    if (special === 'charge') {
+        pivots.armL.rotation.x = -0.75;
+        pivots.armR.rotation.x = -0.75;
+        pivots.head.rotation.x = 0.22;
+    } else if (special === 'leap') {
+        pivots.armL.rotation.x = -1.52;
+        pivots.armR.rotation.x = -1.52;
+        pivots.head.rotation.x = -0.12;
+    } else if (special === 'howl') {
+        pivots.armL.rotation.x = -2.35;
+        pivots.armR.rotation.x = -2.35;
+        pivots.head.rotation.x = -0.28;
+    }
+
     const bob = Math.abs(Math.sin(phase)) * 0.03;
     zombie.mesh.position.y = zombie.pos.y + bob;
 
@@ -385,7 +553,125 @@ function _updateZombieAnimation(zombie, dt, now, cfg) {
 // ============================================================
 // 默认 AI
 // ============================================================
+function _finishSummonerHowl(zombie, now) {
+    zombie._specialState = '';
+    zombie._specialUntil = 0;
+    zombie._nextHowlAt = now + 9000;
+    if (typeof getAllZombies !== 'function') return;
+    for (const other of getAllZombies()) {
+        if (!other?.alive || other === zombie || other.type === 'summoner') continue;
+        if (Math.hypot(
+            other.pos.x - zombie.pos.x,
+            other.pos.z - zombie.pos.z
+        ) <= 8) {
+            other._speedBuffUntil = now + 6000;
+        }
+    }
+    if (typeof window.LAN_SURVIVAL_enqueueZombies === 'function') {
+        window.LAN_SURVIVAL_enqueueZombies(['normal', 'normal'], zombie.netId);
+    }
+}
+
+function _updateSummonerAI(zombie, dt, now, cfg) {
+    const target = _findNearestPlayer(zombie);
+    if (!target) {
+        zombie._specialState = '';
+        zombie.mesh.position.copy(zombie.pos);
+        _updateZombieAnimation(zombie, dt, now, cfg);
+        return;
+    }
+    const dxTarget = target.pos.x - zombie.pos.x;
+    const dzTarget = target.pos.z - zombie.pos.z;
+    const distTarget = Math.hypot(dxTarget, dzTarget);
+    const dyTarget = target.pos.y - zombie.pos.y;
+
+    if (!zombie._nextHowlAt) {
+        zombie._nextHowlAt = now + 3500 + Math.random() * 2200;
+    }
+    if (zombie._specialState === 'howl') {
+        if (now >= zombie._specialUntil) _finishSummonerHowl(zombie, now);
+        else {
+            _applyZombiePhysics(zombie, dt, now, 0, undefined, undefined, cfg);
+            zombie.mesh.position.copy(zombie.pos);
+            zombie.mesh.rotation.y = zombie.yaw;
+            _updateZombieAnimation(zombie, dt, now, cfg);
+            return;
+        }
+    }
+    if (now >= zombie._nextHowlAt && distTarget <= 20 && Math.abs(dyTarget) <= 4) {
+        zombie._specialState = 'howl';
+        zombie._specialUntil = now + 1500;
+        _applyZombiePhysics(zombie, dt, now, 0, undefined, undefined, cfg);
+        zombie.mesh.position.copy(zombie.pos);
+        zombie.mesh.rotation.y = zombie.yaw;
+        _updateZombieAnimation(zombie, dt, now, cfg);
+        return;
+    }
+
+    let steerX = target.pos.x;
+    let steerZ = target.pos.z;
+    let hasRoute = false;
+    if ((typeof window.getCurrentMapId === 'function'
+        ? window.getCurrentMapId() : null) === 'indoor_complex'
+        && zombie._indoorRoute) {
+        const route = zombie._indoorRoute;
+        let ri = zombie._indoorRouteIndex || 0;
+        while (ri < route.length) {
+            const wp = route[ri];
+            if (Math.hypot(wp.x - zombie.pos.x, wp.z - zombie.pos.z) > 1.15) break;
+            ri++;
+        }
+        zombie._indoorRouteIndex = ri;
+        if (ri < route.length) {
+            steerX = route[ri].x;
+            steerZ = route[ri].z;
+            hasRoute = true;
+        } else {
+            zombie._indoorRoute = null;
+        }
+    }
+
+    let dx = steerX - zombie.pos.x;
+    let dz = steerZ - zombie.pos.z;
+    if (!hasRoute) {
+        if (distTarget < 6) {
+            dx = -dxTarget;
+            dz = -dzTarget;
+        } else if (distTarget <= 10) {
+            dx = -dzTarget * 0.55;
+            dz = dxTarget * 0.55;
+        }
+    }
+    const dist = Math.hypot(dx, dz);
+    zombie.yaw = Math.atan2(-dxTarget, -dzTarget);
+    const beforeX = zombie.pos.x;
+    const beforeZ = zombie.pos.z;
+    let intended = 0;
+    if (dist > 0.15) {
+        const speed = SPEED * cfg.speedMul;
+        intended = speed * dt;
+        zombie.pos.x += dx / dist * intended;
+        zombie.pos.z += dz / dist * intended;
+    }
+
+    if (distTarget <= cfg.attackRange
+        && Math.abs(dyTarget) <= cfg.attackHeight
+        && now >= zombie.nextAttackTime) {
+        zombie.nextAttackTime = now + cfg.attackCooldown;
+        _zombieAttack(zombie, target, cfg);
+    }
+
+    _applyZombiePhysics(zombie, dt, now, intended, beforeX, beforeZ, cfg);
+    zombie.mesh.position.copy(zombie.pos);
+    zombie.mesh.rotation.y = zombie.yaw;
+    _updateZombieAnimation(zombie, dt, now, cfg);
+}
+
 function _defaultZombieAI(zombie, dt, now, cfg) {
+    if (zombie.type === 'summoner') {
+        _updateSummonerAI(zombie, dt, now, cfg);
+        return;
+    }
     const target = _findNearestPlayer(zombie);
     if (!target) {
         zombie.mesh.position.copy(zombie.pos);
@@ -397,6 +683,66 @@ function _defaultZombieAI(zombie, dt, now, cfg) {
     const directDz = target.pos.z - zombie.pos.z;
     const dy = target.pos.y - zombie.pos.y;
     const directDistH = Math.hypot(directDx, directDz);
+
+    if (zombie.type === 'leaper') {
+        if (zombie._specialState === 'charge') {
+            zombie.yaw = Math.atan2(-directDx, -directDz);
+            if (now >= zombie._specialUntil) {
+                const speed = 13.5;
+                const inv = directDistH > 0.001 ? 1 / directDistH : 0;
+                zombie._leapVX = directDx * inv * speed;
+                zombie._leapVZ = directDz * inv * speed;
+                zombie.vy = Math.max(zombie.vy, 3.6);
+                zombie.onGround = false;
+                zombie._leapStartAt = now;
+                zombie._leapHit = false;
+                zombie._specialState = 'leap';
+                zombie._specialUntil = now + 700;
+            }
+            _applyZombiePhysics(zombie, dt, now, 0, undefined, undefined, cfg);
+            zombie.mesh.position.copy(zombie.pos);
+            zombie.mesh.rotation.y = zombie.yaw;
+            _updateZombieAnimation(zombie, dt, now, cfg);
+            return;
+        }
+        if (zombie._specialState === 'leap') {
+            const beforeX = zombie.pos.x;
+            const beforeZ = zombie.pos.z;
+            const speed = Math.hypot(zombie._leapVX, zombie._leapVZ);
+            zombie.pos.x += zombie._leapVX * dt;
+            zombie.pos.z += zombie._leapVZ * dt;
+            zombie.yaw = Math.atan2(-zombie._leapVX, -zombie._leapVZ);
+            _applyZombiePhysics(zombie, dt, now, speed * dt, beforeX, beforeZ, cfg);
+
+            const blocked = Math.hypot(
+                zombie.pos.x - beforeX,
+                zombie.pos.z - beforeZ
+            ) < speed * dt * 0.18;
+            const distance = Math.hypot(
+                target.pos.x - zombie.pos.x,
+                target.pos.z - zombie.pos.z
+            );
+            if (!zombie._leapHit
+                && !blocked
+                && distance <= cfg.attackRange + 0.35
+                && Math.abs(target.pos.y - zombie.pos.y) <= 2.4) {
+                zombie._leapHit = true;
+                _zombieAttack(zombie, target, cfg);
+            }
+            const landed = now > zombie._leapStartAt + 120 && zombie.onGround;
+            if (zombie._leapHit || blocked || landed || now >= zombie._specialUntil) {
+                zombie._specialState = '';
+                zombie._specialUntil = 0;
+                zombie._leapVX = 0;
+                zombie._leapVZ = 0;
+                zombie._leapCooldownUntil = now + 3200;
+            }
+            zombie.mesh.position.copy(zombie.pos);
+            zombie.mesh.rotation.y = zombie.yaw;
+            _updateZombieAnimation(zombie, dt, now, cfg);
+            return;
+        }
+    }
 
     // 室内生存：从外围房间沿门洞/走廊路线进入中庭。
     let steerX = target.pos.x;
@@ -435,18 +781,35 @@ function _defaultZombieAI(zombie, dt, now, cfg) {
     const beforeZ = zombie.pos.z;
 
     let intendedMoveDist = 0;
+    if (zombie.type === 'leaper'
+        && now >= zombie._leapCooldownUntil
+        && directDistH >= 3.2
+        && directDistH <= 7
+        && Math.abs(dy) <= 2.8) {
+        zombie._specialState = 'charge';
+        zombie._specialUntil = now + 700;
+        zombie._leapCooldownUntil = now + 3900;
+        _applyZombiePhysics(zombie, dt, now, 0, undefined, undefined, cfg);
+        zombie.mesh.position.copy(zombie.pos);
+        zombie.mesh.rotation.y = zombie.yaw;
+        _updateZombieAnimation(zombie, dt, now, cfg);
+        return;
+    }
     if (!inAttackRange) {
         if (distH > 0.001) {
             const nx = dx / distH;
             const nz = dz / distH;
-            const speed = SPEED * cfg.speedMul;
+            const buffed = (zombie._speedBuffUntil || 0) > now;
+            const speed = SPEED * cfg.speedMul * (buffed ? 1.3 : 1);
             intendedMoveDist = speed * dt;
             zombie.pos.x += nx * speed * dt;
             zombie.pos.z += nz * speed * dt;
         }
     } else {
         if (now >= zombie.nextAttackTime) {
-            zombie.nextAttackTime = now + cfg.attackCooldown;
+            const buffed = (zombie._speedBuffUntil || 0) > now;
+            zombie.nextAttackTime = now
+                + cfg.attackCooldown * (buffed ? 0.78 : 1);
             _zombieAttack(zombie, target, cfg);
         }
     }
@@ -818,6 +1181,7 @@ window.clearAllZombies = clearAllZombies;
 
 window.ZOMBIE_TYPES = ZOMBIE_TYPES;
 window.ZOMBIE_ELITE_TYPES = ZOMBIE_ELITE_TYPES;
+window.ZOMBIE_SPECIAL_TYPES = ZOMBIE_SPECIAL_TYPES;
 window.buildWaveComposition = buildWaveComposition;
 window.spawnZombieByType = function (x, z, wave, type) {
     return spawnZombie(x, z, wave, type);

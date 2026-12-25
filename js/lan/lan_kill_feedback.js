@@ -151,12 +151,15 @@
     function _addFeedRow(data, selfId, streak) {
         const row = document.createElement('div');
         row.className = 'lan-kill-row';
+        const ffa = data.ffa === true
+            || window.LAN?.mode === 'ffa'
+            || window.LAN?.mode === 'mutation';
         if (data.attackerId === selfId) row.classList.add('self-kill');
         if (data.targetId === selfId) row.classList.add('self-victim');
         if (data.headshot) row.classList.add('headshot');
 
         const killer = document.createElement('span');
-        killer.className = `lan-kill-name ${data.attackerTeam === 'red' ? 'red' : 'blue'}`;
+        killer.className = `lan-kill-name ${ffa || data.attackerTeam === 'red' ? 'red' : 'blue'}`;
         killer.textContent = String(data.attackerName || data.attackerId || '玩家');
 
         const killerWrap = document.createElement('span');
@@ -176,7 +179,7 @@
         weapon.innerHTML = _icon(String(data.weapon || 'default'));
 
         const victim = document.createElement('span');
-        victim.className = `lan-kill-name ${data.targetTeam === 'red' ? 'red' : 'blue'}`;
+        victim.className = `lan-kill-name ${ffa || data.targetTeam === 'red' ? 'red' : 'blue'}`;
         victim.textContent = String(data.targetName || data.targetId || '玩家');
 
         row.append(killerWrap, weapon, victim);
@@ -224,9 +227,22 @@
         if (!_ensureDom()) return;
 
         const selfId = gameMode === 'lan' ? window.LAN.selfId : 1;
+        const ffa = data.ffa === true
+            || window.LAN?.mode === 'ffa'
+            || window.LAN?.mode === 'mutation';
         const streakKey = String(data.attackerId);
         const streak = (attackerStreaks.get(streakKey) || 0) + 1;
         attackerStreaks.set(streakKey, streak);
+        if (ffa) {
+            attackerStreaks.delete(String(data.targetId));
+            if (data.targetId === selfId) {
+                streakCount = 0;
+                clearTimeout(confirmTimer);
+                confirmTimer = 0;
+                confirmEl.classList.remove('show', 'headshot');
+                confirmEl.dataset.streak = '0';
+            }
+        }
 
         _addFeedRow(data, selfId, streak);
         const spectatingAttacker = gameMode === 'lan'

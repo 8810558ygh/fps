@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ygh启动器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-frame">
+    <header class="app-header">
+      <button id="homeBtn" class="brand-button" type="button" aria-label="返回游戏库">
+        <span class="brand-mark">Y</span>
+        <span class="brand-copy">
+          <strong>ygh启动器</strong>
+          <small>GAME LIBRARY</small>
+        </span>
+      </button>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-item active" type="button">
+          <span class="nav-icon" aria-hidden="true">▦</span>
+          游戏库
+        </button>
+        <button id="downloadsNavBtn" class="nav-item" type="button">
+          <span class="nav-icon" aria-hidden="true">↓</span>
+          下载
+          <span id="downloadCount" class="nav-count" hidden>0</span>
+        </button>
+      </nav>
+
+      <div class="header-spacer"></div>
+
+      <button id="launcherUpdateBtn" class="button update-button" type="button" hidden>
+        启动器更新
+      </button>
+      <button id="refreshBtn" class="header-button" type="button" title="检查更新">
+        <span aria-hidden="true">↻</span>
+        检查更新
+      </button>
+      <button id="settingsBtn" class="header-button" type="button" title="设置">
+        <span aria-hidden="true">⚙</span>
+        设置
+      </button>
+    </header>
+
+    <div class="library-layout">
+      <aside class="library-sidebar">
+        <div class="sidebar-heading">
+          <div>
+            <span class="eyebrow">LIBRARY</span>
+            <strong>我的游戏</strong>
+          </div>
+          <span id="libraryCount" class="library-count">0</span>
+        </div>
+
+        <label class="game-search">
+          <span aria-hidden="true">⌕</span>
+          <input id="gameSearchInput" type="search" placeholder="搜索游戏" autocomplete="off">
+        </label>
+
+        <div id="libraryFilters" class="library-filters" role="tablist" aria-label="游戏筛选">
+          <button class="filter-chip active" type="button" data-filter="all">全部</button>
+          <button class="filter-chip" type="button" data-filter="installed">已安装</button>
+          <button class="filter-chip" type="button" data-filter="updates">可更新</button>
+        </div>
+
+        <div id="gameList" class="game-list">
+          <div class="sidebar-empty">正在加载游戏目录…</div>
+        </div>
+
+        <footer class="sidebar-footer">
+          <span id="runtimeBadge" class="runtime-badge">共享 Electron 运行时</span>
+          <p id="catalogStatus">正在读取游戏目录…</p>
+        </footer>
+      </aside>
+
+      <main class="library-main">
+        <section id="gameView" class="game-view">
+          <div class="detail-empty">请选择左侧游戏</div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <aside id="downloadBar" class="download-bar" hidden>
+    <div class="download-status-icon" aria-hidden="true">↓</div>
+    <div class="download-copy">
+      <strong id="downloadTitle">正在下载</strong>
+      <span id="downloadDetail"></span>
+    </div>
+    <div class="download-progress-wrap">
+      <div class="progress-track"><i id="downloadProgress"></i></div>
+    </div>
+    <button id="cancelDownloadBtn" class="button danger" type="button">取消</button>
+  </aside>
+
+  <section id="settingsPanel" class="settings-shell" hidden aria-label="启动器设置">
+    <div class="settings-backdrop" data-close-settings></div>
+    <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <header class="settings-header">
+        <div>
+          <span class="eyebrow">SETTINGS</span>
+          <h2 id="settingsTitle">启动器设置</h2>
+        </div>
+        <button id="settingsCloseBtn" class="icon-close" type="button" aria-label="关闭设置">×</button>
+      </header>
+
+      <div class="settings-grid">
+        <label class="settings-field settings-field-wide">
+          <span>游戏目录地址</span>
+          <input id="catalogUrlInput" type="url" spellcheck="false">
+        </label>
+        <label class="settings-field">
+          <span>旧版本保留策略</span>
+          <select id="keepOldSelect">
+            <option value="0">只保留当前和上一版本</option>
+            <option value="1">额外保留 1 个</option>
+            <option value="2">额外保留 2 个</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="settings-actions">
+        <button id="saveSettingsBtn" class="button primary" type="button">保存设置</button>
+        <button class="button secondary open-folder" data-folder="root" type="button">打开安装目录</button>
+        <button class="button secondary open-folder" data-folder="downloads" type="button">打开下载目录</button>
+        <button class="button secondary open-folder" data-folder="logs" type="button">打开日志目录</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>

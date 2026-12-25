@@ -160,12 +160,15 @@ function render() {
     if (typeof window.Armory !== 'undefined'
         && typeof window.Armory.isOpen === 'function'
         && window.Armory.isOpen()) {
+        if (typeof hideScopePipLayers === 'function') hideScopePipLayers();
         window.Armory.render();
         return;
     }
 
     updateP2ShadowState();
 
+    const lanObserverActive = typeof window.LAN_OBSERVER_isActive === 'function'
+        && window.LAN_OBSERVER_isActive();
     p1.mesh.visible = false;
     if (gameMode === 'lan') {
         p2.mesh.visible = false;
@@ -174,7 +177,12 @@ function render() {
             : null;
         if (typeof LAN_foreachRemote === 'function') {
             LAN_foreachRemote(remote => {
-                remote.mesh.visible = !!remote.baseVisible
+                const frozenVisible = typeof window.LAN_SHARINGAN_GetFrozenVisibility === 'function'
+                    ? window.LAN_SHARINGAN_GetFrozenVisibility(remote.netId)
+                    : null;
+                remote.mesh.visible = (frozenVisible === null
+                        ? !!remote.baseVisible
+                        : !!frozenVisible)
                     && remote.netId !== spectateId;
             });
         }
@@ -185,13 +193,32 @@ function render() {
         && p1.deadUntil === Infinity
         && window.LAN?.active
         && window.LAN.spectateNetId;
-    const showVm = isLanSpectating || p1.baseVisible;
+    const showMutationHiddenView = window.LAN_MUTATION_SKILLS_isFirstPersonHidden?.() === true;
+    const showMutationGhostView = window.LAN_MUTATION_SKILLS_isFirstPersonGhost?.() === true
+        && !lanObserverActive;
+    const showVm = !lanObserverActive
+        && !showMutationHiddenView
+        && !showMutationGhostView
+        && (isLanSpectating || p1.baseVisible);
     const securityActive = typeof window.SECURITY_IsActive === 'function'
         && window.SECURITY_IsActive();
-    if (securityActive && p1.baseVisible && p1.deadUntil !== Infinity) {
+    if (securityActive
+        && !lanObserverActive
+        && p1.baseVisible
+        && !showMutationHiddenView
+        && !showMutationGhostView
+        && p1.deadUntil !== Infinity) {
         p1.mesh.visible = true;
     }
-    p1.vm.visible = !securityActive && !!showVm && !(p1.aiming && p1.weapon && p1.weapon.scope);
+    p1.vm.visible = !lanObserverActive
+        && !securityActive
+        && !!showVm
+        && !showMutationGhostView
+        && !(p1.aiming && p1.weapon && p1.weapon.scope);
+    if (p1.mutationGhostVm) {
+        p1.mutationGhostVm.visible = !securityActive && showMutationGhostView;
+    }
+    window.LAN_MUTATION_SKILLS_applyCamera?.(p1, securityActive);
     if (p2.vm) p2.vm.visible = false;
 
     _shadowFrameCounter++;
@@ -201,11 +228,27 @@ function render() {
     }
 
     if (!securityActive) updateScopePip();
+    else if (typeof hideScopePipLayers === 'function') hideScopePipLayers();
 
     const securityCamera = typeof window.SECURITY_GetRenderCamera === 'function'
         ? window.SECURITY_GetRenderCamera()
         : null;
-    renderer.render(scene, securityCamera || p1.cam);
+    const splitScopeViewModel = !securityActive
+        && !securityCamera
+        && typeof shouldRenderScopeViewModelSeparately === 'function'
+        && shouldRenderScopeViewModelSeparately();
+    if (splitScopeViewModel) {
+        const vmWasVisible = p1.vm.visible;
+        p1.vm.visible = false;
+        renderer.render(scene, p1.cam);
+        if (typeof captureScopeLensOverlay === 'function') {
+            captureScopeLensOverlay();
+        }
+        p1.vm.visible = vmWasVisible;
+        renderScopeViewModelPass(p1.cam);
+    } else {
+        renderer.render(scene, securityCamera || p1.cam);
+    }
 }
 
 // ============================================================
@@ -222,18 +265,33 @@ function collectLocalInput(p) {
         p.input.aim = false;
         return;
     }
+    if (window.LAN_MUTATION_SKILLS_blocksMovement?.()) {
+        p.input.forward = 0;
+        p.input.right = 0;
+        p.input.jump = false;
+        p.input.crouch = false;
+        p.input.fire = false;
+        p.input.aim = false;
+        p.input.triggerPressed = false;
+        return;
+    }
     let f = 0, s = 0;
-    if (keys['KeyW']) f += 1;
-    if (keys['KeyS']) f -= 1;
-    if (keys['KeyD']) s += 1;
-    if (keys['KeyA']) s -= 1;
+    if (window.KEYBINDS_IsDown('moveForward', keys, mouse)) f += 1;
+    if (window.KEYBINDS_IsDown('moveBack', keys, mouse)) f -= 1;
+    if (window.KEYBINDS_IsDown('moveRight', keys, mouse)) s += 1;
+    if (window.KEYBINDS_IsDown('moveLeft', keys, mouse)) s -= 1;
     const len = Math.hypot(f, s);
     if (len > 0) { f /= len; s /= len; }
     p.input.forward = f;
     p.input.right = s;
-    p.input.jump = !!keys['Space'];
-    p.input.crouch = !!keys['ShiftLeft'];
-    p.input.fire = !!mouse.leftDown;
+    p.input.jump = window.KEYBINDS_IsDown('jump', keys, mouse);
+    p.input.crouch = window.KEYBINDS_IsDown('crouch', keys, mouse);
+    p.input.fire = window.KEYBINDS_IsDown('fire', keys, mouse);
+    if (window.LAN_MUTATION_SKILLS_blocksCombat?.()) {
+        p.input.fire = false;
+        p.input.aim = false;
+        p.input.triggerPressed = false;
+    }
 }
 
 // ============================================================
@@ -274,13 +332,17 @@ function loop() {
             const prevPX = p1.pos.x;
             const prevPY = p1.pos.y;
             const prevPZ = p1.pos.z;
-            if (p1.deadUntil !== Infinity && !p1.downed) {
+            const lanObserverActive = typeof window.LAN_OBSERVER_isActive === 'function'
+                && window.LAN_OBSERVER_isActive();
+            if (lanObserverActive) {
+                window.LAN_OBSERVER_tick?.(dt, now);
+            } else if (p1.deadUntil !== Infinity && !p1.downed) {
                 if (typeof LAN_SURVIVAL_preUpdate === 'function') {
                     LAN_SURVIVAL_preUpdate(now);
                 }
                 if (!securityActive) {
                     collectLocalInput(p1);
-                    if (gameState === 'prep') {
+                    if (gameState === 'prep' && !isMutationHubPracticeActive()) {
                         p1.input.fire = false;
                         p1.input.aim = false;
                     }
@@ -298,6 +360,10 @@ function loop() {
 
             if (typeof LAN_foreachRemote === 'function') {
                 LAN_foreachRemote(remote => {
+                    if (typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+                        && window.LAN_SHARINGAN_isRemoteFrozen(remote.netId)) {
+                        return;
+                    }
                     interpolateRemotePlayer(remote, dt);
                     updateFootsteps(remote, dt, now, true);
                     if (remote.netId !== lanSpectateId
@@ -364,13 +430,8 @@ function loop() {
         }
 
         // ★ 生存模式 tick
-        if (gameMode === 'survival' && typeof survivalTick === 'function') {
-            survivalTick(dt, now);
-        }
-
         // ★ 传送门动画（仅生存模式）
-        if ((gameMode === 'survival'
-            || (gameMode === 'lan' && typeof LAN !== 'undefined' && LAN.mode === 'survival'))
+        if ((gameMode === 'lan' && typeof LAN !== 'undefined' && LAN.mode === 'survival')
             && typeof updateSurvivalPortal === 'function') {
             updateSurvivalPortal(dt, now);
         }
@@ -379,7 +440,10 @@ function loop() {
         if (window.PHYSICS && window.PHYSICS.isReady()) {
             window.PHYSICS.stepPhysics(dt);
 
-            if (typeof p1 !== 'undefined' && p1) {
+            if (typeof p1 !== 'undefined'
+                && p1
+                && !(typeof window.LAN_OBSERVER_isActive === 'function'
+                    && window.LAN_OBSERVER_isActive())) {
                 window.PHYSICS.syncPlayerToBody(p1, dt);
             }
 
@@ -393,6 +457,10 @@ function loop() {
                 _lanRemotePhysicsFrame = (_lanRemotePhysicsFrame + 1) % 2;
                 if (_lanRemotePhysicsFrame === 0) {
                     LAN_foreachRemote(remote => {
+                        if (typeof window.LAN_SHARINGAN_isRemoteFrozen === 'function'
+                            && window.LAN_SHARINGAN_isRemoteFrozen(remote.netId)) {
+                            return;
+                        }
                         if (remote.netId !== lanSpectateId) {
                             window.PHYSICS.syncPlayerToBody(remote, dt * 2);
                         }
@@ -407,11 +475,18 @@ function loop() {
                 if (gameMode === 'ai' || (gameMode === 'online' && NET.isHost)) updateFootsteps(p2, dt, now);
             } else if (isClient) {
                 updateFootsteps(p1, dt, now);
-            } else if (isLan && p1.deadUntil !== Infinity) {
+            } else if (isLan
+                && p1.deadUntil !== Infinity
+                && !(typeof window.LAN_OBSERVER_isActive === 'function'
+                    && window.LAN_OBSERVER_isActive())) {
                 updateFootsteps(p1, dt, now);
             }
             if (typeof updateXrayVisibility === 'function') updateXrayVisibility();
         }
+    }
+
+    if (typeof window.LAN_SHARINGAN_tick === 'function') {
+        window.LAN_SHARINGAN_tick(now);
     }
 
     if (typeof window.SECURITY_Tick === 'function') window.SECURITY_Tick(dt, now);

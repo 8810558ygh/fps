@@ -172,6 +172,17 @@ if (fireBtn) {
     fireBtn.addEventListener('touchstart', (e) => {
         e.preventDefault();
         if (NET.isSpectator()) return;
+        if (window.LAN_MUTATION_SKILLS_blocksCombat?.() === true) {
+            if (typeof p1 !== 'undefined' && p1?.input) {
+                p1.input.fire = false;
+                p1.input.aim = false;
+                p1.input.triggerPressed = false;
+            }
+            mouse.leftDown = false;
+            mouse.rightDown = false;
+            mouse.aim = false;
+            return;
+        }
         if (typeof p1 !== 'undefined' && p1 && p1.isSmoke) {
             if (running && !isOver() && gameState === 'combat') {
                 _requestFuseStart('smoke');

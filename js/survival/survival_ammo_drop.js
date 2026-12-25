@@ -3,7 +3,7 @@
 // 规则：
 //   · 靠近后长按 F 蓄力 2 秒
 //   · 只补充手里拿的主武器（恢复弹匣和初始备弹）
-//   · 奥丁不补充，提示“没有机枪子弹”
+//   · 所有已解锁枪械均可正常补充弹药
 //   · 补给后箱子不消失，一直留在原地，直到下一波开始
 
 const AMMO_DROP_PICKUP_RADIUS = 2.5; // 交互半径
@@ -135,6 +135,12 @@ function isAmmoDropActive() {
 }
 window.isAmmoDropActive = isAmmoDropActive;
 
+function getAmmoDropPosition() {
+    if (!_ammoDrop || !_ammoDrop.active) return null;
+    return { x: _ammoDrop.x, y: _ammoDrop.y, z: _ammoDrop.z };
+}
+window.getAmmoDropPosition = getAmmoDropPosition;
+
 // ============================================================
 // 距离检测 (供 input.js 拦截 F 键)
 // ============================================================
@@ -233,16 +239,6 @@ function updateAmmoDrop(dt, now) {
         key = p1.primaryWeaponKey || 'rifle';
     }
 
-    if (key === 'odin') {
-        if (promptEl) {
-            promptEl.textContent = '没有机枪子弹';
-            promptEl.style.display = 'block';
-        }
-        if (_fillBarEl) _fillBarEl.style.display = 'none';
-        _filling = false;
-        return;
-    }
-
     const w = window.getWeaponConfig(key);
     if (!w) return;
 
@@ -279,7 +275,7 @@ function updateAmmoDrop(dt, now) {
             _targetWeaponKey = key;
         }
 
-        // 如果蓄力中途切枪了，或者切成了奥丁，取消蓄力
+        // 如果蓄力中途切枪，取消当前补弹进度
         if (key !== _targetWeaponKey) {
             _filling = false;
             _fillStartTime = 0;

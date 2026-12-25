@@ -632,6 +632,14 @@
                 console.warn('[loading_warmup] 新僵尸模型 preload 失败:', e);
             }
         }
+        if (window.ZOMBIE_MODEL_SPECIAL
+            && typeof window.ZOMBIE_MODEL_SPECIAL.preload === 'function') {
+            try {
+                window.ZOMBIE_MODEL_SPECIAL.preload();
+            } catch (e) {
+                console.warn('[loading_warmup] 特殊僵尸模型 preload 失败:', e);
+            }
+        }
 
         // ---- 2. 僵尸池：让两套模型都渲染一次，编译 shader ----
         if (typeof window.initZombiePool !== 'function') return;

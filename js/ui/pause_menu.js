@@ -73,6 +73,10 @@
     function _syncStatus() {
         const status = $('pauseMenuStatus');
         if (!status) return;
+        if (!_inGame()) {
+            status.textContent = '当前不在对局中';
+            return;
+        }
         const isNetworked = typeof gameMode !== 'undefined'
             && (gameMode === 'lan' || gameMode === 'online');
         status.textContent = isNetworked
@@ -80,8 +84,8 @@
             : '游戏已暂停';
     }
 
-    function openMenu() {
-        if (!_inGame() || _open || _settingsIsOpen()) return false;
+    function openMenu(force = false) {
+        if (_open || (!force && _settingsIsOpen())) return false;
 
         _open = true;
         _clearGameInput();
@@ -150,11 +154,15 @@
 
     function handleEscape() {
         if (_settingsIsOpen()) {
+            const alreadyOpen = _open;
             if (typeof window.SETTINGS_Close === 'function') window.SETTINGS_Close();
+            if (!alreadyOpen) return openMenu(true);
             return true;
         }
         if (_chatIsOpen()) {
+            const alreadyOpen = _open;
             if (typeof window.closeChat === 'function') window.closeChat();
+            if (!alreadyOpen) return openMenu(true);
             return true;
         }
         if (_open) return closeMenu(true);

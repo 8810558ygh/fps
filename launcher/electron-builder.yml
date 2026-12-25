@@ -1,0 +1,27 @@
+appId: com.8810558ygh.yghlauncher
+productName: ygh启动器
+asar: true
+npmRebuild: false
+electronDist: node_modules/electron/dist
+extraMetadata:
+  name: ygh-launcher
+  version: 1.0.2
+  productName: ygh启动器
+  main: launcher/main.js
+files:
+  - launcher/**/*
+  - node_modules/adm-zip/**/*
+directories:
+  output: launcher-dist
+win:
+  target:
+    - nsis
+nsis:
+  artifactName: ygh启动器-${version}-安装版.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: ygh启动器
+  language: 2052
+  installerLanguages:
+    - zh_CN

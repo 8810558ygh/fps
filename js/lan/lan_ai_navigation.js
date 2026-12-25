@@ -4,6 +4,7 @@
 
     const GRAPH_CACHE = new Map();
     const MANOR_FLOOR_HEIGHT = 4.3;
+    const NAV_CLEARANCE = 0.52;
 
     const MANOR_NODES = [
         ['b_spawn', 0, 0, 32],
@@ -168,7 +169,7 @@
         return Math.max(0, floor) * MANOR_FLOOR_HEIGHT;
     }
 
-    function _blockedOnManorFloor(x, z, floor, padding = 0.32) {
+    function _blockedOnManorFloor(x, z, floor, padding = NAV_CLEARANCE) {
         const feet = _manorFloorY(floor);
         for (const box of colliders) {
             if (x < box.x0 - padding || x > box.x1 + padding) continue;
@@ -183,7 +184,7 @@
         return false;
     }
 
-    function _manorLineClear(ax, az, bx, bz, floor, padding = 0.32) {
+    function _manorLineClear(ax, az, bx, bz, floor, padding = NAV_CLEARANCE) {
         const dx = bx - ax;
         const dz = bz - az;
         const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.45));
@@ -215,7 +216,7 @@
         return { minX: -24, maxX: 24, minZ: -24, maxZ: 24, step: 2.5 };
     }
 
-    function _blocked(x, z, padding = 0.32) {
+    function _blocked(x, z, padding = NAV_CLEARANCE) {
         if (typeof colliders === 'undefined') return false;
         for (const box of colliders) {
             if (x < box.x0 - padding || x > box.x1 + padding) continue;
@@ -226,7 +227,7 @@
         return false;
     }
 
-    function isWalkable(x, z, padding = 0.32, y = 0) {
+    function isWalkable(x, z, padding = NAV_CLEARANCE, y = 0) {
         if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
         const mapId = _mapId();
         const def = _bounds(mapId);
@@ -248,7 +249,7 @@
         return typeof terrainGroundAt === 'function' ? terrainGroundAt(x, z) : 0;
     }
 
-    function _lineClear(ax, az, bx, bz, padding = 0.32) {
+    function _lineClear(ax, az, bx, bz, padding = NAV_CLEARANCE) {
         const dx = bx - ax;
         const dz = bz - az;
         const length = Math.hypot(dx, dz);
@@ -399,7 +400,13 @@
         );
         const goal = _nearestManorNode(graph, tx, ty, tz);
         if (start < 0 || goal < 0) return [];
-        if (start === goal) return [{ x: tx, y: ty, z: tz }];
+        const targetWalkable = isWalkable(tx, tz, NAV_CLEARANCE, ty);
+        if (start === goal) {
+            const node = graph.nodes[goal];
+            return targetWalkable
+                ? [{ x: tx, y: ty, z: tz }]
+                : [{ x: node.x, y: node.y, z: node.z }];
+        }
 
         const gScore = new Float64Array(graph.nodes.length);
         gScore.fill(Infinity);
@@ -445,7 +452,7 @@
             const node = graph.nodes[id];
             return { x: node.x, y: node.y, z: node.z };
         });
-        path.push({ x: tx, y: ty, z: tz });
+        if (targetWalkable) path.push({ x: tx, y: ty, z: tz });
         return path;
     }
 
@@ -513,7 +520,13 @@
             const node = graph.nodes[ids[i]];
             path.push({ x: node.x, y: node.y, z: node.z });
         }
-        if (path.length === 0 || Math.hypot(path[path.length - 1].x - tx, path[path.length - 1].z - tz) > 0.6) {
+        const targetWalkable = isWalkable(tx, tz, NAV_CLEARANCE, Number(to.y) || 0);
+        if (path.length === 0) {
+            const goalNode = graph.nodes[goal];
+            path.push({ x: goalNode.x, y: goalNode.y, z: goalNode.z });
+        }
+        if (targetWalkable
+            && Math.hypot(path[path.length - 1].x - tx, path[path.length - 1].z - tz) > 0.6) {
             path.push({ x: tx, y: _ground(tx, tz), z: tz });
         }
         return path;
@@ -538,7 +551,7 @@
             const distance = minRadius + Math.random() * Math.max(0.1, radius - minRadius);
             const px = x + Math.cos(angle) * distance;
             const pz = z + Math.sin(angle) * distance;
-            if (isWalkable(px, pz, 0.45, y)) {
+            if (isWalkable(px, pz, NAV_CLEARANCE, y)) {
                 return { x: px, y: _ground(px, pz), z: pz };
             }
         }
@@ -649,6 +662,7 @@
     }
 
     window.LAN_AI_NAV = {
+        clearance: NAV_CLEARANCE,
         findPath,
         findCover,
         isWalkable,

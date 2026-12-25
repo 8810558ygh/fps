@@ -830,7 +830,8 @@ function updateSurvivalPortalPrompt() {
     if (!el) return;
 
     if (el.style.display !== 'block') el.style.display = 'block';
-    el.textContent = '按 F 进入下一关';
+    const key = window.KEYBINDS_Label?.('specialAction') || 'F';
+    el.textContent = `按 ${key} 进入下一关`;
 }
 window.updateSurvivalPortalPrompt = updateSurvivalPortalPrompt;
 

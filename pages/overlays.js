@@ -6,9 +6,9 @@ document.write(`
         <button class="btn" id="againBtn">再 来 一 局</button>
     </div>
 
-    <div id="weaponPanel" class="overlay" style="display:none; background:rgba(0,0,0,0.75); z-index:60; justify-content:center; align-items:center;">
+    <div id="weaponPanel" class="overlay" style="display:none; background:rgba(0,0,0,0.75); z-index:70; justify-content:center; align-items:center;">
         <div style="background:#1a2533; padding:30px 40px; border-radius:12px; border:1px solid #3a4a5e; text-align:center; max-width: 92vw;">
-            <h2 style="color:#ffd24a; margin-bottom:20px;">选择武器（准备阶段限定）</h2>
+            <h2 style="color:#ffd24a; margin-bottom:20px;">选择武器</h2>
             <div style="display:flex; gap:20px; flex-wrap:wrap; justify-content:center;">
                 <button class="weapon-btn" data-weapon="rifle" style="padding:12px 30px; background:#2a3a4a; border:1px solid #5a7a9a; border-radius:8px; color:#fff; font-size:18px; cursor:pointer;">
                     <div>狂徒</div><div style="font-size:12px; color:#9ab;">25发 · 高伤</div>

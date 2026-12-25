@@ -273,6 +273,7 @@
 
         return {
             group: wrapper,
+            inner,
             body: bodyMesh,
             head: headMesh,
             armL: armLMesh,

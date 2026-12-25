@@ -6,3 +6,6 @@ Thumbs.db
 dist/
 dist-release/
 dist-*/
+.launcher-keys/
+launcher-dist/
+release-site/

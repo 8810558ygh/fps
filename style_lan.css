@@ -582,12 +582,53 @@ body.security-camera-active #lanKillFeed {
     font-size: 11px;
 }
 
+#lanCopyInviteBtn.is-copied {
+    color: #ffd24a;
+    border-color: rgba(255, 210, 74, 0.72);
+    background: rgba(255, 210, 74, 0.14);
+}
+
+#lanCopyInviteBtn.is-copy-error {
+    color: #ff9d94;
+    border-color: rgba(255, 104, 90, 0.65);
+    background: rgba(255, 104, 90, 0.12);
+}
+
 .lan-share-alternate {
     margin-top: 7px;
     color: #71879b;
     font-size: 10px;
     line-height: 1.7;
     overflow-wrap: anywhere;
+}
+
+.lan-ffa-board {
+    padding: 10px 18px 18px;
+}
+
+.lan-ffa-board .lan-board-row {
+    grid-template-columns: 34px minmax(0, 1fr) 74px 74px 110px;
+}
+
+#lanScoreboard.ffa .lan-board-columns {
+    display: none;
+}
+
+#lanScoreboard.ffa .lan-board-head {
+    display: none;
+}
+
+#lanScoreboard.ffa #lanFfaBoardList {
+    display: block !important;
+}
+
+.lan-ffa-board-head {
+    margin-bottom: 10px;
+    color: #ffd24a;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    text-align: center;
 }
 
 #lanAlternateUrls.error {
@@ -1121,19 +1162,87 @@ body.security-camera-active #lanKillFeed {
 #lanRoundTimer { color: #fff; font: 800 17px Consolas, monospace; }
 #lanRoundNumber { color: #90a5b9; font-size: 10px; }
 
+#lanMatchHud.ffa {
+    grid-template-columns: minmax(260px, 390px);
+    justify-content: center;
+}
+
+#lanMatchHud.ffa .lan-round-box {
+    min-height: 58px;
+}
+
+#lanMatchHud.ffa #lanRoundNumber {
+    color: #ffd24a;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+body.death-transition-active #lanMatchHud.ffa.respawn-wait {
+    z-index: 64;
+}
+
+#lanMatchHud.ffa.respawn-wait .lan-round-box {
+    background: rgba(8, 13, 18, 0.92);
+    border-top-color: #ff8a7a;
+    box-shadow: 0 0 24px rgba(255, 90, 70, 0.24);
+}
+
+#lanMatchHud.ffa.respawn-wait #lanRoundTimer {
+    display: none;
+}
+
+#lanMatchHud.ffa.respawn-wait #lanRoundNumber {
+    color: #ffb4a8;
+    font-size: 18px;
+    letter-spacing: 0.06em;
+    text-shadow: 0 0 12px rgba(255, 92, 72, 0.55);
+}
+
+#lanMatchHud.mutation {
+    grid-template-columns: minmax(280px, 420px);
+    justify-content: center;
+}
+
+#lanMatchHud.mutation .lan-round-box {
+    min-height: 72px;
+    padding: 7px 12px;
+}
+
+#lanMatchHud.mutation #lanRoundNumber {
+    color: #ffd24a;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.lan-mutation-opponent {
+    max-width: 100%;
+    margin-top: 3px;
+    overflow: hidden;
+    color: #fff2c6;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 #lanNotice {
     position: fixed;
     left: 50%;
-    bottom: 210px;
-    z-index: 18;
+    top: 44%;
+    z-index: 120;
     display: none;
-    padding: 10px 22px;
-    transform: translateX(-50%);
-    border-radius: 8px;
-    background: rgba(0, 0, 0, 0.78);
-    color: #fff;
+    width: min(90vw, 920px);
+    padding: 0;
+    transform: translate(-50%, -50%);
+    color: #ffd24a;
     pointer-events: none;
-    font: 700 14px "Microsoft YaHei", Arial, sans-serif;
+    text-align: center;
+    text-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.95),
+        0 0 18px rgba(255, 188, 42, 0.3);
+    font: 800 24px/1.35 "Microsoft YaHei", Arial, sans-serif;
+    letter-spacing: 0.04em;
 }
 
 #lanScoreboard {
@@ -1436,6 +1545,14 @@ body.security-camera-active #lanKillFeed {
 }
 
 .lan-summary-row.red { --team-color: #ff7568; }
+.lan-summary-row.ffa {
+    --team-color: #ffd24a;
+    grid-template-columns: 54px minmax(0, 1fr) 92px 92px;
+}
+.lan-summary-row.mutation {
+    --team-color: #ffd24a;
+    grid-template-columns: 54px minmax(0, 1fr) 92px 128px 170px;
+}
 .lan-summary-row.self {
     box-shadow:
         inset 0 0 0 1px rgba(255, 255, 255, 0.1),
@@ -1515,7 +1632,203 @@ body.security-camera-active #lanKillFeed {
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+.lan-hub-prompt,
+.lan-hub-challenge,
+.lan-hub-info-overlay {
+    pointer-events: none;
+    user-select: none;
+}
+
+.lan-hub-prompt {
+    position: fixed;
+    left: 50%;
+    bottom: 13%;
+    z-index: 28;
+    transform: translateX(-50%);
+    padding: 8px 18px;
+    border: 1px solid rgba(246, 211, 110, 0.46);
+    border-radius: 4px;
+    background: rgba(10, 14, 16, 0.76);
+    color: #f6d36e;
+    font: 700 15px/1.35 "Microsoft YaHei", sans-serif;
+    letter-spacing: 1px;
+    text-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
+}
+
+.lan-hub-challenge {
+    position: fixed;
+    z-index: 29;
+    width: 248px;
+    padding: 14px 16px;
+    border: 1px solid rgba(230, 185, 80, 0.34);
+    border-radius: 5px;
+    background: linear-gradient(145deg, rgba(14, 19, 22, 0.9), rgba(22, 28, 31, 0.82));
+    color: #eff3f4;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.32);
+}
+
+.lan-hub-challenge {
+    right: 24px;
+    top: 24%;
+}
+
+.lan-hub-card-kicker {
+    color: #f6d36e;
+    font: 800 12px/1.2 "Microsoft YaHei", sans-serif;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+.lan-hub-challenge-score {
+    margin: 8px 0 7px;
+    color: #fff0b3;
+    font: 900 35px/1 "Arial Black", "Microsoft YaHei", sans-serif;
+    letter-spacing: 1px;
+}
+
+.lan-hub-challenge-score small {
+    color: #b8c2c6;
+    font: 700 14px/1 "Microsoft YaHei", sans-serif;
+}
+
+.lan-hub-challenge-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    color: #aebbc0;
+    font: 600 12px/1.4 "Microsoft YaHei", sans-serif;
+}
+
+.lan-hub-charge {
+    height: 9px;
+    margin: 14px 0 9px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.lan-hub-charge i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #b97828, #ffe08a);
+}
+
+.lan-hub-info-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 98;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(3, 6, 8, 0.56);
+    backdrop-filter: blur(4px);
+}
+
+.lan-hub-info-card {
+    width: min(1080px, 92vw);
+    max-height: 82vh;
+    overflow: hidden;
+    border: 1px solid rgba(230, 185, 80, 0.44);
+    border-radius: 7px;
+    background: linear-gradient(145deg, rgba(12, 17, 20, 0.97), rgba(20, 25, 29, 0.95));
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+.lan-hub-info-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 22px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.lan-hub-info-head span {
+    display: block;
+    margin-bottom: 4px;
+    color: #cda64e;
+    font: 700 11px/1.2 "Microsoft YaHei", sans-serif;
+    letter-spacing: 2px;
+}
+
+.lan-hub-info-head strong {
+    color: #fff1bd;
+    font: 800 24px/1.2 "Microsoft YaHei", sans-serif;
+}
+
+.lan-hub-info-head small {
+    color: #aebbc0;
+    font: 600 12px/1.2 "Microsoft YaHei", sans-serif;
+}
+
+.lan-hub-info-columns {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr 1.7fr;
+    gap: 14px;
+    padding: 16px;
+}
+
+.lan-hub-info-columns section,
+.lan-hub-info-records {
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.025);
+}
+
+.lan-hub-info-columns h3 {
+    margin: 0 0 10px;
+    color: #f6d36e;
+    font: 800 13px/1.3 "Microsoft YaHei", sans-serif;
+    letter-spacing: 1px;
+}
+
+.lan-hub-info-columns section > div,
+.lan-hub-info-records section > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 30px;
+    border-top: 1px solid rgba(255, 255, 255, 0.055);
+    color: #d5dfe2;
+    font: 600 12px/1.3 "Microsoft YaHei", sans-serif;
+}
+
+.lan-hub-info-columns b {
+    color: #f1d27c;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.lan-hub-info-columns p {
+    margin: 0;
+    color: #748287;
+    font: 500 12px/1.4 "Microsoft YaHei", sans-serif;
+}
+
+.lan-hub-info-records {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.lan-hub-info-records section {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
 @media (max-width: 720px) {
+    .lan-hub-challenge { right: 10px; width: 218px; }
+    .lan-hub-info-overlay { padding: 8px; }
+    .lan-hub-info-card { max-height: 92vh; overflow-y: auto; }
+    .lan-hub-info-columns { grid-template-columns: 1fr; }
+    .lan-hub-info-records { grid-template-columns: 1fr; }
     .lan-topbar { grid-template-columns: 1fr; }
     .lan-back-btn { justify-self: start; }
     .lan-teams { grid-template-columns: 1fr; }
@@ -1529,6 +1842,8 @@ body.security-camera-active #lanKillFeed {
     .lan-identity-actions { flex-direction: column-reverse; }
     .lan-identity-actions button { width: 100%; }
     #lanMatchHud { grid-template-columns: 105px 110px 105px; }
+    #lanMatchHud.ffa { grid-template-columns: minmax(250px, 1fr); }
+    #lanMatchHud.mutation { grid-template-columns: minmax(260px, 1fr); }
     .lan-score-side, .lan-round-box { min-height: 48px; }
 
     .lan-outcome-emblem { width: 82px; height: 82px; margin-bottom: 22px; font-size: 40px; }
@@ -1553,10 +1868,353 @@ body.security-camera-active #lanKillFeed {
         gap: 7px;
         padding: 7px 9px;
     }
+    .lan-summary-row.ffa {
+        grid-template-columns: 34px minmax(0, 1fr) 58px 58px;
+    }
+    .lan-summary-row.mutation {
+        grid-template-columns: 34px minmax(0, 1fr) 58px 82px 112px;
+    }
+    .lan-ffa-board .lan-board-row {
+        grid-template-columns: 30px minmax(0, 1fr) 62px 62px;
+    }
+    .lan-ffa-board .lan-board-row > span:last-child {
+        display: none;
+    }
     .lan-summary-name { font-size: 13px; }
     .lan-summary-team { font-size: 10px; letter-spacing: 1px; }
     .lan-summary-stat { gap: 4px; }
     .lan-summary-stat b { font-size: 19px; }
     .lan-summary-stat small { font-size: 9px; }
     #lanReturnRoomBtn { min-width: 180px; margin-top: 14px; padding: 12px 24px; }
+}
+/* 异变轮战技能 */
+.mutation-skill-hud {
+    position: fixed;
+    left: 50%;
+    bottom: 92px;
+    transform: translateX(-50%);
+    z-index: 76;
+    display: none;
+    align-items: center;
+    gap: 12px;
+    min-width: 360px;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 10px 14px 10px 10px;
+    color: #f3f7fb;
+    background: linear-gradient(120deg, rgba(15, 24, 33, 0.94), rgba(25, 38, 48, 0.9));
+    border: 1px solid rgba(190, 216, 235, 0.28);
+    border-radius: 10px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34);
+    pointer-events: none;
+}
+
+.mutation-skill-icon {
+    --skill-color: #9fc4dc;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    display: grid;
+    place-items: center;
+    border: 2px solid var(--skill-color);
+    border-radius: 8px;
+    color: var(--skill-color);
+    background: rgba(7, 13, 19, 0.82);
+    font-size: 22px;
+    font-weight: 900;
+    text-shadow: 0 0 10px var(--skill-color);
+}
+
+.mutation-skill-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mutation-skill-copy strong {
+    color: #ffd475;
+    font-size: 16px;
+    line-height: 1.15;
+}
+
+.mutation-skill-copy span {
+    overflow: hidden;
+    color: rgba(234, 242, 248, 0.78);
+    font-size: 11px;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mutation-skill-status {
+    flex: 0 0 auto;
+    padding-left: 12px;
+    border-left: 1px solid rgba(190, 216, 235, 0.22);
+    color: #d7f3ff;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.mutation-skill-prompt {
+    position: fixed;
+    left: 50%;
+    top: 58%;
+    transform: translate(-50%, -50%);
+    z-index: 92;
+    display: none;
+    padding: 12px 24px;
+    color: #ffe1ef;
+    background: rgba(34, 15, 28, 0.9);
+    border: 1px solid rgba(255, 156, 202, 0.72);
+    border-radius: 999px;
+    box-shadow: 0 0 28px rgba(255, 115, 183, 0.24);
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    text-shadow: 0 0 12px rgba(255, 134, 194, 0.55);
+}
+
+.mutation-arena-banner {
+    position: fixed;
+    left: 50%;
+    top: 82px;
+    transform: translateX(-50%);
+    z-index: 82;
+    display: none;
+    padding: 7px 16px;
+    color: #dff5ff;
+    background: rgba(8, 22, 31, 0.86);
+    border: 1px solid rgba(85, 200, 255, 0.5);
+    border-radius: 999px;
+    box-shadow: 0 0 20px rgba(59, 175, 228, 0.16);
+    font-size: 15px;
+    font-weight: 800;
+    pointer-events: none;
+}
+
+.mutation-phoenix-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 58;
+    display: none;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at center,
+            rgba(255, 52, 43, 0) 42%,
+            rgba(255, 52, 43, 0.11) 68%,
+            rgba(255, 39, 31, 0.42) 100%);
+    box-shadow: inset 0 0 72px rgba(255, 45, 36, 0.48);
+    mix-blend-mode: screen;
+}
+
+.mutation-skill-selection {
+    position: fixed;
+    left: 50%;
+    top: 24px;
+    z-index: 1260;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    width: min(760px, calc(100vw - 32px));
+    padding: 14px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(154, 211, 240, 0.35);
+    border-radius: 16px;
+    background: rgba(7, 15, 24, 0.9);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(10px);
+}
+
+.mutation-skill-selection-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    color: #e9f7ff;
+}
+
+.mutation-skill-selection-head strong { color: #ffd475; font-size: 17px; }
+.mutation-skill-selection-head span { color: rgba(230, 241, 248, 0.7); font-size: 12px; }
+
+.mutation-skill-selection-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.mutation-skill-choice {
+    position: relative;
+    min-height: 122px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 13px;
+    border: 1px solid color-mix(in srgb, var(--choice-color, #9fc4dc) 48%, transparent);
+    border-radius: 12px;
+    color: #e9f6ff;
+    text-align: left;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--choice-color) 18%, #0b1722), #09131d);
+    cursor: pointer;
+}
+
+.mutation-skill-choice:hover,
+.mutation-skill-choice.selected {
+    border-color: var(--choice-color, #ffd475);
+    box-shadow: 0 0 22px color-mix(in srgb, var(--choice-color) 42%, transparent);
+    transform: translateY(-2px);
+}
+
+.mutation-choice-key {
+    position: absolute;
+    right: 10px;
+    top: 8px;
+    padding: 2px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 5px;
+    color: #d8e8f4;
+    font-size: 10px;
+}
+
+.mutation-choice-icon {
+    color: var(--choice-color, #9fc4dc);
+    font-size: 25px;
+    font-weight: 900;
+    text-shadow: 0 0 14px var(--choice-color, #9fc4dc);
+}
+
+.mutation-skill-choice strong { font-size: 15px; color: #fff4cf; }
+.mutation-skill-choice small { color: rgba(226, 240, 249, 0.72); font-size: 11px; line-height: 1.4; }
+
+.mutation-omen-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+    color: #e8dcff;
+    background: radial-gradient(circle, rgba(44, 21, 77, 0.2), rgba(4, 3, 12, 0.72));
+    text-shadow: 0 0 16px rgba(159, 117, 255, 0.85);
+}
+
+.mutation-omen-overlay strong { font-size: 24px; color: #d8c4ff; }
+.mutation-omen-overlay span { font-size: 13px; color: rgba(235, 226, 255, 0.86); }
+
+.mutation-tactical-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1280;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    background: rgba(3, 7, 12, 0.88);
+    backdrop-filter: blur(8px);
+}
+
+.mutation-tactical-head {
+    width: min(900px, calc(100vw - 28px));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    color: #e5f5ff;
+    font-size: 12px;
+}
+
+.mutation-tactical-head strong { color: #ffd475; font-size: 18px; }
+.mutation-tactical-floors { display: none; gap: 6px; }
+
+.mutation-tactical-floors button {
+    padding: 5px 10px;
+    border: 1px solid rgba(180, 215, 235, 0.34);
+    border-radius: 6px;
+    color: #d9edf8;
+    background: #101d29;
+    cursor: pointer;
+}
+
+.mutation-tactical-floors button.active {
+    border-color: #ffd475;
+    color: #1a1305;
+    background: #ffd475;
+}
+
+#lanMutationTacticalCanvas {
+    width: min(560px, calc(100vw - 28px), calc(100vh - 130px));
+    height: min(560px, calc(100vw - 28px), calc(100vh - 130px));
+    border-radius: 12px;
+    background: #08111a;
+    box-shadow: 0 18px 54px rgba(0, 0, 0, 0.5);
+    cursor: crosshair;
+}
+
+.mutation-tactical-info {
+    min-width: 320px;
+    padding: 8px 16px;
+    border: 1px solid rgba(160, 211, 238, 0.24);
+    border-radius: 9px;
+    color: #d6ebf7;
+    text-align: center;
+    background: rgba(9, 19, 29, 0.92);
+}
+
+.mutation-tactical-summary {
+    margin-bottom: 6px;
+}
+
+.mutation-tactical-candidates {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+
+.mutation-tactical-candidates button {
+    padding: 5px 9px;
+    border: 1px solid rgba(170, 214, 238, 0.34);
+    border-radius: 6px;
+    color: #dceef8;
+    background: #10202d;
+    cursor: pointer;
+}
+
+.mutation-tactical-candidates button.selected {
+    border-color: #ffd475;
+    color: #1b1406;
+    background: #ffd475;
+}
+
+body.mutation-tactical-open #minimap,
+body.mutation-tactical-open #hudCrosshair {
+    visibility: hidden;
+}
+
+@media (max-width: 760px) {
+    .mutation-skill-hud {
+        bottom: 78px;
+        min-width: 0;
+        width: calc(100vw - 24px);
+    }
+
+    .mutation-skill-copy span {
+        display: none;
+    }
+
+    .mutation-skill-status {
+        white-space: normal;
+    }
+
+    .mutation-skill-selection-cards { grid-template-columns: 1fr; }
+    .mutation-skill-choice { min-height: 88px; }
+    .mutation-tactical-head span { display: none; }
 }

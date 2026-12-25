@@ -95,6 +95,7 @@ function resetPlayer(p, now) {
     p.flashCooldownEnd = 0;
     p.lastFlashThrowAt = 0;
     p.flashUntil = 0;
+    p.flashEffectSkin = 'default';
     p.throwFuseActive = false;
     p.throwFuseType = null;
     p.throwFuseStart = 0;
@@ -221,12 +222,6 @@ function startRound(now) {
     if (typeof clearAllShellCasings === 'function') clearAllShellCasings();
 
     resetPlayer(p1, now);
-
-    if (gameMode === 'survival') {
-        if (typeof startSurvivalMode === 'function') startSurvivalMode();
-        gameState = 'combat';
-        return;
-    }
 
     resetPlayer(p2, now);
 

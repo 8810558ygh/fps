@@ -51,15 +51,16 @@
     function _availableTarget(target, now) {
         if (!target || !target.pos || target.baseVisible === false) return false;
         const state = _targetState(target);
+        const freeForAll = window.LAN_isFreeForAllMode?.() === true;
         if (state) {
             return state.alive
                 && !state.downed
                 && state.connected !== false
-                && state.team !== p1.team;
+                && (freeForAll || state.team !== p1.team);
         }
         return target.hp > 0
             && now >= target.deadUntil
-            && (!target.team || !p1.team || target.team !== p1.team);
+            && (freeForAll || !target.team || !p1.team || target.team !== p1.team);
     }
 
     function _getCandidates(now) {
@@ -71,6 +72,11 @@
         const models = window.LAN?.models;
         const states = window.LAN?.playerStates;
         if (!models || !states) return [];
+        const freeForAll = window.LAN_isFreeForAllMode?.() === true;
+        if (window.LAN.mode === 'mutation'
+            && !['mutation_prep', 'mutation_duel'].includes(window.LAN.phase)) {
+            return [];
+        }
 
         const result = [];
         for (const [id, target] of models) {
@@ -79,7 +85,7 @@
                 || state.alive !== true
                 || state.downed
                 || state.connected === false
-                || state.team === p1.team
+                || (!freeForAll && state.team === p1.team)
                 || !target?.baseVisible
                 || target.hp <= 0) {
                 continue;
@@ -103,12 +109,17 @@
     }
 
     function _targetDirection(target, destination) {
-        const scaleY = (Number(target.height) || HEIGHT_STAND) / HEIGHT_STAND;
+        const displayPosition = typeof window.LAN_SHARINGAN_GetRemoteVisualPosition === 'function'
+            ? (window.LAN_SHARINGAN_GetRemoteVisualPosition(target) || target.pos)
+            : target.pos;
+        const scaleY = typeof window.LAN_SHARINGAN_GetRemoteVisualScaleY === 'function'
+            ? window.LAN_SHARINGAN_GetRemoteVisualScaleY(target)
+            : (Number(target.height) || HEIGHT_STAND) / HEIGHT_STAND;
         _eye.set(p1.pos.x, p1.pos.y + p1.eyeH, p1.pos.z);
         _targetPoint.set(
-            target.pos.x,
-            target.pos.y + 1.69 * scaleY,
-            target.pos.z
+            displayPosition.x,
+            displayPosition.y + 1.69 * scaleY,
+            displayPosition.z
         );
         destination.copy(_targetPoint).sub(_eye);
         const distance = destination.length();

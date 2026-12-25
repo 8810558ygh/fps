@@ -1,0 +1,7 @@
+{
+  "name": "ygh-launcher",
+  "version": "1.0.2",
+  "private": true,
+  "description": "Electron game launcher and shared runtime host",
+  "main": "main.js"
+}

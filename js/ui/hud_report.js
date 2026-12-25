@@ -245,7 +245,11 @@ function showLANRoundReport(data) {
         color: #cfe0f0; text-align: center; font-size: 15px; font-weight: 700;
         letter-spacing: 2px;
     `;
-    title.textContent = `第 ${data.round || 0} 回合 · 伤害报告`;
+    title.textContent = data.mode === 'ffa'
+        ? `乱斗伤害报告 · 被 ${data.killerName || '玩家'} 击杀`
+        : (data.mode === 'mutation'
+            ? `异变轮战伤害报告 · 被 ${data.killerName || '玩家'} 击杀`
+            : `第 ${data.round || 0} 回合 · 伤害报告`);
     report.appendChild(title);
 
     if (!Array.isArray(data.interactions) || data.interactions.length === 0) {
@@ -305,7 +309,11 @@ function showLANRoundReport(data) {
 
     const footer = document.createElement('div');
     footer.style.cssText = 'padding-top:8px; border-top:1px solid rgba(255,255,255,0.06); color:rgba(255,255,255,0.34); text-align:center; font-size:10px;';
-    footer.textContent = '下一回合准备阶段结束时自动关闭';
+    footer.textContent = data.mode === 'ffa'
+        ? '复活时自动关闭 · 点击立即关闭'
+        : (data.mode === 'mutation'
+            ? '下一轮开始时自动关闭 · 点击立即关闭'
+            : '下一回合准备阶段结束时自动关闭');
     report.appendChild(footer);
     report.addEventListener('click', closeCombatReport);
 }
